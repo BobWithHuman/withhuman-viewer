@@ -11,3 +11,11 @@ admin = "run --no-default-features --features admin"
 # keychain asks for the saved Neo4j password once rather than after every build.
 [target.'cfg(target_os = "macos")']
 runner = "scripts/dev-run.sh"
+
+# `cargo build` signs the app the same way right after linking (scripts/dev-link.sh), for a
+# build run by itself from target/ rather than through `cargo run`.
+[target.aarch64-apple-darwin]
+linker = "scripts/dev-link.sh"
+
+[target.x86_64-apple-darwin]
+linker = "scripts/dev-link.sh"
