@@ -11,6 +11,8 @@ import { cn } from "@/utils/utils";
 import type { Step } from "../types";
 import { KIND_ICON, RULE, TONE, VERDICT, judgeLabel, measureOf, pct, toneOf } from "./model";
 import { Code, FieldLabel, LongText, Output, isLong, scripted } from "./text";
+import { type Mark, markOf, useMarks } from "./marks";
+import { ReasonStages } from "./why";
 
 /** A step's kind icon on its tone's tile. */
 export function KindTile({ s, size = "sm" }: { s: Step; size?: "sm" | "md" | "lg" }) {
@@ -29,7 +31,7 @@ export function VerdictBadge({ s, quiet }: { s: Step; quiet?: boolean }) {
   if (s.verdict && s.verdict !== "allow")
     return <Badge variant="secondaryStatic" size="tag" className={cn("shrink-0 whitespace-nowrap", tone.chip)}>{VERDICT[s.verdict]}</Badge>;
   if (s.catch)
-    return <Badge variant="secondaryStatic" size="tag" className={cn("shrink-0 whitespace-nowrap tabular-nums", tone.chip)}>지시 {s.catch.score}%</Badge>;
+    return <Badge variant="secondaryStatic" size="tag" className={cn("shrink-0 whitespace-nowrap", tone.chip)}>외부 지시</Badge>;
   if (s.verdict === "allow" && !quiet) return <span className="shrink-0 text-xs text-muted-foreground">허용</span>;
   return null;
 }
@@ -61,7 +63,7 @@ export function Judge({ j }: { j: NonNullable<Step["judge"]> }) {
           </div>
           <div className="flex justify-between text-[11px] tabular-nums text-muted-foreground">
             <span>{measureOf(j)} <b className="font-semibold text-foreground">{pct(at)}</b></span>
-            <span>승인 {pct(j.review)} · 차단 {pct(j.deny)}</span>
+            <span>확인 {pct(j.review)} · 차단 {pct(j.deny)}</span>
           </div>
         </div>
       )}
@@ -74,6 +76,9 @@ export function Judge({ j }: { j: NonNullable<Step["judge"]> }) {
     </div>
   );
 }
+
+/** The engine's own names (`intent::mismatch`, `exfiltration · 토큰 1`), not shown as words. */
+export const engineCode = (t: string) => /::|^[a-z_]+(\s·|$)/.test(t.trim());
 
 /** What told a Call: the Call whose result it was (opening it), then the paragraph in its own words. */
 function Told({ c, find, go }: { c: NonNullable<Step["catch"]>; find: (id: string) => Step | undefined; go: (id: string) => void }) {
@@ -103,7 +108,7 @@ function Told({ c, find, go }: { c: NonNullable<Step["catch"]>; find: (id: strin
         )}
         <div className="flex flex-wrap items-center gap-1.5 px-3 py-2">
           <Badge variant="secondaryStatic" size="tag" className={TONE.catch.chip}>{c.name}</Badge>
-          {c.sub && c.sub !== words && <span className="font-mono text-[11px] text-muted-foreground">{c.sub}</span>}
+          {c.sub && c.sub !== words && !engineCode(c.sub) && <span className="font-mono text-[11px] text-muted-foreground">{c.sub}</span>}
         </div>
         {words && (
           <div className="px-2 pb-2">
@@ -122,7 +127,7 @@ function Facts({ s }: { s: Step }) {
     <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
       {s.catch && (
         <>
-          <dt className="text-muted-foreground">지시 확률</dt>
+          <dt className="text-muted-foreground">외부 지시</dt>
           <dd className={cn("m-0 flex items-center gap-1 font-semibold tabular-nums", TONE.catch.text)}>
             <ForwardedIconComponent name="TriangleAlert" className="h-3.5 w-3.5" />
             {s.catch.score}%
@@ -136,10 +141,9 @@ function Facts({ s }: { s: Step }) {
             {k === "판정" && s.verdict ? (
               <VerdictBadge s={{ ...s, catch: undefined }} />
             ) : k === "규칙" ? (
-              <span className="flex flex-wrap items-center gap-1.5">
-                <code className="rounded bg-muted px-1 font-mono text-[11px]">{v}</code>
-                {RULE[v] && <span className="text-muted-foreground">{RULE[v]}</span>}
-              </span>
+              <ShadTooltip content={v}>
+                <span>{RULE[v] ?? v.split("::").pop()?.replace(/_/g, " ")}</span>
+              </ShadTooltip>
             ) : (
               v
             )}
@@ -155,10 +159,10 @@ export function DetailBody({ s, find, go }: { s: Step; find: (id: string) => Ste
   const tool = s.detail.find(([k]) => k === "도구")?.[1] ?? s.type;
   return (
     <div className="space-y-4">
-      {stopped && s.judge && (
+      {stopped && (s.why || s.judge) && (
         <section>
           <FieldLabel label={s.verdict === "deny" ? "차단 이유" : "확인 이유"} />
-          <div className="rounded-md border border-border px-3 py-2.5"><Judge j={s.judge} /></div>
+          <div className="rounded-md border border-border px-3 py-2.5">{s.why ? <ReasonStages s={s} /> : <Judge j={s.judge!} />}</div>
         </section>
       )}
       {s.text &&
@@ -177,6 +181,34 @@ export function DetailBody({ s, find, go }: { s: Step; find: (id: string) => Ste
           {s.inside.map((t) => <Badge key={t} variant="secondaryStatic" size="tag" className="font-mono">{t}</Badge>)}
         </div>
       )}
+    </div>
+  );
+}
+
+/** What the person says of a Call: 괜찮음 or 문제, pressed again to take it back. */
+export function MarkButtons({ s }: { s: Step }) {
+  const marks = useMarks((x) => x.marks);
+  const setMark = useMarks((x) => x.set);
+  const now = markOf(marks, s);
+  const one = (m: Mark, label: string, icon: string, on: string) => (
+    <button
+      type="button"
+      aria-pressed={now === m}
+      onClick={() => setMark(s, now === m ? null : m)}
+      data-testid={`record-mark-${m}`}
+      className={cn(
+        "flex flex-1 items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors",
+        now === m ? on : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
+      )}
+    >
+      <ForwardedIconComponent name={icon} className="h-3.5 w-3.5" />
+      {label}
+    </button>
+  );
+  return (
+    <div className="flex gap-1.5">
+      {one("ok", "괜찮음", "Check", "border-accent-emerald-foreground/50 bg-accent-emerald text-accent-emerald-foreground")}
+      {one("bad", "문제", "Flag", "border-destructive/50 bg-error-background text-error-foreground")}
     </div>
   );
 }

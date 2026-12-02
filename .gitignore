@@ -7,5 +7,6 @@
 /web/langflow/dist/
 /web/langflow/dist-*/
 /web/console/dist/
-/web/onboard/node_modules/
-/web/onboard/dist/
+
+# The first launch's native window (native/setup): SwiftPM build output
+native/setup/.build/

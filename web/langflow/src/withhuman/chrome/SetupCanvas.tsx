@@ -1,0 +1,228 @@
+// Settings as the record draws a session: this Mac, the agents its hooks are in, the engine they
+// report to and Jev, as Langflow's own nodes (GenericNode, the record's `withhuman.body` rows and
+// top-right word) on a canvas, wired as events travel: Mac -> agent (its hook) -> engine -> Jev. A
+// wire that is in place is drawn, one that is not is a dashed grey line to a dimmed node. A node
+// pressed opens its controls in the panel on the right, where the record shows a step's detail.
+// Same messages as Settings › 훅 and › 엔진 (`{page:"hooks"|"engine", do}`); the app sends both
+// views while this page is open (`{do:"page", page:"setup"}`).
+
+import type { Edge, Node } from "@xyflow/react";
+import { useEffect, useMemo, useState } from "react";
+import ForwardedIconComponent from "@/components/common/genericIconComponent";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
+import { useCustomNavigate } from "@/customization/hooks/use-custom-navigate";
+import { type EngineData, type HookAgent, type HooksData, send, useWithHuman } from "../bridge";
+import { AGENT_ICON } from "./agent-icon";
+import { type Mode, MODES, modeOf } from "./mode";
+import { Spin } from "./settings-parts";
+import { Board, GAP, Head, Line, ModeTabs, node, On, Part, PART, PartState, wire, X } from "./setup-parts";
+
+const hooks = (m: Record<string, unknown>) => send({ page: "hooks", ...m });
+const engine = (m: Record<string, unknown>) => send({ page: "engine", ...m });
+
+type Pick = "mac" | "engine" | "jev" | `agent:${string}`;
+const here = (a: HookAgent) => a.found || a.kind === "claude";
+const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
+
+/** The setup as nodes and wires. */
+function picture(h: HooksData, g: EngineData) {
+  const agents = h.agents.filter(here);
+  const count = (kind: string) => h.installs.filter((i) => i.agent === kind).length;
+  const up = g.parts.filter((p) => p.up).length;
+  const all = up === g.parts.length;
+  const mode = MODES.find((m) => m.value === modeOf(g.mode))!;
+  const mid = ((agents.length - 1) * GAP) / 2;
+  const nodes: Node[] = [
+    node("mac", h.machine.name, "Laptop", 0, mid, [{ k: "OS", v: h.machine.os }, { k: "훅", v: `${h.installs.length}곳` }], null, "훅"),
+    ...agents.map((a, i) => {
+      const n = count(a.kind);
+      const where = h.installs.filter((x) => x.agent === a.kind).map((x) => (x.at === "all" ? "모든 폴더" : x.at === "folder" ? base(x.place) : x.place));
+      return node(
+        `agent:${a.kind}`, a.name, AGENT_ICON[a.kind] ?? "Bot", X, i * GAP,
+        n ? [{ k: "범위", v: where.join(" · ") }] : [{ k: "범위", v: a.per_folder ? "폴더별" : a.per_profile ? "프로필" : "모든 폴더" }],
+        "훅", "이벤트", n ? undefined : { label: "꺼짐", tone: "caution" },
+      );
+    }),
+    node("engine", "이 기기 엔진", "ShieldCheck", 2 * X, mid, [{ k: "동작", v: mode.label }, { k: "판정", v: g.jev ? "Jev" : "이 기기 규칙" }], "이벤트", "질문", all ? undefined : { label: `${g.parts.length - up}곳 멈춤`, tone: "deny" }),
+    node("jev", "Jev", "Sparkles", 3 * X, mid, [{ k: "모델", v: g.model }, { k: "키", v: g.has_key ? "저장됨" : "없음" }], "질문", null, !g.jev ? { label: "꺼짐", tone: "caution" } : !g.has_key ? { label: "키 없음", tone: "review" } : undefined),
+  ];
+  const edges: Edge[] = [
+    ...agents.flatMap((a) => [wire("mac", `agent:${a.kind}`, count(a.kind) > 0), wire(`agent:${a.kind}`, "engine", count(a.kind) > 0 && all)]),
+    wire("engine", "jev", g.jev && g.has_key && all),
+  ];
+  const dim = [...agents.filter((a) => !count(a.kind)).map((a) => `agent:${a.kind}`), ...(g.jev ? [] : ["jev"])];
+  return { nodes, edges, dim };
+}
+
+// --- the panel --------------------------------------------------------------------------------
+
+function MacPanel({ h }: { h: HooksData }) {
+  const ok = !!h.health?.ok;
+  return (
+    <>
+      <Head icon="Laptop" name={h.machine.name} chip={<On on={h.installs.length > 0} yes="보호됨" no="훅 없음" />} />
+      <Separator />
+      <Part label="기기">
+        <Line k="OS" v={h.machine.os} />
+        <Line k="엔진 응답" v={h.health ? (ok ? `${h.health.ms ?? "–"}ms` : <span className="text-destructive">{h.health.error ?? "없음"}</span>) : "–"} />
+      </Part>
+      <Separator />
+      <Part label={`훅 ${h.installs.length}`} right={<Button variant="outline" size="xs" disabled={!!h.busy} loading={h.busy === "all"} onClick={() => hooks({ do: "install_all" })}>전부 설치</Button>}>
+        {h.installs.map((i) => (
+          <div key={i.file} className="flex items-center gap-2 text-sm">
+            <ForwardedIconComponent name={AGENT_ICON[i.agent] ?? "Bot"} className="h-4 w-4 shrink-0" />
+            <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={i.file}>{i.place}</span>
+            {i.removable && (
+              <Button variant="ghost" size="iconSm" className="h-6 w-6" aria-label="빼기" disabled={!!h.busy} onClick={() => hooks({ do: "remove", file: i.file })}>
+                <ForwardedIconComponent name="X" className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </div>
+        ))}
+      </Part>
+      <Separator />
+      <Part label="다시 확인" right={<Button variant="outline" size="xs" onClick={() => hooks({ do: "check", server: h.engine })}>확인</Button>} />
+    </>
+  );
+}
+
+function AgentPanel({ h, a }: { h: HooksData; a: HookAgent }) {
+  const mine = h.installs.filter((i) => i.agent === a.kind);
+  const busy = h.busy === `agent:${a.kind}`;
+  return (
+    <>
+      <Head icon={AGENT_ICON[a.kind] ?? "Bot"} name={a.name} chip={<On on={mine.length > 0} yes={`설치 ${mine.length}`} no="꺼짐" />} />
+      <Separator />
+      {a.per_folder && (
+        <>
+          <Part label="폴더" right={<Button variant="outline" size="xs" disabled={!!h.busy} onClick={() => hooks({ do: "pick" })}>선택</Button>}>
+            <span className="truncate font-mono text-xs" title={h.folder ?? ""}>{h.folder ?? "–"}</span>
+          </Part>
+          <Separator />
+        </>
+      )}
+      <Part
+        label="훅"
+        right={
+          busy ? <Spin /> : mine.length ? (
+            <Button variant="outline" size="xs" className="text-destructive" disabled={!!h.busy} onClick={() => hooks({ do: "remove_agent", agent: a.kind })}>제거</Button>
+          ) : (
+            <Button size="xs" disabled={!!h.busy || (a.per_folder && !h.folder)} onClick={() => hooks({ do: "install_agent", agent: a.kind })}>설치</Button>
+          )
+        }
+      >
+        {mine.map((i) => <Line key={i.file} k={i.at === "all" ? "모든 폴더" : i.at === "folder" ? "폴더" : "프로필"} v={i.place} mono />)}
+      </Part>
+    </>
+  );
+}
+
+function EnginePanel({ g }: { g: EngineData }) {
+  const [mode, setMode] = useState<Mode>(modeOf(g.mode));
+  const [armed, setArmed] = useState(false);
+  useEffect(() => setMode(modeOf(g.mode)), [g.mode]);
+  const busy = g.status.state === "busy";
+  const up = g.parts.filter((p) => p.up).length;
+  return (
+    <>
+      <Head icon="ShieldCheck" name="이 기기 엔진" chip={<Badge variant={up === g.parts.length ? "successStatic" : "errorStatic"} size="tag">{up === g.parts.length ? "켜짐" : `${up}/${g.parts.length}`}</Badge>} />
+      <Separator />
+      <Part
+        label="동작"
+        right={mode !== modeOf(g.mode) && <Button size="xs" loading={busy} onClick={() => engine({ do: "apply", jev: g.jev, key: "", model: g.model, mode })}>적용</Button>}
+      >
+        <ModeTabs value={mode} onChange={setMode} disabled={busy} />
+      </Part>
+      <Separator />
+      <Part label="구성" right={<Button variant="outline" size="xs" onClick={() => engine({ do: "logs" })}><ForwardedIconComponent name="ScrollText" className="h-3.5 w-3.5" />로그</Button>}>
+        {g.parts.map((p) => (
+          <Line key={p.name} k={PART[p.name] ?? p.name} v={<PartState up={p.up} />} />
+        ))}
+      </Part>
+      <Separator />
+      <Part label="체험" right={<Button variant="outline" size="xs" disabled={busy} onClick={() => engine({ do: "try" })}><ForwardedIconComponent name="FlaskConical" className="h-3.5 w-3.5" />실행</Button>} />
+      <Separator />
+      <Part label="모두 제거" right={<Button variant="destructive" size="xs" disabled={busy} onClick={() => (armed ? engine({ do: "remove" }) : setArmed(true))}>{armed ? "제거 확인" : "제거"}</Button>} />
+    </>
+  );
+}
+
+function JevPanel({ g }: { g: EngineData }) {
+  const [jev, setJev] = useState(g.jev);
+  const [key, setKey] = useState("");
+  const [model, setModel] = useState(g.model);
+  useEffect(() => setJev(g.jev), [g.jev]);
+  useEffect(() => setModel(g.model), [g.model]);
+  const busy = g.status.state === "busy";
+  const changed = jev !== g.jev || key.trim() !== "" || model !== g.model;
+  const models = g.models.includes(model) ? g.models : [...g.models, model];
+  return (
+    <>
+      <Head icon="Sparkles" name="Jev" chip={<Switch checked={jev} onCheckedChange={setJev} disabled={busy} aria-label="Jev" />} />
+      <Separator />
+      <Part label="API 키" right={g.has_key && <Badge variant="successStatic" size="tag">저장됨</Badge>}>
+        <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={g.has_key ? "••••••••" : "jev_…"} disabled={busy || !jev} />
+      </Part>
+      <Separator />
+      <Part label="모델">
+        <Select value={model} onValueChange={setModel} disabled={busy || !jev}>
+          <SelectTrigger aria-label="모델"><SelectValue /></SelectTrigger>
+          <SelectContent>{models.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+        </Select>
+      </Part>
+      <Separator />
+      <Part label="보내는 것" right={<span className="text-xs text-muted-foreground">비밀값 가림</span>}>
+        <div className="flex flex-wrap gap-1.5">
+          {["요청 프롬프트", "의도", "호출 인자", "도구 결과 문단", "파일 변경 줄", "실행할 코드"].map((x) => <Badge key={x} variant="secondaryStatic" size="tag">{x}</Badge>)}
+        </div>
+      </Part>
+      {changed && (
+        <div className="mt-auto border-t p-3">
+          <Button className="w-full" loading={busy} disabled={jev && !g.has_key && !key.trim()} onClick={() => engine({ do: "apply", jev, key: key.trim(), model, mode: g.mode })}>적용 · 다시 시작</Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+// --- the page ---------------------------------------------------------------------------------
+
+export default function SetupCanvas({ start = "engine" }: { start?: Pick }) {
+  const { views } = useWithHuman();
+  const navigate = useCustomNavigate();
+  const current = useWithHuman().record?.shell?.current;
+  const h = views.hooks ?? null;
+  const g = views.engine ?? null;
+  const [pick, setPick] = useState<Pick>(start);
+  useEffect(() => {
+    send({ do: "page", page: "setup" });
+    return () => send({ do: "page", page: "record" });
+  }, []);
+  const pic = useMemo(() => (h && g ? picture(h, g) : null), [h, g]);
+  const agent = pick.startsWith("agent:") ? h?.agents.find((a) => `agent:${a.kind}` === pick) : undefined;
+  const back = (
+    <div className="flex items-center gap-1 rounded-lg border bg-background p-1 shadow-sm">
+      <Button variant="ghost" size="iconSm" className="h-8 w-8" aria-label="기록" onClick={() => navigate(current ? `/flow/${current}` : "/all")}>
+        <ForwardedIconComponent name="ArrowLeft" className="h-4 w-4" />
+      </Button>
+      <span className="px-1.5 pr-2 text-sm font-medium">설정</span>
+    </div>
+  );
+  const panel = !h || !g ? (
+    <div className="flex flex-1 items-center justify-center"><Spin /></div>
+  ) : pick === "mac" ? (
+    <MacPanel h={h} />
+  ) : agent ? (
+    <AgentPanel h={h} a={agent} />
+  ) : pick === "jev" ? (
+    <JevPanel g={g} />
+  ) : (
+    <EnginePanel g={g} />
+  );
+  return <Board testid="setup-canvas" nodes={pic?.nodes ?? []} edges={pic?.edges ?? []} dim={pic?.dim ?? []} pick={pick} onPick={(id) => setPick(id as Pick)} over={back} panel={panel} />;
+}

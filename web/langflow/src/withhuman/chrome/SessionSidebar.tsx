@@ -9,7 +9,7 @@ import { useParams } from "react-router-dom";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import ShadTooltip from "@/components/common/shadTooltipComponent";
 import { Badge } from "@/components/ui/badge";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   Sidebar,
@@ -30,7 +30,7 @@ import SidebarSegmentedNav from "@/pages/FlowPage/components/flowSidebarComponen
 import { useSidebarHotkeys } from "@/pages/FlowPage/components/flowSidebarComponent/hooks/useSidebarHotkeys";
 import ShortcutDisplay from "@/pages/FlowPage/components/nodeToolbarComponent/shortcutDisplay";
 import { cn } from "@/utils/utils";
-import { type ShellSession, useWithHuman } from "../bridge";
+import { type ShellSession, send, useWithHuman } from "../bridge";
 import { comparePath, useComparePicks } from "../compare/store";
 import { flowPath } from "./app";
 
@@ -64,6 +64,7 @@ export function useOpenSession() {
 function RowMenu({ s, here }: { s: ShellSession; here: string }) {
   const navigate = useCustomNavigate();
   const picked = useComparePicks((p) => p.ids.includes(s.id));
+  const [armed, setArmed] = useState(false);
   const compare = () => {
     if (here && here !== s.id) return navigate(comparePath(here, s.id));
     const { ids, toggle } = useComparePicks.getState();
@@ -74,7 +75,7 @@ function RowMenu({ s, here }: { s: ShellSession; here: string }) {
     } else toggle(s.id);
   };
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(o) => !o && setArmed(false)}>
       <DropdownMenuTrigger asChild>
         <SidebarMenuAction showOnHover aria-label="메뉴" data-testid={`session-menu-${s.id}`}>
           <ForwardedIconComponent name="Ellipsis" className="h-4 w-4" />
@@ -88,6 +89,22 @@ function RowMenu({ s, here }: { s: ShellSession; here: string }) {
         <DropdownMenuItem onSelect={compare} disabled={here === s.id} className="gap-2" data-testid={`session-compare-${s.id}`}>
           <ForwardedIconComponent name="Columns2" className="h-4 w-4" />
           {here ? "비교" : picked ? "비교 해제" : "비교 선택"}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {/* Deleted from the engine's store on the second press; not while it runs. */}
+        <DropdownMenuItem
+          disabled={!!s.live}
+          onSelect={(e) => {
+            if (!armed) {
+              e.preventDefault();
+              setArmed(true);
+            } else send({ do: "delete", id: s.id });
+          }}
+          className="gap-2 text-destructive focus:text-destructive"
+          data-testid={`session-delete-${s.id}`}
+        >
+          <ForwardedIconComponent name="Trash2" className="h-4 w-4" />
+          {armed ? "지우기 확인" : "지우기"}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

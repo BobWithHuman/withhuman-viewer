@@ -52,17 +52,18 @@ function refusedNodeEl() {
   return (row?.closest(".react-flow__node") as HTMLElement | null) ?? (document.querySelector(".react-flow__node-genericNode") as HTMLElement | null);
 }
 
-/** The edge into a box's "외부 지시" row: from the tool result's text to the Calls it told. */
+/** An edge from a paragraph of a tool result into a step it told (flow/convert.ts: its source is a
+ * `para_` output), into a refused Call first. */
 function causeEdge() {
-  for (const row of document.querySelectorAll<HTMLElement>(".react-flow__node [data-withhuman-field]")) {
-    const field = row.dataset.withhumanField ?? "";
-    if (field.startsWith("step_") || !row.textContent?.includes("외부 지시")) continue;
-    const node = (row.closest(".react-flow__node") as HTMLElement | null)?.dataset.id;
-    if (!node) continue;
-    for (const e of document.querySelectorAll<SVGGElement>(".react-flow__edge")) {
-      const id = e.getAttribute("data-id") ?? "";
-      if (id.includes(`-${node}`) && id.includes(field)) return { el: e, id, target: node };
-    }
+  const steps = current().record?.steps ?? [];
+  const refused = new Set(steps.filter((s) => s.verdict === "deny" || s.verdict === "rejected").map((s) => fieldKey(s.id)));
+  const told = useFlowStore
+    .getState()
+    .edges.filter((e) => String((e.data as any)?.sourceHandle?.name ?? "").startsWith("para_"))
+    .sort((a, b) => Number(refused.has((b.data as any)?.targetHandle?.fieldName)) - Number(refused.has((a.data as any)?.targetHandle?.fieldName)));
+  for (const e of told) {
+    const el = document.querySelector<SVGGElement>(`.react-flow__edge[data-id="${CSS.escape(e.id)}"]`);
+    if (el) return { el, id: e.id, target: e.target };
   }
   return null;
 }

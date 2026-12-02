@@ -8,7 +8,7 @@ import type { RecordData } from "../types";
 import { type Only, opening } from "./model";
 
 export type View = "timeline" | "node" | "step";
-export type Tab = "detail" | "path";
+export type Tab = "detail" | "path" | "why";
 
 const WIDTH_KEY = "withhuman.recordPanel.width";
 const OPEN_KEY = "withhuman.recordPanel.open";

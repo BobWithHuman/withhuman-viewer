@@ -14,6 +14,8 @@ import { cn } from "@/utils/utils";
 
 const BOX = "m-0 rounded-md border border-border bg-muted px-3 py-2.5 font-mono text-xs leading-[1.6] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere] [tab-size:4]";
 const MARK = "rounded-[3px] bg-destructive/20 px-0.5 text-destructive";
+/** What a tool result told, marked in 외부 지시's colour (a masked secret keeps MARK). */
+const TOLD = "rounded-[3px] bg-accent-indigo px-0.5 text-accent-indigo-foreground";
 
 // --- commands ------------------------------------------------------------------
 
@@ -112,7 +114,7 @@ function MarkedLine({ text, mark, first }: { text: string; mark?: string; first?
       {parts.map((p, i) => (
         <span key={i}>
           <Words text={p} first={first && i === 0} />
-          {i < parts.length - 1 && <mark className={MARK}><Words text={mark} /></mark>}
+          {i < parts.length - 1 && <mark className={TOLD}><Words text={mark} /></mark>}
         </span>
       ))}
     </>
@@ -284,7 +286,7 @@ function Marked({ text, mark, find }: { text: string; mark?: string; find?: stri
   return (
     <>
       {parts.map((p, i) =>
-        p.k === "mark" ? <mark key={i} className={MARK}>{p.t}</mark>
+        p.k === "mark" ? <mark key={i} className={TOLD}>{p.t}</mark>
         : p.k === "find" ? <mark key={i} data-find className="rounded-[2px] bg-accent-amber text-accent-amber-foreground data-[on]:ring-2 data-[on]:ring-accent-amber-foreground">{p.t}</mark>
         : p.k === "masked" ? <span key={i} className={MARK}>{p.t}</span>
         : <span key={i}>{p.t}</span>,

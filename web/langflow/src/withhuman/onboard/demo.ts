@@ -29,6 +29,7 @@ export const DEMO_ONBOARD: OnboardData = {
   kept_key: false,
   jev: { state: "idle", text: null, models: [] },
   model: "jev-1.14.0",
+  mode: "shadow",
   parts: PARTS.map((name) => ({ name, up: false })),
   agents: AGENTS,
   run: { state: "idle", text: null },

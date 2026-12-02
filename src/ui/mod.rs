@@ -16,6 +16,13 @@ mod live;
 mod metro;
 #[cfg(not(feature = "admin"))]
 mod onboard;
+#[cfg(not(feature = "admin"))]
+pub use onboard::native_setup;
+/// The security team's app has no native setup window.
+#[cfg(feature = "admin")]
+pub fn native_setup() -> Option<std::path::PathBuf> {
+    None
+}
 // 기록's graph, drawn by the page in `web/record`: the security team's, and the developer's
 // whole app.
 mod record;
@@ -60,11 +67,10 @@ pub fn head_extra() -> String {
     #[cfg(not(feature = "admin"))]
     {
         format!(
-            "{}{}{}{}",
+            "{}{}{}",
             font_script(),
             record::head_script(),
-            console::head_script(),
-            onboard::head_script()
+            console::head_script()
         )
     }
 }
@@ -244,10 +250,10 @@ pub const WORK_MIN: (f64, f64) = (1000.0, 620.0);
 /// The setup's small window.
 #[cfg(feature = "admin")]
 pub const SETUP_SIZE: (f64, f64) = (560.0, 760.0);
-/// The personal app's first launch, a tutorial in the landing's look (`web/onboard`) filling a
-/// small window, the traffic lights over it.
+/// The personal app's first launch: Langflow's step modal (`web/langflow`,
+/// withhuman/onboard) in 기록's frame, under the title strip.
 #[cfg(not(feature = "admin"))]
-pub const SETUP_SIZE: (f64, f64) = (960.0, 680.0);
+pub const SETUP_SIZE: (f64, f64) = (813.0, 620.0);
 
 #[derive(Clone, Copy)]
 pub struct AppState {
@@ -443,12 +449,22 @@ pub fn App() -> Element {
         // The personal app's first launch is the 기록 frame's own page: its component draws
         // nothing and hands the frame what each step needs.
         #[cfg(not(feature = "admin"))]
+        // The native setup window is up (`native/setup`): nothing drawn here until it is done.
+        #[cfg(not(feature = "admin"))]
+        Screen::Setup if *onboard::NATIVE_UP.read() => {
+            return rsx! {
+                onboard::OnboardPage { inline: true }
+            };
+        }
+        #[cfg(not(feature = "admin"))]
         Screen::Setup => {
             return rsx! {
                 div { class: "app",
+                    TitleBar { overlay: false }
                     div { class: "app-body",
-                        div { class: "app-main", onboard::OnboardPage { inline: true } }
+                        div { class: "app-main", record::RecordGraph {} }
                     }
+                    onboard::OnboardPage { inline: true }
                 }
             };
         }
@@ -704,10 +720,14 @@ fn use_window_place(mut state: AppState) {
 
 /// The sessions the app shows: in the developer's app this machine's alone, by the device's
 /// client ID its hooks send. A database named by hand (`VIEWER_DB`, to look at another engine's
-/// record) or the demo record shows every machine's sessions.
+/// record), the demo record, or the app's own engine (which only this machine sends to: the try,
+/// a replay, hooks not set up yet) shows every session in it.
 fn mine(state: AppState, list: Vec<Session>) -> Vec<Session> {
     #[cfg(not(feature = "admin"))]
-    let list = if std::env::var("VIEWER_DB").is_ok() || state.public.peek().demo {
+    let list = if std::env::var("VIEWER_DB").is_ok()
+        || state.public.peek().demo
+        || state.public.peek().engine == crate::settings::Engine::Own
+    {
         list
     } else {
         crate::hooks::mine(list)

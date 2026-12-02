@@ -1,47 +1,25 @@
-//! The personal app's first launch, drawn by the console page (`web/console`,
-//! `pages/onboard.tsx`, shadcn's parts) in its frame: the engine on this machine or the company's; how Calls are judged; which agents' hooks
-//! go in; then the engine and the hooks coming up. This side does what is pressed there and
-//! hands back how each step went.
+//! The personal app's first launch: one page of Langflow's settings drawn in 기록's frame
+//! (`web/langflow`, withhuman/onboard): the Jev key, the agents' hooks, the engine; then the
+//! engine and the hooks coming up. This side does what is pressed there and hands back how each
+//! step went (`__whRecordView('onboard', ..)`).
+//!
+//! On a Mac with the native setup window (`native/setup`, [`native_setup`]) the first launch is
+//! that window instead: the app's own window stays hidden, the same data goes to it as a JSON
+//! line on its stdin each time it changes, and what it asks comes back as JSON lines on its
+//! stdout, handled as the page's asks are.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dioxus::prelude::*;
 use serde_json::{Value, json};
 
-use super::setup::grow;
+use super::setup::grow_full;
 
-/// The first launch's page (`web/onboard`, the landing's code; `npm run build:app` there writes it).
-const PAGE: &str = include_str!("onboard.html");
-
-/// What goes in the app's head for the first launch: the page as a string, how its frame is made
-/// and handed the state (`WHOnboard.render`), and where what it asks goes (the onboarding's
-/// listener). `</` is escaped so the page's own closing tags do not end this script.
-pub fn head_script() -> String {
-    let page = serde_json::to_string(PAGE)
-        .unwrap_or_default()
-        .replace("</", "<\\/");
-    format!(
-        "<script>window.__WH_ONBOARD_HTML = {page};\n\
-         window.__whOnboardSet = function (d) {{\n\
-           window.__whOnboardData = d;\n\
-           const host = document.getElementById('wh-onboard'); if (!host) return;\n\
-           let f = host.querySelector('iframe');\n\
-           if (!f) {{\n\
-             f = document.createElement('iframe'); f.className = 'wh-record-frame';\n\
-             f.addEventListener('load', () => window.__whFontInto && window.__whFontInto(f.contentDocument));\n\
-             f.addEventListener('load', () => f.contentWindow.WHOnboard && f.contentWindow.WHOnboard.render(window.__whOnboardData));\n\
-             f.addEventListener('load', () => f.contentWindow.focus());\n\
-             f.srcdoc = window.__WH_ONBOARD_HTML; host.appendChild(f); return;\n\
-           }}\n\
-           if (f.contentWindow && f.contentWindow.WHOnboard) f.contentWindow.WHOnboard.render(d);\n\
-         }};\n\
-         window.__whOnboardSend = function (m) {{ const on = window.__whConsoleOn && window.__whConsoleOn['onboard']; if (on) on(m); }};\n\
-         </script>"
-    )
-}
 use super::{AppState, Screen, Selection};
 use crate::api::Backend;
 use crate::hooks::{self, Agent, Scope};
@@ -84,12 +62,73 @@ fn store(m: &Value) -> Change {
     }
 }
 
+/// The native setup window's program: `WITHHUMAN_SETUP_BIN`, else `WithHumanSetup` beside the
+/// app's own, else this checkout's build (`native/setup`). None off a Mac and in the admin app.
+pub fn native_setup() -> Option<PathBuf> {
+    if !cfg!(target_os = "macos")
+        || cfg!(feature = "admin")
+        || std::env::var_os("WITHHUMAN_WEB_SETUP").is_some()
+    {
+        return None;
+    }
+    if let Some(p) = std::env::var_os("WITHHUMAN_SETUP_BIN") {
+        return Some(PathBuf::from(p)).filter(|p| p.is_file());
+    }
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join("WithHumanSetup")));
+    let built = |kind: &str| {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("native/setup/.build")
+            .join(kind)
+            .join("WithHumanSetup")
+    };
+    [beside, Some(built("release")), Some(built("debug"))]
+        .into_iter()
+        .flatten()
+        .find(|p| p.is_file())
+}
+
+/// While the native window is up the app's own window, hidden, draws nothing: a hidden web view
+/// takes no edits, and the app would wait on it. Cleared when the window fails and the page's
+/// setup is shown instead.
+pub static NATIVE_UP: GlobalSignal<bool> = Signal::global(|| native_setup().is_some());
+
+/// Starts the native setup window: its stdin for the data, its stdout read into `asks` line by
+/// line; when it ends, `{"do": "__exit", "ok": <exited cleanly>}`.
+fn start_native(
+    bin: &Path,
+    asks: tokio::sync::mpsc::UnboundedSender<Value>,
+) -> Option<Arc<Mutex<ChildStdin>>> {
+    let mut child = Command::new(bin)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let stdin = child.stdin.take()?;
+    let stdout = child.stdout.take()?;
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                let _ = asks.send(v);
+            }
+        }
+        let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+        let _ = asks.send(json!({"do": "__exit", "ok": ok}));
+    });
+    Some(Arc::new(Mutex::new(stdin)))
+}
+
 /// Opens the app's main window on 기록.
 fn open(mut state: AppState) {
+    let window = dioxus::desktop::window();
+    window.set_visible(true);
+    window.set_focus();
     state.current.set(None);
     state.selected.set(Selection::None);
     state.reload += 1;
-    grow(state);
+    // Most of the screen once set up, whatever window was kept before.
+    grow_full();
     state.screen.set(Screen::Work);
 }
 
@@ -116,6 +155,28 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
             .map(|a| (a, a == Agent::Claude || a.found()))
             .collect::<Vec<_>>()
     });
+    // What is asked, from the page or from the native window, handled in one place below.
+    let (asks, inbox) = use_hook(|| {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
+        (tx, std::rc::Rc::new(std::cell::RefCell::new(Some(rx))))
+    });
+    let mut native = use_signal({
+        let asks = asks.clone();
+        move || {
+            let stdin = native_setup()
+                .filter(|_| inline)
+                .and_then(|bin| start_native(&bin, asks));
+            let window = dioxus::desktop::window();
+            if stdin.is_some() {
+                window.set_visible(false);
+            } else if *NATIVE_UP.peek() {
+                // It was meant to be up and could not start: the page's setup, in view.
+                *NATIVE_UP.write() = false;
+                window.set_visible(true);
+            }
+            stdin
+        }
+    });
     // The engine's parts every second, Python every few: it may be installed meanwhile.
     use_future(move || async move {
         let mut tick = 0u32;
@@ -133,7 +194,8 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
         }
     });
 
-    let data = use_memo(move || {
+    // The data both ways of drawing get: built from the signals, read wherever it is needed.
+    let build = move || {
         let agents: Vec<Value> = found
             .iter()
             .map(|(a, here)| {
@@ -160,6 +222,7 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
             "kept_key": kept_key,
             "jev": jev_json,
             "model": model(),
+            "mode": crate::own::Config::load().mode.as_str(),
             "parts": parts().iter().map(|(p, up)| json!({"name": p.name(), "up": up})).collect::<Vec<_>>(),
             "agents": agents,
             "run": run().json(),
@@ -167,29 +230,88 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
             "done": done(),
         })
         .to_string()
-    });
+    };
+    let data = use_memo(build.clone());
     use_effect(move || {
         let d = data();
-        // In its own frame (`web/onboard`), else the console page's.
-        if inline {
-            document::eval(&format!(
-                "requestAnimationFrame(() => window.__whOnboardSet && window.__whOnboardSet({d}))"
-            ));
-        } else {
-            document::eval(&format!(
-                "requestAnimationFrame(() => window.__whConsoleSet && window.__whConsoleSet('onboard', {d}))"
-            ));
+        if native.peek().is_some() {
+            return;
         }
+        // In 기록's frame (`web/langflow`, withhuman/onboard), else the console page's.
+        let set = if inline {
+            "__whRecordView"
+        } else {
+            "__whConsoleSet"
+        };
+        document::eval(&format!(
+            "requestAnimationFrame(() => window.{set} && window.{set}('onboard', {d}))"
+        ));
     });
 
+    // The native window's data, sent whenever it changed: not on the page's render, which a
+    // hidden window's web view stops doing.
     use_future(move || {
-        let backend = backend.clone();
+        let build = build.clone();
+        async move {
+            let mut last = String::new();
+            loop {
+                if let Some(stdin) = native.peek().clone() {
+                    let d = build();
+                    if d != last {
+                        if let Ok(mut w) = stdin.lock() {
+                            let _ = writeln!(w, "{d}");
+                            let _ = w.flush();
+                        }
+                        last = d;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }
+    });
+    // The page's asks, into the same inbox.
+    use_future(move || {
+        let asks = asks.clone();
         async move {
             let mut eval = document::eval(
                 "window.__whConsoleOn['onboard'] = (m) => dioxus.send(m); await new Promise(() => {});",
             );
             while let Ok(m) = eval.recv::<Value>().await {
+                let _ = asks.send(m);
+            }
+        }
+    });
+    use_future(move || {
+        let backend = backend.clone();
+        let inbox = inbox.clone();
+        async move {
+            let Some(mut inbox) = inbox.borrow_mut().take() else {
+                return;
+            };
+            while let Some(m) = inbox.recv().await {
                 match m["do"].as_str() {
+                    // The native window ended. Closed by hand before the end: the app quits
+                    // with it. Failed: the page's own setup instead, in the app's window.
+                    Some("__exit") => {
+                        if *done.peek() {
+                            continue;
+                        }
+                        if m["ok"].as_bool().unwrap_or(false) {
+                            std::process::exit(0);
+                        }
+                        native.set(None);
+                        *NATIVE_UP.write() = false;
+                        dioxus::desktop::window().set_visible(true);
+                    }
+                    // A folder the native window picked for an agent.
+                    Some("folder") => {
+                        if let (Some(agent), Some(path)) = (
+                            m["agent"].as_str().and_then(Agent::from_kind),
+                            m["path"].as_str(),
+                        ) {
+                            folders.write().insert(agent, PathBuf::from(path));
+                        }
+                    }
                     // The page fills the window: its bare top moves the window and zooms it.
                     Some("drag") => dioxus::desktop::window().drag(),
                     Some("zoom") => {
@@ -233,6 +355,7 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                     Some("start") => {
                         let on = m["jev"].as_bool().unwrap_or(false);
                         let key = m["key"].as_str().unwrap_or_default().to_owned();
+                        let mode = crate::own::Mode::named(m["mode"].as_str().unwrap_or_default());
                         let chosen: Vec<Agent> = m["agents"]
                             .as_array()
                             .into_iter()
@@ -244,19 +367,17 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                         hook.set(chosen.iter().map(|a| (*a, Status::Idle)).collect());
                         done.set(false);
                         spawn(async move {
-                            // Rehearsed: the engine left as it is, its start a moment's wait.
-                            let change = if hooks::rehearsal() {
-                                tokio::time::sleep(Duration::from_millis(900)).await;
-                                None
-                            } else {
-                                match backend.start_own(&key, &model.peek(), on).await {
+                            // The engine starts for real even in a rehearsal: it is the app's
+                            // own, touches no agent's settings, and the record and the try need
+                            // it. Only the hooks below are rehearsed (`hooks::rehearsal`).
+                            let change =
+                                match backend.start_own(&key, &model.peek(), on, mode).await {
                                     Ok(c) => Some(c),
                                     Err(e) => {
                                         run.set(Status::Err(e));
                                         return;
                                     }
-                                }
-                            };
+                                };
                             run.set(Status::Ok("실행 중".into()));
                             let server = crate::own::collector_url();
                             let mut installed = Vec::new();
@@ -303,6 +424,16 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                                 Some(Err(e)) => run.set(Status::Err(e)),
                             }
                         });
+                    }
+                    // The engine's logs, when a part of the setup failed.
+                    Some("logs") => {
+                        let _ = std::process::Command::new(if cfg!(windows) {
+                            "explorer"
+                        } else {
+                            "open"
+                        })
+                        .arg(crate::own::logs())
+                        .spawn();
                     }
                     Some("open") => {
                         let try_it = m["try"].as_bool().unwrap_or(false);
@@ -373,10 +504,9 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
         }
     });
 
+    // In 기록's frame: the frame draws it, nothing here.
     if inline {
-        return rsx! {
-            div { id: "wh-onboard", class: "wh-record" }
-        };
+        return rsx! {};
     }
     rsx! {
         div { class: "onboard",

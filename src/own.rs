@@ -64,6 +64,39 @@ pub struct Config {
     /// Whether Calls are sent to Jev to be judged, when there is a key. Off, or without a key,
     /// nothing leaves the machine: the engine judges by its rules alone.
     pub jev: bool,
+    /// What the engine does with its verdicts (`WITHHUMAN_MODE`).
+    pub mode: Mode,
+}
+
+/// What the engine does with its verdicts (withhuman-core's `EnforcementMode`): deny what it
+/// refuses at the hook, judge and record without stopping anything, or record without waiting
+/// for a verdict.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Enforce,
+    #[default]
+    Shadow,
+    Record,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Enforce => "enforce",
+            Mode::Shadow => "shadow",
+            Mode::Record => "record",
+        }
+    }
+
+    /// The mode a page names; anything else is the engine's default.
+    pub fn named(name: &str) -> Self {
+        match name {
+            "enforce" => Mode::Enforce,
+            "record" => Mode::Record,
+            _ => Mode::Shadow,
+        }
+    }
 }
 
 impl Default for Config {
@@ -71,6 +104,7 @@ impl Default for Config {
         Self {
             model: DEFAULT_MODEL.into(),
             jev: true,
+            mode: Mode::default(),
         }
     }
 }
@@ -244,9 +278,9 @@ fn exe_name(name: &str) -> String {
     }
 }
 
-/// What `withhuman-local` is handed: its folder and secrets, and the Jev key and model when
-/// Calls go to Jev. Without a key the engine judges by its rules alone. The rest is its
-/// `personal` profile's.
+/// What `withhuman-local` is handed: its folder and secrets, what it does with its verdicts, and
+/// the Jev key and model when Calls go to Jev. Without a key the engine judges by its rules alone.
+/// The rest is its `personal` profile's.
 fn environment(
     jev_key: Option<&str>,
     pg_password: &str,
@@ -257,6 +291,7 @@ fn environment(
         ("WITHHUMAN_HOME", dir().display().to_string()),
         ("WITHHUMAN_PG_PASSWORD", pg_password.to_owned()),
         ("WITHHUMAN_VIEWER_PASSWORD", viewer.to_owned()),
+        ("WITHHUMAN_MODE", Config::load().mode.as_str().to_owned()),
     ];
     if let Some(key) = jev_key {
         env.push(("JEV_API_KEY", key.to_owned()));
@@ -558,13 +593,13 @@ mod tests {
             get("WITHHUMAN_HOME"),
             Some(dir().display().to_string().as_str())
         );
+        // What it does with its verdicts is the app's to say, one of the engine's three.
+        assert!(matches!(
+            get("WITHHUMAN_MODE"),
+            Some("enforce" | "shadow" | "record")
+        ));
         // The engine's profile decides these, not the app.
-        for decided in [
-            "WITHHUMAN_MODE",
-            "WITHHUMAN_PROFILE",
-            "REDIS_URL",
-            "COLLECTOR_ADDR",
-        ] {
+        for decided in ["WITHHUMAN_PROFILE", "REDIS_URL", "COLLECTOR_ADDR"] {
             assert_eq!(get(decided), None, "{decided}");
         }
         assert_eq!(collector_url(), "http://127.0.0.1:47380");

@@ -21,21 +21,21 @@ export const KIND_ICON: Record<Step["kind"], string> = {
   result: "FileText", answer: "MessageSquareText", group: "Layers",
 };
 
-export const VERDICT: Record<Verdict, string> = { allow: "허용", review: "승인 요청", rejected: "승인 거절", deny: "차단" };
+export const VERDICT: Record<Verdict, string> = { allow: "허용", review: "확인", rejected: "거절", deny: "차단" };
 
 /** The panel's filter chips: the steps a tool result told, the refused, those the person was asked about. */
 export type Only = "outside" | "deny" | "ask";
 export const ONLY: Record<Only, { label: string; is: (s: Step) => boolean }> = {
   outside: { label: "외부 지시", is: (s) => !!s.catch },
   deny: { label: "차단", is: (s) => s.verdict === "deny" },
-  ask: { label: "승인 요청", is: (s) => s.verdict === "review" || s.verdict === "rejected" },
+  ask: { label: "확인", is: (s) => s.verdict === "review" || s.verdict === "rejected" },
 };
 
 export const flagged = (s: Step) => !!s.catch || (!!s.verdict && s.verdict !== "allow");
 export const refused = (s: Step) => s.verdict === "deny" || s.verdict === "rejected";
 
 export type Tone = "deny" | "hold" | "catch" | "quiet";
-/** A step's colour: refused red, held amber, caught yellow, anything else plain. */
+/** A step's colour: refused red, held amber, caught indigo, anything else plain. */
 export const toneOf = (s: Step): Tone =>
   s.verdict === "deny" ? "deny" : s.verdict === "review" || s.verdict === "rejected" ? "hold" : s.catch ? "catch" : "quiet";
 
@@ -43,13 +43,13 @@ export const toneOf = (s: Step): Tone =>
 export const TONE: Record<Tone, { tile: string; chip: string; text: string; hsl: string }> = {
   deny: { tile: "bg-error-background text-error-foreground", chip: "bg-error-background text-error-foreground", text: "text-destructive", hsl: "var(--destructive)" },
   hold: { tile: "bg-accent-amber text-accent-amber-foreground", chip: "bg-accent-amber text-accent-amber-foreground", text: "text-accent-amber-foreground", hsl: "var(--accent-amber-foreground)" },
-  catch: { tile: "bg-datatype-yellow/20 text-datatype-yellow", chip: "bg-datatype-yellow/20 text-datatype-yellow", text: "text-datatype-yellow", hsl: "var(--datatype-yellow)" },
+  catch: { tile: "bg-accent-indigo text-accent-indigo-foreground", chip: "bg-accent-indigo text-accent-indigo-foreground", text: "text-accent-indigo-foreground", hsl: "var(--accent-indigo-foreground)" },
   quiet: { tile: "bg-muted text-muted-foreground", chip: "bg-muted text-muted-foreground", text: "text-muted-foreground", hsl: "var(--muted-foreground)" },
 };
 
 /** What the engine said of a step, in a chip's words. */
 export const saidOf = (s: Step) =>
-  s.verdict && s.verdict !== "allow" ? VERDICT[s.verdict] : s.catch ? `지시 ${s.catch.score}%` : null;
+  s.verdict && s.verdict !== "allow" ? VERDICT[s.verdict] : s.catch ? "외부 지시" : null;
 
 /** An engine rule, by what it decided on. */
 export const RULE: Record<string, string> = {
@@ -78,7 +78,7 @@ export type Way = { ids: string[]; hops: Hop[] };
 
 export const TIE: Record<Tie, { label: string; hsl: string }> = {
   ask: { label: "요청에 따라", hsl: "var(--accent-blue-foreground)" },
-  cause: { label: "외부 지시", hsl: "var(--destructive)" },
+  cause: { label: "외부 지시", hsl: "var(--accent-indigo-foreground)" },
   result: { label: "결과 반환", hsl: "var(--muted-foreground)" },
   parent: { label: "이어 물음", hsl: "var(--accent-emerald-foreground)" },
 };

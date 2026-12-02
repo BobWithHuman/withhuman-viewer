@@ -34,13 +34,35 @@ pub fn work_min() -> LogicalSize<f64> {
     LogicalSize::new(w, h)
 }
 
-/// The window at the app's size: where it was last time, else in the middle of its screen.
+/// The window at the app's size: where it was last time, else in the middle of its screen. A
+/// place smaller than the app's least (the setup's small window, kept by a move as it ended) is
+/// not the app's.
 pub fn grow(state: AppState) {
+    let least = work_min();
+    let place = state
+        .prefs
+        .peek()
+        .window
+        .filter(|p| p.width >= least.width && p.height >= least.height);
+    place_window(place, WORK_SIZE);
+}
+
+/// The window after the first launch's setup: most of its screen, in the middle of it.
+pub fn grow_full() {
+    let window = dioxus::desktop::window();
+    let size = window.current_monitor().map_or(WORK_SIZE, |m| {
+        let size = m.size().to_logical::<f64>(m.scale_factor());
+        (size.width * 0.94, size.height * 0.92)
+    });
+    place_window(None, size);
+}
+
+/// The window at `place`, else `size` in the middle of its screen.
+fn place_window(place: Option<crate::prefs::WindowPlace>, size: (f64, f64)) {
     let window = dioxus::desktop::window();
     window.set_resizable(true);
     window.set_min_inner_size(Some(work_min()));
-    let place = state.prefs.peek().window;
-    let (w, h) = place.map_or(WORK_SIZE, |p| (p.width, p.height));
+    let (w, h) = place.map_or(size, |p| (p.width, p.height));
     window.set_inner_size(LogicalSize::new(w, h));
     match (place, window.current_monitor()) {
         (Some(p), _) => window.set_outer_position(LogicalPosition::new(p.x, p.y)),

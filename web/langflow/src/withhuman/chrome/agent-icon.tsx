@@ -4,7 +4,7 @@
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { cn } from "@/utils/utils";
 
-const ICON: Record<string, string> = {
+export const AGENT_ICON: Record<string, string> = {
   claude: "Claude",
   codex: "OpenAI",
   cursor: "Cursor",
@@ -17,7 +17,7 @@ export function AgentIcon({ kind, className }: { kind: string; className?: strin
   // Langflow's brand icons differ in their own width; a fixed box keeps the rows' text aligned.
   return (
     <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center overflow-hidden", className)}>
-      <ForwardedIconComponent name={ICON[kind] ?? "Bot"} className="h-full w-full" />
+      <ForwardedIconComponent name={AGENT_ICON[kind] ?? "Bot"} className="h-full w-full" />
     </span>
   );
 }

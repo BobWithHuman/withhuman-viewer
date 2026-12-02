@@ -76,7 +76,10 @@ fn main() {
         .with_min_inner_size(LogicalSize::new(min.0, min.1))
         // A Mac keeps the setup's small window as it is; elsewhere a window that cannot be
         // resized cannot be sized back from maximized.
-        .with_resizable(!setup || !cfg!(target_os = "macos"));
+        .with_resizable(!setup || !cfg!(target_os = "macos"))
+        // The personal app's first launch is its own native window (`native/setup`); this one
+        // stays hidden until it is done.
+        .with_visible(!(setup && ui::native_setup().is_some()));
     // No title bar: the content runs to the top, the traffic lights over it as in a Mac app.
     #[cfg(target_os = "macos")]
     let window = {

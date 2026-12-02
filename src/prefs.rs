@@ -26,6 +26,10 @@ pub struct Prefs {
     /// turned off).
     #[cfg_attr(feature = "admin", allow(dead_code))]
     pub notify_off: bool,
+    /// What the person said of a Call in the personal app's record, by what it did (the record's
+    /// `mark_key`): `ok` (the engine was wrong to stop it; no notification for it again) or `bad`.
+    #[cfg_attr(feature = "admin", allow(dead_code))]
+    pub marks: std::collections::BTreeMap<String, String>,
 }
 
 /// Where the window was, in logical points.

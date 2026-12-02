@@ -83,26 +83,51 @@ It loads Langflow's own `vite.config.mts` and adds a plugin that:
   that brings it, 504 after 15 s (Langflow then goes back to the list);
   opened on its own (no app) or unknown -> 404. `PATCH` of a session
   changes nothing.
-- `convert.ts` - a `RecordData` as a flow. Boxes = web/record's `boxes()`
-  (ported; without `subgraphs`: a box per prompt and one for what followed
-  it, a prompt traced by `parents` hanging from that step's box). Each box =
-  one `genericNode` (types `WithhumanPrompt` "프롬프트" / `WithhumanToolCalls`
-  "도구 호출 N" / `WithhumanAnswer` "답변", Lucide icons MessageSquare /
-  Wrench / MessageSquareText), placed as `layoutTree` places it (column =
-  depth, one row per box in step order; row heights are Langflow's measured
-  card parts). A prompt box's description = the prompt's first two lines.
-  Each step (Call, result, answer, fold) = a read-only field (Langflow's
-  copy field: `multiline` + `copy_field`): display name = the step's name,
-  plus ` · 차단` / ` · 승인 요청` / ` · 승인 거절` / ` · 지시 72%`; value = the
-  first line of `text.body` (else its type); the info tooltip = the catch,
-  the details, the time. A box that hangs from another gets a first row of
-  type `other` named for the tie (`요청에 따라`, `외부 지시 72%`, `결과 보고
-  물음 82%`, ...) where the edge lands (a connected text field would show
-  "Receiving input" instead of its value). Outputs: prompt "요청"
-  (`Message`), tool box "결과" (`JSON`), answer "답변" only when something
-  hangs from it; one output per step when ties leave from several steps of
-  a box. Edges use Langflow's encoded handles (`œ`-JSON, keys sorted), so
-  `cleanEdges` keeps them. The flow is `locked`.
+- `convert.ts` - a `RecordData` as a flow, a node per step: each prompt and
+  each Call (a fold one node; a result goes with the Call that brought it)
+  is a `genericNode` (`WithhumanPrompt` / `WithhumanToolCalls`), laid out as
+  a tree from where it came from: its turn's prompt, the paragraph of a tool
+  result a cause or `why.values` names, or for a prompt its `parents` step.
+  A quiet Call (allowed, not told by a tool result, not where an
+  instruction came from) folds into its turn's prompt node, listed under
+  the request (four, then `+N`): a long session reads as its prompts with
+  only what happened open beside them; pressing the prompt lists the turn.
+  That one way in is the node's only field, named for the step (`fieldKey`,
+  so whatever finds a step's row finds it), drawn as a thin row with no
+  name; the Call it came from hands it on by one output per paragraph. The
+  edge is thin grey from a request, thin from a result, thick orange from a
+  result that told it (as thick as the engine is sure), and ends in the
+  verdict's mark (`wh-mark-deny` / `wh-mark-review`, SVG markers added to
+  the page) where that cause is what the verdict stood on. The node's name
+  says what it did (an MCP tool as its service's logo and a verb); its body
+  (`body.tsx`, drawn by Langflow's GenericNode) lists the arguments and the
+  paragraph something came from, a value from it marked alike in both;
+  refused Calls framed red, Calls put to the person amber, with the reason
+  that decided it top right (`ReasonBar`). Edge looks and frames are a
+  `<style id="wh-tree-edges">` by id (Langflow draws over an edge's own
+  `style`). Scores are in the 판정 tab only. A Call's 상세
+  (`detail/CallBody.tsx`) reads as one piece: a headline, a small picture
+  (요청 → 지시 → the Call and its verdict), then ① where the instruction was
+  (source, paragraph and line, how it was hidden, its words with what the
+  Call took marked), ② what the agent tried, ③ why it was stopped or let
+  through, in sentences filled from the record (scores as words against
+  the line; a command read only for a few known shapes). 판정
+  (`detail/why.tsx` `WhyBody`): the engine's steps, a sentence or two each
+  with its score on a bar against its line, then 민감정보: the sensitive
+  values the Call carried (`step.secrets`, from the store's mentions as the
+  security team's 민감 정보 reads them: kind, masked value, where it first
+  came in). 경로 as before. 상세 also has
+  괜찮음 / 문제 (`detail/marks.ts`): kept by the step's `mark` key in the
+  app's prefs (`send({do:"mark"})`, back in `shell.marks`), a 괜찮음 key is
+  not notified again, and `MarkLight` draws marked Calls (dashed plain /
+  red, the word top right).
+- Engine ways out (`chrome/SessionsPage.tsx` `WayOut`) by
+  `shell.engine.reason`: `unset` -> 엔진 설정 (`send({do:"setup"})`, the
+  first launch); `off` (the app's own) -> 엔진 시작 (`send({do:"start"})`)
+  and 설정; `down` -> 설정. The empty list's 체험 opens the session it made.
+  A session's row menu has 지우기 (second press 지우기 확인,
+  `send({do:"delete", id})`, not while live). 설정 › 엔진 › 외부 전송: where
+  Calls go and what of them (the Jev request's `state`), or 이 기기 안.
 - `sync.ts` - on each `render`: the sessions changed -> Langflow's flow and
   project queries refetched; the open session with a different graph -> set
   on the canvas in place (`processFlows` + `setCurrentFlow`, no fit); a
@@ -122,7 +147,7 @@ The flow page's right-hand panel (mounted beside the canvas in
 
 - `model.ts` - ported from web/record: `VERDICT`, `ONLY` (외부 지시 / 차단 /
   승인 요청), `RULE`, `WORST`, `judgeLabel`, a step's tone as Langflow classes
-  (refused `error-*`, held `accent-amber`, caught `datatype-yellow`),
+  (refused `error-*`, held `accent-amber`, caught `accent-indigo`: 외부 지시 is indigo everywhere, the edge, the chip, the marked words, the chart),
   `wayBack` (path.ts: a Call to the tool result that told it or its turn's
   prompt, a result to its Call, a prompt to its parent; each hop named by
   `TIE` / `PARENT_LABEL`, a cause with the SubGraph's `p`, else the result's
@@ -169,48 +194,24 @@ theme class and tokens apply; its own `TooltipProvider`), over whatever route
 Langflow is on. Langflow's stepper modal got two small hooks for it (table
 below).
 
-- `onboard/` - the personal app's first launch, ported from web/console's
-  `pages/onboard.tsx`, in Langflow's own multi-step modal
-  (`modals/stepperModal`) the way its `knowledgeBaseUploadModal` uses it:
-  `StepperModal` (header icon tile + title + `ProgressIndicator`, the step
-  in the bordered content box), `SidePanel` (the live status),
-  `StepperModalFooter` (이전 / 다음 / the primary; its left "help" button
-  for a second action), `useStepperState` for the steps. Shown while
-  `shell.page` is `"onboard"` (or before any `render` once `views.onboard`
-  came), always open: no close button, Escape and outside presses ignored,
-  the backdrop plain `bg-background` instead of the dimming; a press on the
-  header moves the window. Size: Langflow's dialog width 512 px
-  (`max-w-lg`) x the knowledge-base modal's `MODAL_HEIGHT_DEFAULT` 580 px,
-  plus the side panel (`SIDE_PANEL_WIDTH_PX` 300 + 1 px rule), so the app's
-  first-launch window is 813 x 582 logical px. Data = `views.onboard`
+- `onboard/` - the personal app's first launch, in Langflow's StepperModal
+  (as its knowledge-base upload uses it) in the small first-launch window:
+  Jev 키 (key with 확인, model; required) -> 에이전트 (checkbox rows with
+  logos, 폴더 for some, Python when missing) -> 동작 (막기 / 지켜보기 /
+  기록만 as radio rows) -> 준비 (summary, 시작). The side panel
+  (`StatusPanel`) shows Jev, the agents and the engine's parts live;
+  done: 체험 / 기록. Shown while `shell.page` is `"onboard"` (or
+  before any `render` once `views.onboard` came), over the whole page, in the
+  app's first-launch window (813×620) under its title strip; `launch.tsx`
+  gives its root Langflow's `queryClient` for parts that ask it. Data = `views.onboard`
   (src/ui/onboard.rs `OnboardPage`, through `__whRecordView('onboard', d)`);
-  messages = `send({ page: "onboard", do })` with the old page's `do`s and
-  fields (`check_jev {key}`, `model {model}`, `pick {agent}`, `python`,
-  `start {jev,key,model,agents}`, `open {try}`, `server_test` /
-  `server_save` `{url,user,database,password,engine,key}`).
-  - `Onboard.tsx` - the modal and the flow: 엔진 -> 판정 -> 에이전트 -> 준비
-    (this Mac), or 엔진 -> 회사 엔진 (the company's engine; `role:
-    "developer"` starts there). Footer: 다음 (판정 gated on the key), 시작
-    (`start`, spinning until done; again after a failed hook), then 체험
-    (`open {try:true}`) with 기록 (`open`) on the left; 회사 엔진: 연결 확인
-    on the left, 열기 (`server_save`) once the test is ok.
-  - `steps.tsx` - the steps' content: 엔진 and 판정 as Langflow's radio
-    option rows (`RadioGroup` in a bordered row, as the deploy dialog's
-    provider phase) with `Badge`s; Jev's key (`Label` + `Input` + 확인,
-    state as a `Badge`) and model (`Select` from `jev.models`), as
-    StepConfiguration's fields; 에이전트 as checkbox rows with the logo
-    (`chrome/agent-icon.tsx`), found or not, a folder button for per-folder
-    agents, a Python row with 설치 when it is missing; 준비 as StepReview's
-    summary (`SummaryItem` rows: engine, address, judging, model, agents'
-    logos, Python); 회사 엔진 the store and hook fields.
-  - `StatusPanel.tsx` - the side panel in FilesPanel's layout: 상태 with the
-    parts up, rows for the engine's parts, the judging, the agents picked
-    (each state as a Langflow icon: circle / `Loader2` / check / mark with
-    the app's text on hover), or the company's engine with its session
-    count.
+  messages = `send({ page: "onboard", do })`: `check_jev {key}`, `model
+  {model}`, `pick {agent}`, `python`, `start {jev,key,model,agents}`, `open
+  {try}`.
+  - `Onboard.tsx` - the page.
   - `data.ts` the types; `demo.ts` - opened on its own, `#/onboard` shows it
     over the demo and answers its messages as the app would;
-    `?step=where|judge|agents|ready|store&judge=jev&jev=busy|ok|err&kept=1&
+    `?step=jev|agents|mode|ready&jev=busy|ok|err&kept=1&
     folder=1&python=0&agents=busy|done|err&run=busy|ok|err&up=N&done=1&
     role=developer&server=busy|ok|err` set a state; `?nokey` / `?nohook`
     (on any route) take the key / the hooks away for the engine menu's dots.
@@ -262,8 +263,8 @@ the content is WithHuman's. Everything sent goes through `bridge.ts`'s
 
 - `chrome/SessionsPage.tsx` - the flows list (`/all`, `/all/folder/<id>`,
   `/flows`, `/components`, `/mcp`) as the sessions' overview. `SessionsLayout`
-  frames it like the flow page (same `SidebarProvider` at 20rem, same
-  `SessionSidebar`), so both pages share one left panel; no projects
+  frames it like the flow page but without `SessionSidebar` (the overview's
+  own list is the sessions; on the flow page the list starts folded); no projects
   sidebar, no new flow / import / templates / MCP tab. `SessionsOverview`
   is drawn with the list page's own parts: HomePage's title row, its tab bar
   as the filter 전체 / 차단 / 확인 / 외부 지시 (counts after the search), its
@@ -306,11 +307,15 @@ the content is WithHuman's. Everything sent goes through `bridge.ts`'s
 - `chrome/AppSync.tsx` - `shell.page` "hooks" / "settings" opens
   `/settings/hooks` / `/settings/engine`; "record" after one of them leaves
   the page it had open for the open session's canvas.
-- `chrome/HooksPage.tsx`, `chrome/EnginePage.tsx` - Settings › 훅 and › 엔진
-  in Langflow's `Card`, `Button`, `Input`, `Select`, `Switch`, `Badge` and
-  `SettingsPageHeader`; same messages as web/record's HooksView / EngineView
-  (`{page:"hooks", do:…}`, `{page:"engine", do:…}`). Each tells the app
-  `{do:"page", page:"hooks"|"settings"}` while open and `"record"` on leaving.
+- `chrome/SetupCanvas.tsx` - Settings › 훅 and › 엔진 as one canvas
+  (`chrome/setup-parts`): this Mac -> its agents -> 이 기기 엔진 -> Jev as the
+  record's nodes (256 px wide here), a wire drawn where it is in place and
+  dashed where not; a node pressed opens its controls in the right panel (Mac:
+  hooks, 전부 설치; agent: folder, 설치 / 제거; engine: mode, parts, 로그,
+  체험, 모두 제거; Jev: switch, key, model). Same messages as before
+  (`{page:"hooks"|"engine", do:…}`); tells the app `{do:"page",
+  page:"setup"}` while open, and the app sends both views. `HooksPage.tsx` /
+  `EnginePage.tsx` are no longer routed.
 - `chrome/settings-items.tsx`, `chrome/logo.tsx` (+ `withhuman.png`, the app
   icon), `chrome/agent-icon.tsx`, `chrome/settings-parts.tsx`.
 
@@ -321,16 +326,17 @@ Langflow files changed for it (each marked `withhuman:` in place):
 | `customization/components/custom-header-logo.tsx` | WithHuman's icon instead of Langflow's logo (Langflow's own seam) |
 | `customization/components/custom-AccountMenu.tsx` | the account menu is `EngineMenu` |
 | `customization/components/custom-langflow-counts.tsx` | no GitHub stars / Discord count |
-| `customization/components/custom-settings-page-frame.tsx` | title 설정, no description line, back -> open session's canvas |
+| `customization/components/custom-settings-page-frame.tsx` | no frame: the page fills it (the setup canvas draws its own back button) |
 | `customization/utils/custom-routes-store.tsx` | adds `/settings/hooks` and `/settings/engine` |
 | `routes.tsx` | `/settings` index redirects to `hooks` instead of `general`; the flows list routes (`CollectionPage` / `HomePage`) are `SessionsLayout` / `SessionsOverview`; `/login`, `/signup`, `/login/admin` show `WithhumanWait`; `/playground/:id` redirects to `/` |
 | `hooks/use-document-title.ts` | tab title = the page's name alone (WithHuman when none), no "\| Langflow" |
 | `pages/SettingsPage/use-settings-sidebar-items.tsx` | settings menu = 훅, 엔진 only (Langflow's list kept as `useLangflowSettingsSidebarItems`, unused) |
 | `components/core/appHeaderComponent/index.tsx` | 80 px left for the traffic lights, drag / zoom on bare header, mounts `AppSync`, no logo button, no notifications / separator |
 | `components/core/appHeaderComponent/components/FlowMenu/index.tsx` | flow name opens no details editor (`WITHHUMAN_VIEW_ONLY`); the project crumb keeps Langflow's navigation to the flows list; the 실시간 chip (`live/LiveChip.tsx`) beside the name |
-| `pages/FlowPage/index.tsx` | `SessionSidebar` instead of `FlowSidebarComponent`; panel 20rem instead of 17.5rem; `RecordPanel` beside the canvas; `CanvasMark` (loading / empty mark) over the page |
+| `pages/FlowPage/index.tsx` | `SessionSidebar` instead of `FlowSidebarComponent`, folded at first; panel 20rem instead of 17.5rem; `RecordPanel` beside the canvas; `CanvasMark` (loading / empty mark) over the page |
 | `pages/FlowPage/components/flowSidebarComponent/components/sidebar-nav-items.ts` | rail (and the collapsed rail on the canvas) = 기록 only; Langflow's list kept as `LANGFLOW_NAV_ITEMS` |
 | `components/core/flowToolbarComponent/index.tsx` | no Playground / Share / run toolbar, its shortcuts off; the record panel's 경로 / 상세 buttons (`RecordToolbar`) in its box |
+| `CustomNodes/GenericNode/index.tsx` | a recorded step's body (`flow/body.tsx` `StepBody`: arguments, the paragraph, marked values) between its way in and out, and the reason that decided a refused or held Call top right (`ReasonBar`) |
 | `CustomNodes/GenericNode/components/NodeInputField/index.tsx` | `data-withhuman-field={name}` on a field's row, so a click on a step's row picks it and the panel can mark it |
 | `components/core/canvasControlsComponent/CanvasControls.tsx` | no Langflow Assistant button, no "Try the new Langflow Assistant" banner, no help menu (Langflow links) |
 | `components/common/loadingComponent/index.tsx` | WithHuman's icon instead of Langflow's logo, no "Loading..." line |

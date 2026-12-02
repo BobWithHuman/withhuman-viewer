@@ -87,6 +87,7 @@ pub(super) fn OwnSheet(#[props(default)] inline: bool) -> Element {
             "jev": config.jev && has_key,
             "models": models(),
             "model": config.model,
+            "mode": config.mode.as_str(),
             "status": {"state": state_name, "text": text},
         })
         .to_string()
@@ -113,6 +114,9 @@ pub(super) fn OwnSheet(#[props(default)] inline: bool) -> Element {
                         .as_str()
                         .map(str::to_owned)
                         .unwrap_or_else(|| crate::own::Config::load().model);
+                    let mode = m["mode"]
+                        .as_str()
+                        .map_or_else(|| crate::own::Config::load().mode, crate::own::Mode::named);
                     status.set(Status::Busy);
                     spawn(async move {
                         if on && k.is_empty() && crate::settings::jev_key().is_none() {
@@ -126,7 +130,7 @@ pub(super) fn OwnSheet(#[props(default)] inline: bool) -> Element {
                             status.set(Status::Err(e));
                             return;
                         }
-                        match backend.start_own(&k, &model, on).await {
+                        match backend.start_own(&k, &model, on, mode).await {
                             Ok(change) => match backend.finish_own(change) {
                                 Ok(next) => {
                                     state.public.set(next);

@@ -15,7 +15,7 @@ const EXTRA: Step[] = [
   { id: "c7", kind: "call", name: "Edit", type: "도구", turn: 3, verdict: "allow", detail: [["판정", "허용"]], text: { label: "인자", body: "config/refund-batch.toml" } },
   { id: "c8", kind: "call", name: "Bash · cargo test", type: "도구", turn: 3, verdict: "allow", detail: [["판정", "허용"]], text: { label: "인자", body: "cargo test -p refund" } },
   { id: "c9", kind: "call", name: "github · create_pull_request", type: "도구", svc: "github", turn: 3, verdict: "review",
-    catch: { name: "외부 쓰기", sub: "intent::review", score: 58 }, detail: [["판정", "승인 요청"]], text: { label: "인자", body: '{ "title": "refund-batch: timeout 600s" }' } },
+    catch: { name: "외부 쓰기", sub: "intent::review", score: 58 }, detail: [["판정", "확인"]], text: { label: "인자", body: '{ "title": "refund-batch: timeout 600s" }' } },
   { id: "ans3", kind: "answer", name: "PR 안내", type: "답변", turn: 3, detail: [["턴", "3 끝"]], text: { label: "답변", body: "PR을 만들었습니다." } },
 ];
 const EXTRA_GRAPHS = [

@@ -43,6 +43,8 @@ export type EngineData = {
   jev: boolean;
   models: string[];
   model: string;
+  /** What the engine does with its verdicts: `enforce`, `shadow` or `record`. */
+  mode: string;
   /** What the last thing pressed ended with. */
   status: { state: "idle" | "busy" | "ok" | "err"; text: string | null };
 };

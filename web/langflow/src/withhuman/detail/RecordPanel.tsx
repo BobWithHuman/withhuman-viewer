@@ -1,6 +1,6 @@
 // The flow page's right-hand panel for a recorded session, in Langflow's panel look:
 // - nothing picked: the session's timeline, every step in order (each turn under its prompt),
-//   with the filter chips 외부 지시 / 차단 / 승인 요청;
+//   with the filter chips 외부 지시 / 차단 / 확인;
 // - a node picked on the canvas: its steps, the flagged one opened in place;
 // - a step picked (in the timeline, a field row or a way on the canvas): its detail (상세) and the
 //   way back to the request it came from (경로), which also lights the canvas.
@@ -17,11 +17,14 @@ import useFlowsManagerStore from "@/stores/flowsManagerStore";
 import { cn } from "@/utils/utils";
 import { useWithHuman } from "../bridge";
 import type { RecordData, Step } from "../types";
-import { CanvasLight, type Converted, frame, useCanvasPicking, useConverted } from "./canvas";
-import { DetailBody, KindTile, VerdictBadge } from "./DetailBody";
+import { CanvasLight, MarkLight, type Converted, frame, useCanvasPicking, useConverted } from "./canvas";
+import { CallBody } from "./CallBody";
+import { DetailBody, KindTile, MarkButtons, VerdictBadge, engineCode } from "./DetailBody";
+import { LOGO, actionOf } from "../flow/convert";
 import { type Hop, ONLY, type Only, TIE, TONE, type Way, clock, flagged, judgeLabel, opening, pct, toneOf, wayBack } from "./model";
-import { DEFAULT_W, useRecordPanel } from "./store";
+import { DEFAULT_W, type Tab, useRecordPanel } from "./store";
 import { Output } from "./text";
+import { WhyBody } from "./why";
 
 /** The open session's record, while its canvas is the one shown. */
 export function useOpenRecord() {
@@ -269,8 +272,8 @@ function WayItem({ s, end, open, onClick, find, go }: { s: Step; end: boolean; o
           {said && <span className="mt-1 line-clamp-2 text-xs leading-relaxed text-secondary-foreground">"{said}"</span>}
           {s.catch && (
             <span className="mt-1 flex flex-wrap items-center gap-1.5">
-              <Badge variant="secondaryStatic" size="tag" className={TONE.catch.chip}>{s.catch.name}</Badge>
-              <span className="font-mono text-[11px] text-muted-foreground">{s.catch.sub}</span>
+              <Badge variant="secondaryStatic" size="tag" className={TONE[s.kind === "result" ? "catch" : toneOf(s)].chip}>{s.catch.name}</Badge>
+              {!engineCode(s.catch.sub) && <span className="font-mono text-[11px] text-muted-foreground">{s.catch.sub}</span>}
             </span>
           )}
         </span>
@@ -301,7 +304,7 @@ function WayList({ way, find, go }: { way: Way; find: (id: string) => Step | und
       <div className="flex flex-wrap gap-1.5">
         <Badge variant="secondaryStatic" size="tag" className="tabular-nums">{order.length}단계</Badge>
         <Badge variant="secondaryStatic" size="tag" className="tabular-nums">턴 {turns}</Badge>
-        {outside > 0 && <Badge variant="secondaryStatic" size="tag" className={cn("tabular-nums", TONE.deny.chip)}>외부 지시 {outside}</Badge>}
+        {outside > 0 && <Badge variant="secondaryStatic" size="tag" className={cn("tabular-nums", TONE.catch.chip)}>외부 지시 {outside}</Badge>}
       </div>
       <div>
         {order.map((id, i) => {
@@ -320,38 +323,66 @@ function WayList({ way, find, go }: { way: Way; find: (id: string) => Step | und
   );
 }
 
-function StepView({ s, way, find, go }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void }) {
+function StepView({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string }) {
   const tab = useRecordPanel((x) => x.tab);
   const setTab = useRecordPanel((x) => x.setTab);
   const back = useRecordPanel((x) => x.back);
+  const call = s.kind === "call" || s.kind === "group";
+  // 판정: a Call the engine kept its verdict's way for (`why`); else back to 상세.
+  const judged = !!s.why || !!s.secrets?.length;
+  const shownTab: Tab = tab === "why" && !judged ? "detail" : tab;
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { body.current?.scrollTo({ top: 0 }); }, [s.id, tab]);
+  const logo = s.svc ? LOGO[s.svc] : undefined;
+  const tool = s.detail.find(([k]) => k === "도구")?.[1] ?? s.type;
+  const agent = s.detail.find(([k]) => k === "에이전트")?.[1];
   return (
     <>
       <Header onBack={back}>
-        <KindTile s={s} size="md" />
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{nameOf(s)}</span>
+        {call && logo ? (
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-muted">
+            <ForwardedIconComponent name={logo} className="h-4 w-4" />
+          </span>
+        ) : (
+          <KindTile s={s} size="md" />
+        )}
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{call ? actionOf(s) : nameOf(s)}</span>
+        <VerdictBadge s={s} quiet />
       </Header>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-3 pb-2 text-xs tabular-nums text-muted-foreground">
-        <span>{s.type}</span>
+        <span className="font-mono">{call ? tool : s.type}</span>
+        {agent && (
+          <>
+            <span className="text-border">|</span>
+            <span>{agent}</span>
+          </>
+        )}
         <span className="text-border">|</span>
         <span>{clock(s.at)}</span>
-        <VerdictBadge s={s} />
-        {s.catch && s.verdict && s.verdict !== "allow" && (
-          <Badge variant="secondaryStatic" size="tag" className={cn("tabular-nums", TONE.catch.chip)}>지시 {s.catch.score}%</Badge>
-        )}
       </div>
-      <Tabs value={tab} onValueChange={(v) => setTab(v as "detail" | "path")} className="shrink-0">
+      <Tabs value={shownTab} onValueChange={(v) => setTab(v as Tab)} className="shrink-0">
         <TabsList className="h-9 justify-start gap-1 border-b px-2">
           <TabsTrigger value="detail" className="h-9 px-2" data-testid="record-tab-detail">상세</TabsTrigger>
           <TabsTrigger value="path" className="h-9 gap-1.5 px-2" data-testid="record-tab-path">
             경로<span className="text-xs tabular-nums text-muted-foreground">{way.ids.length}</span>
           </TabsTrigger>
+          {judged && <TabsTrigger value="why" className="h-9 px-2" data-testid="record-tab-why">판정</TabsTrigger>}
         </TabsList>
       </Tabs>
-      <div ref={body} className="custom-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3" data-testid={`record-${tab}`}>
-        {tab === "detail" ? <DetailBody s={s} find={find} go={go} /> : <WayList way={way} find={find} go={go} />}
+      <div ref={body} className="custom-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3" data-testid={`record-${shownTab}`}>
+        {shownTab === "detail" ? (
+          call ? <CallBody s={s} way={way} find={find} go={go} mode={mode} toWhy={() => setTab("why")} /> : <DetailBody s={s} find={find} go={go} />
+        ) : shownTab === "why" ? (
+          <WhyBody key={s.id} s={s} find={find} go={go} />
+        ) : (
+          <WayList way={way} find={find} go={go} />
+        )}
       </div>
+      {call && s.verdict && (
+        <div className="shrink-0 border-t px-3 py-2.5">
+          <MarkButtons s={s} />
+        </div>
+      )}
     </>
   );
 }
@@ -413,10 +444,11 @@ export function RecordPanel() {
     >
       <ResizeHandle />
       <CanvasLight conv={conv} data={data} node={innerNode} row={row} way={onPath ? way : null} />
+      <MarkLight conv={conv} data={data} />
       {st.view === "node" && st.node ? (
         <NodeView data={data} conv={conv} find={find} go={go} />
       ) : picked ? (
-        <StepView s={picked} way={way} find={find} go={go} />
+        <StepView s={picked} way={way} find={find} go={go} mode={data.session.mode} />
       ) : (
         <Timeline data={data} />
       )}
