@@ -1111,7 +1111,9 @@ export default function Page({
               tabIndex={effectiveLocked ? -1 : undefined}
               minZoom={MIN_ZOOM}
               maxZoom={MAX_ZOOM}
-              zoomOnScroll={!view}
+              // withhuman: two fingers move the canvas as a map does; a pinch (or ⌘/Ctrl and the wheel) zooms.
+              panOnScroll={!view}
+              zoomOnScroll={false}
               zoomOnPinch={!view}
               selectNodesOnDrag={false}
               panOnDrag={!view}

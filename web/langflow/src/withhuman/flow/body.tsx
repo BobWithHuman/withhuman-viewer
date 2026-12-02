@@ -4,6 +4,8 @@
 // paragraph is marked the same in the paragraph and in the argument it went into.
 
 import ShadTooltip from "@/components/common/shadTooltipComponent";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { cn } from "@/utils/utils";
 
 export type BodyRow = { k: string; v: string };
@@ -37,18 +39,65 @@ export function Marked({ text, marks }: { text: string; marks?: string[] }) {
   );
 }
 
+/** Code (a query, a path, a command) in mono; words, Korean above all, in the UI's face. */
+const prose = (v: string) => /[가-힣]/.test(v) && !/^\s*(select|with|update|insert|delete)\b/i.test(v);
+
+/** A result written in Markdown (a README, a doc page): headings, fences, lists. */
+const markdown = (v: string) => /(^|\n)\s*(#{1,6}\s|```|[-*]\s|\d+\.\s|>\s)/.test(v);
+
+type Md = { type: string; value?: string; children?: Md[]; data?: Record<string, unknown> };
+/** Raw HTML stays on the page as written: a hidden `<!-- … -->` is often the very instruction. */
+const htmlAsText = () => (tree: Md) => {
+  const walk = (n: Md, block: boolean) => {
+    n.children = n.children?.map((c) =>
+      c.type !== "html" ? c : block ? { type: "paragraph", children: [{ type: "text", value: c.value }] } : { type: "text", value: c.value },
+    );
+    n.children?.forEach((c) => walk(c, c.type === "blockquote" || c.type === "listItem"));
+  };
+  walk(tree, true);
+};
+/** The values that went on, marked inside the Markdown as `Marked` marks them in plain text. */
+const markValues = (marks: string[]) => () => (tree: Md) => {
+  const hit = marks.filter(Boolean);
+  if (!hit.length) return;
+  const re = new RegExp(`(${hit.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`);
+  const walk = (n: Md) => {
+    if (!n.children) return;
+    n.children = n.children.flatMap((c) => {
+      if (c.type === "text" && c.value && re.test(c.value))
+        return c.value.split(re).filter(Boolean).map((part) =>
+          hit.includes(part) ? { type: "valueMark", data: { hName: "mark", hProperties: { className: "rounded-sm bg-[#fde047] px-0.5 text-black" } }, children: [{ type: "text", value: part }] } : { type: "text", value: part },
+        );
+      if (c.type === "inlineCode" && c.value && hit.some((m) => c.value!.includes(m)))
+        return [{ ...c, data: { hProperties: { className: "!bg-[#fde047] !text-black" } } }];
+      walk(c);
+      return [c];
+    });
+  };
+  walk(tree);
+};
+
+function Markdown({ text, marks }: { text: string; marks?: string[] }) {
+  return (
+    <div className="grid gap-1.5 text-[12.5px] leading-[1.55] [&_code]:rounded [&_code]:bg-foreground/[0.06] [&_code]:px-1 [&_code]:font-mono [&_code]:text-[11.5px] [&_h1]:text-[14px] [&_h1]:font-semibold [&_h2]:text-[13px] [&_h2]:font-semibold [&_h3]:text-[12.5px] [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:m-0 [&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:rounded-md [&_pre]:bg-foreground/[0.06] [&_pre]:px-2 [&_pre]:py-1.5 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:list-disc [&_ul]:pl-4">
+      <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsText, markValues(marks ?? [])]}>{text}</ReactMarkdown>
+    </div>
+  );
+}
+
 const BAR = { deny: "bg-destructive", review: "bg-accent-amber-foreground", caution: "bg-muted-foreground" };
 const TEXT = { deny: "text-destructive", review: "text-accent-amber-foreground", caution: "text-muted-foreground" };
+const CHIP = { deny: "bg-[#dc2626] text-white", review: "bg-[#d97706] text-white", caution: "bg-muted text-foreground" };
 
 export function StepBody({ body }: { body: Body }) {
   return (
     <div className="grid gap-2 px-4 pb-3">
       {body.rows && body.rows.length > 0 && (
-        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-[12.5px]">
           {body.rows.map((r, i) => (
             <div key={i} className="contents">
-              <dt className="text-muted-foreground">{r.k}</dt>
-              <dd className="m-0 truncate font-mono text-[11px] text-foreground" title={r.v}>
+              <dt className="text-[12px] text-foreground/55">{r.k}</dt>
+              <dd className={cn("m-0 truncate text-foreground", prose(r.v) ? "text-[13px]" : "font-mono text-[12px]")} title={r.v}>
                 <Marked text={r.v} marks={body.marks} />
               </dd>
             </div>
@@ -58,12 +107,15 @@ export function StepBody({ body }: { body: Body }) {
       {body.quote && (
         <div
           className={cn(
-            "rounded-md border-l-2 px-2 py-1.5 font-mono text-[11px] leading-relaxed [overflow-wrap:anywhere]",
+            // `nowheel`: the wheel over the paragraph scrolls it, not the canvas.
+            "nowheel max-h-[260px] overflow-y-auto overscroll-contain [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-foreground/20 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5 rounded-md border-l-2 px-3 py-2 leading-[1.6] [overflow-wrap:anywhere]",
+            markdown(body.quote.text) ? "" : "whitespace-pre-wrap",
+            markdown(body.quote.text) || prose(body.quote.text) ? "text-[13px]" : "font-mono text-[12px]",
             body.quote.told ? "border-[hsl(var(--accent-indigo-foreground)/1)] bg-[hsl(var(--accent-indigo-foreground)/0.1)]" : "border-border bg-muted",
           )}
         >
           {body.quote.n > 0 && <span className="mr-1 text-muted-foreground">¶{body.quote.n}</span>}
-          <Marked text={body.quote.text} marks={body.marks} />
+          {markdown(body.quote.text) ? <Markdown text={body.quote.text} marks={body.marks} /> : <Marked text={body.quote.text} marks={body.marks} />}
         </div>
       )}
       {body.sure && <SureBar reason={body.sure} />}
@@ -75,7 +127,7 @@ export function StepBody({ body }: { body: Body }) {
  * record panel). */
 export function ReasonBar({ reason }: { reason: Reason }) {
   return (
-    <span data-withhuman-reason="" className={cn("absolute right-4 top-[18px] z-10 max-w-[140px] truncate text-[11px] font-semibold leading-none", TEXT[reason.tone])}>
+    <span data-withhuman-reason="" className={cn("absolute -top-[11px] right-3 z-10 max-w-[220px] truncate rounded-md px-2 py-[5px] text-[11.5px] shadow-sm font-semibold leading-none", CHIP[reason.tone])}>
       {reason.label}
     </span>
   );
