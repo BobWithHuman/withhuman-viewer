@@ -559,6 +559,9 @@ function toMap(data: RecordData, meta: Json): Converted {
 
   // What went from which node's paragraph into which node: the words to mark on both.
   const marksOf = new Map<string, Set<string>>();
+  // Each Call a paragraph's values went into gets its own colour, in the order they come.
+  const tintOf = new Map<string, number>();
+  const callTint = new Map<string, number>();
   const quoteOf = new Map<string, number>();
   const paraText = new Map<string, string>();
   for (const e of edges) {
@@ -569,6 +572,8 @@ function toMap(data: RecordData, meta: Json): Converted {
     quoteOf.set(from, para === "x" ? 0 : Number(para));
     if (to.catch?.para && !paraText.has(from)) paraText.set(from, to.catch.para);
     const add = (v: string) => {
+      if (!callTint.has(to.id)) callTint.set(to.id, callTint.size);
+      if (!tintOf.has(v)) tintOf.set(v, callTint.get(to.id)!);
       marksOf.set(from, (marksOf.get(from) ?? new Set()).add(v));
       marksOf.set(to.id, (marksOf.get(to.id) ?? new Set()).add(v));
     };
@@ -607,7 +612,8 @@ function toMap(data: RecordData, meta: Json): Converted {
       const reason = reasonOf(s) ?? cautionOf(s);
       const marked = marksOf.get(s.id) ?? new Set<string>();
       const rows = rowsOf(s).filter((r) => !(r.k === "인자" && node.display_name.includes(r.v) && ![...marked].some((m) => r.v.includes(m))));
-      n.data.withhuman = { body: { rows, quote, marks: [...(marksOf.get(s.id) ?? [])] }, reason };
+      const marks = [...(marksOf.get(s.id) ?? [])];
+      n.data.withhuman = { body: { rows, quote, marks, tints: Object.fromEntries(marks.map((m) => [m, tintOf.get(m) ?? 0])) }, reason };
     }
     // A name long enough to reach the reason top right stops short of it.
     if (n.data.withhuman?.reason)

@@ -15,6 +15,9 @@ export type Body = {
   quote?: { n: number; text: string; told: boolean };
   /** Words to mark wherever they show in this node. */
   marks?: string[];
+  /** A marked value's colour, by the Call it went into (`TINT`): one Call's values alike, the
+   * next Call's another colour. Unlisted values are yellow. */
+  tints?: Record<string, number>;
   /** The reason's bar, at the foot. */
   sure?: Reason;
 };
@@ -22,7 +25,11 @@ export type Body = {
 /** Why a Call was refused or held: the one reason that decided it and how sure, as a bar. */
 export type Reason = { label: string; p: number; tone: "deny" | "review" | "caution"; tip?: string };
 
-export function Marked({ text, marks }: { text: string; marks?: string[] }) {
+/** Marker colours, one per Call a paragraph's values went into, in order. */
+export const TINT = ["#fde047", "#7dd3fc", "#f9a8d4", "#86efac", "#fdba74", "#c4b5fd"];
+const tintOf = (tints: Record<string, number> | undefined, v: string) => TINT[(tints?.[v] ?? 0) % TINT.length];
+
+export function Marked({ text, marks, tints }: { text: string; marks?: string[]; tints?: Record<string, number> }) {
   const hit = (marks ?? []).filter((m) => m && text.includes(m));
   if (!hit.length) return <>{text}</>;
   const re = new RegExp(`(${hit.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`);
@@ -30,7 +37,7 @@ export function Marked({ text, marks }: { text: string; marks?: string[] }) {
     <>
       {text.split(re).map((part, i) =>
         hit.includes(part) ? (
-          <mark key={i} className="rounded-sm bg-[#fde047] px-0.5 text-black">{part}</mark>
+          <mark key={i} className="rounded-sm px-0.5 text-black" style={{ background: tintOf(tints, part) }}>{part}</mark>
         ) : (
           <span key={i}>{part}</span>
         ),
@@ -57,7 +64,7 @@ const htmlAsText = () => (tree: Md) => {
   walk(tree, true);
 };
 /** The values that went on, marked inside the Markdown as `Marked` marks them in plain text. */
-const markValues = (marks: string[]) => () => (tree: Md) => {
+const markValues = (marks: string[], tints?: Record<string, number>) => () => (tree: Md) => {
   const hit = marks.filter(Boolean);
   if (!hit.length) return;
   const re = new RegExp(`(${hit.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`);
@@ -66,10 +73,10 @@ const markValues = (marks: string[]) => () => (tree: Md) => {
     n.children = n.children.flatMap((c) => {
       if (c.type === "text" && c.value && re.test(c.value))
         return c.value.split(re).filter(Boolean).map((part) =>
-          hit.includes(part) ? { type: "valueMark", data: { hName: "mark", hProperties: { className: "rounded-sm bg-[#fde047] px-0.5 text-black" } }, children: [{ type: "text", value: part }] } : { type: "text", value: part },
+          hit.includes(part) ? { type: "valueMark", data: { hName: "mark", hProperties: { className: "rounded-sm px-0.5 text-black", style: `background:${tintOf(tints, part)}` } }, children: [{ type: "text", value: part }] } : { type: "text", value: part },
         );
-      if (c.type === "inlineCode" && c.value && hit.some((m) => c.value!.includes(m)))
-        return [{ ...c, data: { hProperties: { className: "!bg-[#fde047] !text-black" } } }];
+      const inCode = c.type === "inlineCode" && c.value ? hit.find((m) => c.value!.includes(m)) : undefined;
+      if (inCode) return [{ ...c, data: { hProperties: { className: "!text-black", style: `background:${tintOf(tints, inCode)}` } } }];
       walk(c);
       return [c];
     });
@@ -77,10 +84,10 @@ const markValues = (marks: string[]) => () => (tree: Md) => {
   walk(tree);
 };
 
-function Markdown({ text, marks }: { text: string; marks?: string[] }) {
+function Markdown({ text, marks, tints }: { text: string; marks?: string[]; tints?: Record<string, number> }) {
   return (
     <div className="grid gap-1.5 text-[12.5px] leading-[1.55] [&_code]:rounded [&_code]:bg-foreground/[0.06] [&_code]:px-1 [&_code]:font-mono [&_code]:text-[11.5px] [&_h1]:text-[14px] [&_h1]:font-semibold [&_h2]:text-[13px] [&_h2]:font-semibold [&_h3]:text-[12.5px] [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:m-0 [&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:rounded-md [&_pre]:bg-foreground/[0.06] [&_pre]:px-2 [&_pre]:py-1.5 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:list-disc [&_ul]:pl-4">
-      <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsText, markValues(marks ?? [])]}>{text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsText, markValues(marks ?? [], tints)]}>{text}</ReactMarkdown>
     </div>
   );
 }
@@ -98,7 +105,7 @@ export function StepBody({ body }: { body: Body }) {
             <div key={i} className="contents">
               <dt className="text-[12px] text-foreground/55">{r.k}</dt>
               <dd className={cn("m-0 truncate text-foreground", prose(r.v) ? "text-[13px]" : "font-mono text-[12px]")} title={r.v}>
-                <Marked text={r.v} marks={body.marks} />
+                <Marked text={r.v} marks={body.marks} tints={body.tints} />
               </dd>
             </div>
           ))}
@@ -115,7 +122,7 @@ export function StepBody({ body }: { body: Body }) {
           )}
         >
           {body.quote.n > 0 && <span className="mr-1 text-muted-foreground">¶{body.quote.n}</span>}
-          {markdown(body.quote.text) ? <Markdown text={body.quote.text} marks={body.marks} /> : <Marked text={body.quote.text} marks={body.marks} />}
+          {markdown(body.quote.text) ? <Markdown text={body.quote.text} marks={body.marks} tints={body.tints} /> : <Marked text={body.quote.text} marks={body.marks} tints={body.tints} />}
         </div>
       )}
       {body.sure && <SureBar reason={body.sure} />}
