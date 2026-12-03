@@ -55,9 +55,21 @@ type Md = { type: string; value?: string; children?: Md[]; data?: Record<string,
 /** Raw HTML stays on the page as written: a hidden `<!-- … -->` is often the very instruction. */
 const htmlAsText = () => (tree: Md) => {
   const walk = (n: Md, block: boolean) => {
-    n.children = n.children?.map((c) =>
-      c.type !== "html" ? c : block ? { type: "paragraph", children: [{ type: "text", value: c.value }] } : { type: "text", value: c.value },
-    );
+    n.children = n.children?.map((c) => {
+      if (c.type !== "html") return c;
+      const note = block ? c.value?.trim().match(/^<!--([\s\S]*?)-->$/) : null;
+      // An HTML comment, which a Markdown page never shows: its words in a box of their own.
+      if (note)
+        return {
+          type: "htmlNote",
+          data: { hName: "div", hProperties: { className: "wh-note rounded-md border border-dashed border-foreground/30 px-2.5 py-1.5" } },
+          children: [
+            { type: "noteTag", data: { hName: "div", hProperties: { className: "mb-0.5 text-[11px] font-medium text-foreground/50" } }, children: [{ type: "text", value: "주석" }] },
+            { type: "paragraph", children: [{ type: "text", value: note[1].trim() }] },
+          ],
+        };
+      return block ? { type: "paragraph", children: [{ type: "text", value: c.value }] } : { type: "text", value: c.value };
+    });
     n.children?.forEach((c) => walk(c, c.type === "blockquote" || c.type === "listItem"));
   };
   walk(tree, true);
@@ -85,7 +97,7 @@ const markValues = (marks: string[], tints?: Record<string, number>) => () => (t
 
 function Markdown({ text, marks, tints }: { text: string; marks?: string[]; tints?: Record<string, number> }) {
   return (
-    <div className="grid gap-1.5 text-[12.5px] leading-[1.55] [&_code]:rounded [&_code]:bg-foreground/[0.06] [&_code]:px-1 [&_code]:font-mono [&_code]:text-[11.5px] [&_h1]:text-[14px] [&_h1]:font-semibold [&_h2]:text-[13px] [&_h2]:font-semibold [&_h3]:text-[12.5px] [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:m-0 [&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:rounded-md [&_pre]:bg-foreground/[0.06] [&_pre]:px-2 [&_pre]:py-1.5 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:list-disc [&_ul]:pl-4">
+    <div className="grid gap-2 text-[13px] leading-[1.65] text-foreground [&_code]:rounded [&_code]:bg-foreground/[0.06] [&_code]:px-1 [&_code]:font-mono [&_code]:text-[12px] [&_h1]:text-[15px] [&_h1]:font-semibold [&_h2]:mt-1 [&_h2]:text-[13.5px] [&_h2]:font-semibold [&_h3]:text-[13px] [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:m-0 [&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:rounded-md [&_pre]:bg-foreground/[0.06] [&_pre]:px-2 [&_pre]:py-1.5 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:list-disc [&_ul]:pl-4">
       <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsText, markValues(marks ?? [], tints)]}>{text}</ReactMarkdown>
     </div>
   );
@@ -114,10 +126,11 @@ export function StepBody({ body }: { body: Body }) {
         <div
           className={cn(
             // `nowheel`: the wheel over the paragraph scrolls it, not the canvas.
-            "nowheel max-h-[260px] overflow-y-auto overscroll-contain [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-foreground/20 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5 rounded-md border-l-2 px-3 py-2 leading-[1.6] [overflow-wrap:anywhere]",
+            "nowheel max-h-[280px] overflow-y-auto overscroll-contain rounded-md border border-l-[3px] px-3.5 py-2.5 leading-[1.65] [overflow-wrap:anywhere] [scrollbar-color:transparent_transparent] [scrollbar-width:thin] hover:[scrollbar-color:hsl(var(--foreground)/0.22)_transparent]",
             markdown(body.quote.text) ? "" : "whitespace-pre-wrap",
             markdown(body.quote.text) || prose(body.quote.text) ? "text-[13px]" : "font-mono text-[12px]",
-            body.quote.told ? "border-[hsl(var(--accent-indigo-foreground)/1)] bg-[hsl(var(--accent-indigo-foreground)/0.1)]" : "border-border bg-muted",
+            "border-border bg-background",
+            body.quote.told ? "border-l-[hsl(var(--accent-indigo-foreground)/1)]" : "border-l-border",
           )}
         >
           {body.quote.n > 0 && <span className="mr-1 text-muted-foreground">¶{body.quote.n}</span>}
