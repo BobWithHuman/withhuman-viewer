@@ -235,8 +235,6 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
           CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
-          # PostgreSQL is fetched from GitHub's releases while the engine builds.
-          GITHUB_TOKEN: ${{ github.token }}
         run: scripts/package-personal-mac.sh "$ARCH"
 
       - name: Notarize the disk image
@@ -384,8 +382,16 @@ jobs:
           scripts/package-windows.sh ${{ matrix.app }}
           cd dist
           installer=$(ls ./*_x64-setup.exe)
-          sha256sum "${installer#./}" > "SHA256SUMS-windows-${{ matrix.app }}"
+          # A copy under a name that stays the same from one release to the next, for the
+          # download link (releases/latest/download/WithHuman-Personal-Windows.exe).
+          stable=""
+          if [ "${{ matrix.app }}" = personal ]; then
+            stable=WithHuman-Personal-Windows.exe
+            cp "${installer#./}" "$stable"
+          fi
+          sha256sum "${installer#./}" $stable > "SHA256SUMS-windows-${{ matrix.app }}"
           echo "INSTALLER=${installer#./}" >> "$GITHUB_ENV"
+          echo "STABLE=$stable" >> "$GITHUB_ENV"
 
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@v2
@@ -405,4 +411,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" "dist/$INSTALLER" "dist/SHA256SUMS-windows-${{ matrix.app }}"
+        run: |
+          gh release upload "$GITHUB_REF_NAME" "dist/$INSTALLER" ${STABLE:+"dist/$STABLE"} \
+            "dist/SHA256SUMS-windows-${{ matrix.app }}"

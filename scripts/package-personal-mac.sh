@@ -2,10 +2,10 @@
 # Packages the personal app for macOS with its own engine inside (src/own.rs): the viewer,
 # withhuman-core's `withhuman-local` and the first launch's window (native/setup), for one
 # architecture, side by side in Contents/MacOS where the app looks for them. One app per
-# architecture rather than one universal app: each Mac downloads only its own half (the engine
-# carries PostgreSQL, ~85 MB a half). PostgreSQL is inside the engine (its `bundled` feature), so
-# the first launch installs it without the network. The binaries are built without their symbol
-# tables. The app has its own name and identifier (dev.withhuman.personal), so it installs beside
+# architecture rather than one universal app: each Mac downloads only its own half. PostgreSQL
+# is not inside (the engine's `bundled` feature would add ~85 MB): the engine fetches it on its
+# first start (postgresql_embedded, from theseus-rs/postgresql-binaries on GitHub; a few seconds)
+# into its own folder. The binaries are built without their symbol tables. The app has its own name and identifier (dev.withhuman.personal), so it installs beside
 # the security team's. cargo-packager's settings in Cargo.toml stay the security team's app's.
 #
 # The engine is built at the version `engine.ref` names (a withhuman-core tag or commit), from a
@@ -31,8 +31,7 @@ export CARGO_PROFILE_RELEASE_STRIP=symbols
 core=$(scripts/engine-checkout.sh)
 
 rustup target add "$target" >/dev/null
-POSTGRESQL_VERSION="=16.16.0" cargo build --release --locked --manifest-path "$core/Cargo.toml" \
-  --target "$target" -p withhuman-local --features bundled
+cargo build --release --locked --manifest-path "$core/Cargo.toml" --target "$target" -p withhuman-local
 out=target/$target/release
 mkdir -p "$out"
 cp "$core/target/$target/release/withhuman-local" "$out/withhuman-local"
