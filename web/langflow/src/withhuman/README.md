@@ -111,11 +111,7 @@ It loads Langflow's own `vite.config.mts` and adds a plugin that:
   (source, paragraph and line, how it was hidden, its words with what the
   Call took marked), ② what the agent tried, ③ why it was stopped or let
   through, in sentences filled from the record (scores as words against
-  the line; a command read only for a few known shapes). 경로 as before. 상세 also has
-  괜찮음 / 문제 (`detail/marks.ts`): kept by the step's `mark` key in the
-  app's prefs (`send({do:"mark"})`, back in `shell.marks`), a 괜찮음 key is
-  not notified again, and `MarkLight` draws marked Calls (dashed plain /
-  red, the word top right).
+  the line; a command read only for a few known shapes). 경로 as before.
 - Engine ways out (`chrome/SessionsPage.tsx` `WayOut`) by
   `shell.engine.reason`: `unset` -> 엔진 설정 (`send({do:"setup"})`, the
   first launch); `off` (the app's own) -> 엔진 시작 (`send({do:"start"})`)
@@ -291,9 +287,8 @@ the content is WithHuman's. Everything sent goes through `bridge.ts`'s
   navigates to `/flow/<id>` (flow id = session id); the mock's
   `GET flows/<id>` asks the app (`flow/sessions.ts`). The open row is the
   route's session if listed, else `shell.current`; none on the overview.
-- `chrome/EngineMenu.tsx` - the account menu as the engine's status: toggle =
-  up/down dot, label, Jev, agents' logos (Langflow's icon set); menu = engine,
-  판정, agents, 훅, 엔진 (own -> `/settings/engine`, else `send({do:"settings"})`),
+- `chrome/EngineMenu.tsx` - the account menu as how Calls are judged: toggle =
+  the mode (`shell.engine.mode`: 막기 / 지켜보기 / 기록만, its icon); menu = 훅, 엔진 (own -> `/settings/engine`, else `send({do:"settings"})`),
   테마 (Langflow's `ThemeButtons`).
 - `chrome/app.ts` - `send({do:"theme", theme})` on load and whenever
   Langflow's dark store changes (light / dark / system resolved); header

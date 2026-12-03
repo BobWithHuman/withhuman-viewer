@@ -257,6 +257,8 @@ export interface Shell {
   /** `jev`: Calls go to Jev (on, with a key). `jev_on` / `has_key`, when sent: Jev picked, a key kept. */
   engine: {
     label: string; up: boolean; jev: boolean; jev_on?: boolean; has_key?: boolean;
+    /** What the engine does with its verdicts: `enforce`, `shadow` or `record`. */
+    mode?: string;
     /** Why the record cannot be read: no engine chosen, the app's own off, another out of reach. */
     reason?: "unset" | "off" | "down" | null;
   };
@@ -299,7 +301,7 @@ export const DEMO_PERSONAL: RecordData = {
     own: true,
     sessions: SESSIONS,
     current: SESSION.id,
-    engine: { label: "이 기기 엔진", up: true, jev: true },
+    engine: { label: "이 기기 엔진", up: true, jev: true, mode: "shadow" },
     agents: [
       { name: "Claude Code", logo: "claude", up: true },
       { name: "Codex", logo: "codex", up: true },

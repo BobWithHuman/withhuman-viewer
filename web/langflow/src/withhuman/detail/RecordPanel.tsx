@@ -17,9 +17,9 @@ import useFlowsManagerStore from "@/stores/flowsManagerStore";
 import { cn } from "@/utils/utils";
 import { useWithHuman } from "../bridge";
 import type { RecordData, Step } from "../types";
-import { CanvasLight, MarkLight, type Converted, frame, useCanvasPicking, useConverted } from "./canvas";
+import { CanvasLight, type Converted, frame, useCanvasPicking, useConverted } from "./canvas";
 import { CallBody } from "./CallBody";
-import { DetailBody, KindTile, MarkButtons, VerdictBadge, engineCode } from "./DetailBody";
+import { DetailBody, KindTile, VerdictBadge, engineCode } from "./DetailBody";
 import { LOGO, actionOf } from "../flow/convert";
 import { type Hop, ONLY, type Only, TIE, TONE, type Way, clock, flagged, judgeLabel, opening, pct, toneOf, wayBack } from "./model";
 import { DEFAULT_W, type Tab, useRecordPanel } from "./store";
@@ -372,11 +372,6 @@ function StepView({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: st
           <WayList way={way} find={find} go={go} />
         )}
       </div>
-      {call && s.verdict && (
-        <div className="shrink-0 border-t px-3 py-2.5">
-          <MarkButtons s={s} />
-        </div>
-      )}
     </>
   );
 }
@@ -438,7 +433,6 @@ export function RecordPanel() {
     >
       <ResizeHandle />
       <CanvasLight conv={conv} data={data} node={innerNode} row={row} way={onPath ? way : null} />
-      <MarkLight conv={conv} data={data} />
       {st.view === "node" && st.node ? (
         <NodeView data={data} conv={conv} find={find} go={go} />
       ) : picked ? (

@@ -11,7 +11,6 @@ import { cn } from "@/utils/utils";
 import type { Step } from "../types";
 import { KIND_ICON, RULE, TONE, VERDICT, judgeLabel, measureOf, pct, toneOf } from "./model";
 import { Code, FieldLabel, LongText, Output, isLong, scripted } from "./text";
-import { type Mark, markOf, useMarks } from "./marks";
 import { ReasonStages } from "./why";
 
 /** A step's kind icon on its tone's tile. */
@@ -181,34 +180,6 @@ export function DetailBody({ s, find, go }: { s: Step; find: (id: string) => Ste
           {s.inside.map((t) => <Badge key={t} variant="secondaryStatic" size="tag" className="font-mono">{t}</Badge>)}
         </div>
       )}
-    </div>
-  );
-}
-
-/** What the person says of a Call: 괜찮음 or 문제, pressed again to take it back. */
-export function MarkButtons({ s }: { s: Step }) {
-  const marks = useMarks((x) => x.marks);
-  const setMark = useMarks((x) => x.set);
-  const now = markOf(marks, s);
-  const one = (m: Mark, label: string, icon: string, on: string) => (
-    <button
-      type="button"
-      aria-pressed={now === m}
-      onClick={() => setMark(s, now === m ? null : m)}
-      data-testid={`record-mark-${m}`}
-      className={cn(
-        "flex flex-1 items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors",
-        now === m ? on : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
-      )}
-    >
-      <ForwardedIconComponent name={icon} className="h-3.5 w-3.5" />
-      {label}
-    </button>
-  );
-  return (
-    <div className="flex gap-1.5">
-      {one("ok", "괜찮음", "Check", "border-accent-emerald-foreground/50 bg-accent-emerald text-accent-emerald-foreground")}
-      {one("bad", "문제", "Flag", "border-destructive/50 bg-error-background text-error-foreground")}
     </div>
   );
 }

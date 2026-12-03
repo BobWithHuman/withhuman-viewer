@@ -1133,6 +1133,8 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
             "label": label, "up": up, "jev": jev, "reason": reason,
             "jev_on": crate::own::Config::load().jev,
             "has_key": crate::settings::jev_key().is_some(),
+            // What the engine does with its verdicts: `enforce`, `shadow` or `record`.
+            "mode": crate::own::Config::load().mode.as_str(),
         },
         "agents": agents,
         // The app's own reads of new records: `up` every few seconds, `hidden` slowly behind a

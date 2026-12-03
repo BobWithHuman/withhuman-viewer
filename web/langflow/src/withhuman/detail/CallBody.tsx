@@ -12,7 +12,6 @@ import { Marked, Quote } from "../flow/body";
 import { LOGO, actionOf, cautionOf, lineOf, reasonOf, rowsOf } from "../flow/convert";
 import type { Step } from "../types";
 import { type Way } from "./model";
-import { markOf, useMarks } from "./marks";
 import { Code } from "./text";
 
 // --- what the record says, in words -------------------------------------------
@@ -133,7 +132,6 @@ function Part({ n, title, children }: { n: string; title: string; children: Reac
 
 export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string }) {
   const [raw, setRaw] = useState(false);
-  const marks = useMarks((x) => x.marks);
   const back = [...way.ids].reverse().slice(0, -1).map((id) => find(id)).filter(Boolean) as Step[];
   const prompt = back.find((x) => x.kind === "prompt");
   const toldResult = back.find((x) => x.kind === "result" && x.catch);
@@ -248,9 +246,6 @@ export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: 
           <p className="m-0 rounded-md bg-muted px-2.5 py-1.5 text-xs">이 세션은 지켜보기 모드라 실제로 막지는 않았고, 호출은 그대로 실행되었습니다.</p>
         )}
         {s.verdict === "rejected" && <p className="m-0">엔진이 확인을 요청했고, 사용자가 거절했습니다.</p>}
-        {markOf(marks, s) && (
-          <p className="m-0 text-xs text-muted-foreground">{markOf(marks, s) === "ok" ? "이 호출은 ‘괜찮음’으로 표시되어 있습니다." : "이 호출은 ‘문제’로 표시되어 있습니다."}</p>
-        )}
       </Part>
     </article>
   );
