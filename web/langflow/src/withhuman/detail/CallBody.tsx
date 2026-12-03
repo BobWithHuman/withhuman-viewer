@@ -298,7 +298,7 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
             {lineNo ? `(${lineNo}번째 줄)` : ""}에 에이전트에게 무언가를 시키는 문장이 들어 있었습니다.
             {hiddenHow(sub) ? ` ${hiddenHow(sub)}` : ""}
           </p>
-          {(body ?? quote) && <Quote text={body ?? quote!} told marks={inQuote} tall />}
+          {(body ?? quote) && <Quote text={body ?? quote!} told tone={tone === "deny" ? "deny" : tone === "review" ? "review" : "none"} marks={inQuote} tall />}
           {from.id !== toldResult?.id && (
             <button type="button" onClick={() => go(from.id)} className="w-fit text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
               ‘{actionOf(from)}’ 보기

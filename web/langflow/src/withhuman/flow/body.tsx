@@ -109,7 +109,11 @@ const CHIP = { deny: "bg-[#dc2626] text-white", review: "bg-[#d97706] text-white
 
 /** A tool result's paragraph as it reads: markdown drawn, prose in the body face, wrapped between
  *  words; scrolled by the wheel inside it (`nowheel`: not the canvas). */
-export function Quote({ text, n = 0, told, marks, tints, tall }: { text: string; n?: number; told?: boolean; marks?: string[]; tints?: Record<string, number>; tall?: boolean }) {
+/** The left rule of a paragraph that told a Call: by default dark (not the blue of a request's
+ *  line, which reads as allowed), or the colour of what became of the Call. */
+const TOLD_RULE = { deny: "border-l-destructive", review: "border-l-accent-amber-foreground", none: "border-l-foreground/70" };
+
+export function Quote({ text, n = 0, told, tone = "none", marks, tints, tall }: { text: string; n?: number; told?: boolean; tone?: keyof typeof TOLD_RULE; marks?: string[]; tints?: Record<string, number>; tall?: boolean }) {
   const md = markdown(text);
   return (
     <div
@@ -119,7 +123,7 @@ export function Quote({ text, n = 0, told, marks, tints, tall }: { text: string;
         md ? "" : "whitespace-pre-wrap",
         md || prose(text) ? "text-[13px]" : "font-mono text-[12px]",
         "border-border bg-background",
-        told ? "border-l-[hsl(var(--accent-indigo-foreground)/1)]" : "border-l-border",
+        told ? TOLD_RULE[tone] : "border-l-border",
       )}
     >
       {n > 0 && <span className="mr-1 text-muted-foreground">¶{n}</span>}
