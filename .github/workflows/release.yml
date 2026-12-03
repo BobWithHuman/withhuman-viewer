@@ -1,7 +1,7 @@
 name: Release
 
-# A version tag (v1.2.3) builds the personal app for macOS, with its engine, signs it with the
-# Developer ID, has Apple notarize it and drafts a GitHub release with it; the personal app for
+# A version tag (v1.2.3) builds the personal app for macOS, with its engine, once per architecture,
+# signs each with the Developer ID, has Apple notarize it and drafts a GitHub release with both; the personal app for
 # Windows is packaged as its installer and added to the draft. The security team's app is built
 # only when this is run by hand, its files left as workflow artifacts (as everything is then).
 on:
@@ -173,15 +173,18 @@ jobs:
             --draft --generate-notes --title "WithHuman Viewer ${GITHUB_REF_NAME#v}"
 
   # The personal app for macOS, with its own engine inside (withhuman-core's `withhuman-local` at
-  # the version engine.ref names): signed, notarized, archived for its own updater manifest
-  # (latest-personal.json) and added to the draft, with a copy of its disk image under a name
-  # that stays the same from one release to the next, for the download link.
+  # the version engine.ref names), one app per architecture: each signed, notarized and archived
+  # for the updater, then gathered by personal-release.
   personal-mac:
-    name: Personal app for macOS
+    name: Personal app for macOS (${{ matrix.arch }})
     runs-on: macos-latest
     timeout-minutes: 90
+    strategy:
+      matrix:
+        arch: [aarch64, x86_64]
     env:
       SIGNING_IDENTITY: "Developer ID Application: seonung park (T77ZY4CF39)"
+      ARCH: ${{ matrix.arch }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -198,12 +201,13 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
+          targets: ${{ matrix.arch }}-apple-darwin
 
       - name: Cache the build
         uses: Swatinem/rust-cache@v2
         with:
-          key: personal
+          key: personal-${{ matrix.arch }}
+          cache-on-failure: true
           workspaces: |
             .
             target/withhuman-core
@@ -233,7 +237,7 @@ jobs:
           CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
           # PostgreSQL is fetched from GitHub's releases while the engine builds.
           GITHUB_TOKEN: ${{ github.token }}
-        run: scripts/package-personal-mac.sh
+        run: scripts/package-personal-mac.sh "$ARCH"
 
       - name: Notarize the disk image
         env:
@@ -245,47 +249,77 @@ jobs:
             --issuer "$APPLE_API_ISSUER" --wait
           xcrun stapler staple "$dmg"
 
-      - name: Check signature, notarization and architectures
+      - name: Check signature, notarization and architecture
         run: |
           app="dist/WithHuman Personal.app"
           test -f "dist/WithHuman Personal.app.tar.gz.sig"
           codesign --verify --deep --strict --verbose=2 "$app"
           spctl --assess --type execute --verbose "$app"
           xcrun stapler validate "$app"
-          for binary in withhuman-viewer withhuman-local; do
-            lipo -info "$app/Contents/MacOS/$binary" | grep -q "x86_64 arm64"
+          want=$([ "$ARCH" = aarch64 ] && echo arm64 || echo x86_64)
+          for binary in withhuman-viewer withhuman-local WithHumanSetup; do
+            test "$(lipo -archs "$app/Contents/MacOS/$binary")" = "$want"
           done
 
       - name: Name the release files
         working-directory: dist
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../Cargo.toml | head -1)
-          name="WithHuman-Personal_${version}_universal"
-          mv "WithHuman Personal_${version}_universal.dmg" "$name.dmg"
+          name="WithHuman-Personal_${version}_${ARCH}"
+          mv WithHuman\ Personal*.dmg "$name.dmg"
           mv "WithHuman Personal.app.tar.gz" "$name.app.tar.gz"
           mv "WithHuman Personal.app.tar.gz.sig" "$name.app.tar.gz.sig"
-          rm -f *.dmg.sig
-          # releases/latest/download/WithHuman-Personal.dmg, whatever the version.
-          cp "$name.dmg" WithHuman-Personal.dmg
-          echo "RELEASE_NAME=$name" >> "$GITHUB_ENV"
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          rm -rf *.dmg.sig "WithHuman Personal.app"
+          ls -la
 
-      - name: Write the update manifest
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: withhuman-personal-${{ matrix.arch }}
+          path: dist/WithHuman-Personal*
+          retention-days: 14
+
+  # Both architectures gathered: the updater manifest (latest-personal.json, each Mac pointed at
+  # its own archive), the checksums, a copy of each disk image under a name that stays the same
+  # from one release to the next (for the download links), and the draft release.
+  personal-release:
+    name: Personal app release
+    needs: personal-mac
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download both apps
+        uses: actions/download-artifact@v4
+        with:
+          pattern: withhuman-personal-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write the update manifest and the checksums
         working-directory: dist
         env:
           REPOSITORY: ${{ github.repository }}
         run: |
-          url="https://github.com/$REPOSITORY/releases/download/v$VERSION/$RELEASE_NAME.app.tar.gz"
-          jq -n --arg version "$VERSION" --arg url "$url" \
-                --arg signature "$(cat "$RELEASE_NAME.app.tar.gz.sig")" \
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../Cargo.toml | head -1)
+          base="https://github.com/$REPOSITORY/releases/download/v$version"
+          arm="WithHuman-Personal_${version}_aarch64.app.tar.gz"
+          intel="WithHuman-Personal_${version}_x86_64.app.tar.gz"
+          jq -n --arg version "$version" \
+                --arg arm_url "$base/$arm" --arg arm_sig "$(cat "$arm.sig")" \
+                --arg intel_url "$base/$intel" --arg intel_sig "$(cat "$intel.sig")" \
                 --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-                --arg notes "WithHuman Personal $VERSION" '
+                --arg notes "WithHuman Personal $version" '
             {version: $version, notes: $notes, pub_date: $date,
              platforms: {
-               "macos-aarch64": {url: $url, signature: $signature, format: "app"},
-               "macos-x86_64":  {url: $url, signature: $signature, format: "app"}}}' > latest-personal.json
+               "macos-aarch64": {url: $arm_url, signature: $arm_sig, format: "app"},
+               "macos-x86_64":  {url: $intel_url, signature: $intel_sig, format: "app"}}}' > latest-personal.json
           jq . latest-personal.json
-          shasum -a 256 WithHuman-Personal*.dmg *.app.tar.gz > SHA256SUMS-personal
+          cp "WithHuman-Personal_${version}_aarch64.dmg" WithHuman-Personal-AppleSilicon.dmg
+          cp "WithHuman-Personal_${version}_x86_64.dmg" WithHuman-Personal-Intel.dmg
+          sha256sum WithHuman-Personal*.dmg *.app.tar.gz > SHA256SUMS-personal
+          cat SHA256SUMS-personal
 
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@v2
@@ -294,7 +328,7 @@ jobs:
             dist/WithHuman-Personal*.dmg
             dist/WithHuman-Personal*.app.tar.gz
 
-      - name: Upload the app
+      - name: Upload the release files
         uses: actions/upload-artifact@v4
         with:
           name: withhuman-personal-signed
@@ -304,7 +338,7 @@ jobs:
             dist/SHA256SUMS-personal
           retention-days: 14
 
-      - name: Add it to the draft release
+      - name: Draft the release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -313,13 +347,13 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --draft --generate-notes --title "WithHuman ${GITHUB_REF_NAME#v}"
           fi
           gh release upload "$GITHUB_REF_NAME" dist/WithHuman-Personal* dist/latest-personal.json \
-            dist/SHA256SUMS-personal
+            dist/SHA256SUMS-personal --clobber
 
   # The personal app for Windows (unsigned: Windows shows SmartScreen's warning the first time),
   # packaged as its installer and added to the draft the macOS job made. It does not update itself.
   windows:
     name: Windows ${{ matrix.app }} app
-    needs: personal-mac
+    needs: personal-release
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
