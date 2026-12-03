@@ -322,7 +322,7 @@ function WayList({ way, find, go }: { way: Way; find: (id: string) => Step | und
   );
 }
 
-function StepView({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string }) {
+function StepView({ s, way, find, go, mode, led }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string; led: string[] }) {
   const tab = useRecordPanel((x) => x.tab);
   const setTab = useRecordPanel((x) => x.setTab);
   const back = useRecordPanel((x) => x.back);
@@ -367,7 +367,7 @@ function StepView({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: st
       </Tabs>
       <div ref={body} className="custom-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3" data-testid={`record-${shownTab}`}>
         {shownTab === "detail" ? (
-          call ? <CallBody s={s} way={way} find={find} go={go} mode={mode} /> : <DetailBody s={s} find={find} go={go} />
+          call ? <CallBody s={s} way={way} find={find} go={go} mode={mode} led={led} /> : <DetailBody s={s} find={find} go={go} />
         ) : (
           <WayList way={way} find={find} go={go} />
         )}
@@ -436,7 +436,7 @@ export function RecordPanel() {
       {st.view === "node" && st.node ? (
         <NodeView data={data} conv={conv} find={find} go={go} />
       ) : picked ? (
-        <StepView s={picked} way={way} find={find} go={go} mode={data.session.mode} />
+        <StepView s={picked} way={way} find={find} go={go} mode={data.session.mode} led={data.causes.filter(([a]) => a === picked.id).map(([, b]) => b)} />
       ) : (
         <Timeline data={data} />
       )}

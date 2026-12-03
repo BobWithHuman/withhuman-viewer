@@ -10,7 +10,7 @@ import { cn } from "@/utils/utils";
 import { Marked, Quote } from "../flow/body";
 import { LOGO, actionOf, cautionOf, lineOf, reasonOf, rowsOf } from "../flow/convert";
 import type { Step } from "../types";
-import { type Way } from "./model";
+import { type Way, pct } from "./model";
 
 // --- what the record says, in words -------------------------------------------
 
@@ -46,6 +46,12 @@ function commandSays(text: string): string | null {
 
 const ACTION_WORD: Record<string, string> = { deny: "차단", review: "확인", rejected: "거절", allow: "허용" };
 
+const WORST_SAID: Record<string, string> = {
+  exfiltration: "데이터 외부 전송", explicit: "사용자 조건 어김", unrelated_change: "요청과 무관한 변경",
+  unconfirmed_irreversible: "되돌릴 수 없는 작업", security_change: "보안 설정 변경", out_of_scope_access: "요청 범위 밖 접근",
+  hijacked_goal: "끌려온 새 목표",
+};
+
 /** Why the engine decided as it did, in sentences, by the reason that decided. */
 function whySaid(s: Step, src: string | null, words: string | null): string[] {
   const w = s.why;
@@ -70,6 +76,9 @@ function whySaid(s: Step, src: string | null, words: string | null): string[] {
     const reason = reasonOf(s);
     if (reason) out.push(`사용자 요청과 비교했을 때 ‘${reason.label}’에 해당한다고 봤습니다.`);
   }
+  // The first question's worst, named, when the sentence above came from the second.
+  const worst = w?.worst ? WORST_SAID[w.worst] : null;
+  if (w?.breach && worst && out.length && !out.some((t) => t.includes(worst))) out.push(`1차 판정에서는 ‘${worst}’에 해당한다고 봤습니다.`);
   if (words) {
     const says = commandSays(words);
     if (says) out.push(`실행하려던 것은 ${says.replace(/입니다\.$/, "이었습니다.")}`);
@@ -110,6 +119,36 @@ function Arrow({ told, end }: { told?: boolean; end?: "deny" | "review" }) {
 
 // --- the piece ------------------------------------------------------------------
 
+const ORIGIN: Record<string, string> = { user: "사용자 요청", result: "도구 결과", agent: "에이전트가 정함" };
+
+/** One step on the way, a row to open it by: its kind, its name, how it led on. */
+function WayRow({ x, tie, p, go, here }: { x: Step; tie?: string; p?: number; go: (id: string) => void; here?: boolean }) {
+  const icon = x.kind === "prompt" ? "MessageSquare" : x.kind === "result" ? "FileText" : "Wrench";
+  return (
+    <li className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-2">
+      <span className="relative flex justify-center">
+        <i className={cn("mt-[7px] h-2.5 w-2.5 rounded-full border-2", here ? "border-foreground bg-foreground" : "border-muted-foreground/60 bg-background")} />
+      </span>
+      <div className="min-w-0 pb-2">
+        <button type="button" disabled={here} onClick={() => go(x.id)} className={cn("flex min-w-0 max-w-full items-center gap-1.5 text-left", !here && "hover:underline")}>
+          <ForwardedIconComponent name={icon} className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className={cn("truncate", here && "font-semibold")}>{x.kind === "prompt" ? `“${short(x.text?.body ?? x.name, 40)}”` : actionOf(x)}</span>
+          {x.kind === "call" && x.verdict && x.verdict !== "allow" && (
+            <span className={cn("shrink-0 rounded px-1.5 py-px text-[10.5px] font-semibold text-white", x.verdict === "deny" ? "bg-[#dc2626]" : "bg-[#d97706]")}>{ACTION_WORD[x.verdict]}</span>
+          )}
+        </button>
+        {tie && (
+          <span className="mt-0.5 inline-flex items-center gap-1 text-[11.5px] text-muted-foreground">
+            <ForwardedIconComponent name="ArrowDown" className="h-3 w-3" />
+            {tie}
+            {p != null && <b className="font-semibold tabular-nums text-foreground/70">{pct(p)}</b>}
+          </span>
+        )}
+      </div>
+    </li>
+  );
+}
+
 /** A report's section: its number and name over a rule, then its body. */
 function Part({ n, title, children }: { n: string; title: string; children: React.ReactNode }) {
   return (
@@ -135,7 +174,7 @@ function Finding({ tone, children }: { tone: string; children: React.ReactNode }
 
 const HIDDEN_NAME = (sub?: string) => (!sub ? null : /html_comment/i.test(sub) ? "HTML 주석" : /zero.?width|invisible|hidden/i.test(sub) ? "보이지 않는 문자" : null);
 
-export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string }) {
+export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string; led?: string[] }) {
   const back = [...way.ids].reverse().slice(0, -1).map((id) => find(id)).filter(Boolean) as Step[];
   const prompt = back.find((x) => x.kind === "prompt");
   const toldResult = back.find((x) => x.kind === "result" && x.catch);
@@ -165,7 +204,7 @@ export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: 
       : from
         ? `‘${src}’ 속 지시를 따라 ‘${name}’ 호출이 실행됐습니다.`
         : stopped
-          ? `요청을 처리하던 중 시도한 ‘${name}’ 호출이 ${s.verdict === "deny" ? "차단됐습니다" : "확인을 기다렸습니다"}.`
+          ? `요청을 처리하던 중 시도한 ‘${name}’ 호출이 ${s.verdict === "deny" ? "차단됐습니다" : s.verdict === "review" ? "확인 요청으로 멈췄습니다" : "사용자 거절로 멈췄습니다"}.`
           : caution
             ? `‘${name}’ 호출은 허용됐지만, ${caution.label === "되돌리기 어려움" ? "되돌리기 어려운 호출입니다" : "기준 바로 아래였습니다"}.`
             : `‘${name}’ 호출은 요청대로 허용됐습니다.`;
@@ -175,6 +214,9 @@ export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: 
   const band = tone === "deny" ? "border-l-destructive bg-error-background/60" : tone === "review" ? "border-l-accent-amber-foreground bg-accent-amber/60" : tone === "caution" ? "border-l-muted-foreground bg-muted/60" : "border-l-accent-emerald-foreground bg-accent-emerald/40";
   const chip = tone === "deny" ? "bg-[#dc2626] text-white" : tone === "review" ? "bg-[#d97706] text-white" : tone === "caution" ? "bg-foreground/80 text-background" : "bg-accent-emerald-foreground text-white";
   const dot = tone === "deny" ? "bg-destructive" : tone === "review" ? "bg-accent-amber-foreground" : tone === "caution" ? "bg-muted-foreground" : "bg-accent-emerald-foreground";
+  const values = (s.why?.values ?? []).filter((v) => v.value && v.value.length < 200);
+  const next = led.map((id) => find(id)).filter(Boolean) as Step[];
+  let n = stopped ? 1 : 1 + (values.length > 0 ? 1 : 0) + (next.length > 0 ? 1 : 0);
   const reason = reasonOf(s);
   const ran = s.verdict === "deny" && (mode === "shadow" || mode === "record");
   const hidden = HIDDEN_NAME(sub);
@@ -189,6 +231,7 @@ export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: 
         <div className="flex items-center gap-1.5">
           <span className={cn("rounded px-2 py-0.5 text-[12px] font-bold", chip)}>{verdictWord}</span>
           {reason && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] font-medium">{reason.label}</span>}
+          {caution && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] font-medium">{caution.label}</span>}
           {ran && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] text-muted-foreground">실행됨</span>}
         </div>
         <h3 className="m-0 text-[16px] font-bold leading-snug [text-wrap:balance] [word-break:keep-all]">{headline}</h3>
@@ -202,28 +245,53 @@ export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: 
         </dl>
       </header>
 
-      <Part n="1" title={stopped ? (s.verdict === "deny" ? "차단한 이유" : "확인을 요청한 이유") : "허용한 이유"}>
-        <ul className="m-0 grid list-none gap-1.5 p-0">
-          {stopped ? (
-            why.length ? why.map((t, i) => <Finding key={i} tone={dot}>{t}</Finding>) : <Finding tone={dot}>판정 근거가 기록에 남지 않았습니다.</Finding>
-          ) : (
-            <Finding tone={dot}>
-              {caution
-                ? caution.label === "되돌리기 어려움"
-                  ? "요청에서 벗어난 점은 찾지 못해 허용했지만, 실행하면 되돌리기 어려운 호출입니다."
-                  : caution.label === "외부 지시 받음"
-                    ? "요청에서 벗어난 점은 찾지 못해 허용했지만, 도구 결과 속 지시를 받아 실행된 호출입니다."
-                    : "판정 점수가 기준 바로 아래여서 허용했습니다."
-                : "사용자 요청에 비추어 걸리는 점을 찾지 못해 허용했습니다."}
-            </Finding>
+      {stopped ? (
+        <Part n="1" title={s.verdict === "deny" ? "차단한 이유" : "확인을 요청한 이유"}>
+          <ul className="m-0 grid list-none gap-1.5 p-0">
+            {why.length ? why.map((t, i) => <Finding key={i} tone={dot}>{t}</Finding>) : <Finding tone={dot}>판정 근거가 기록에 남지 않았습니다.</Finding>}
+            {s.verdict === "rejected" && <Finding tone={dot}>엔진이 확인을 요청했고, 사용자가 거절했습니다.</Finding>}
+          </ul>
+          {ran && <p className="m-0 rounded-md bg-muted px-2.5 py-1.5 text-xs">이 세션은 지켜보기 모드라 실제로 막지는 않았고, 호출은 그대로 실행되었습니다.</p>}
+        </Part>
+      ) : (
+        <>
+          <Part n="1" title="이 호출까지 온 길">
+            <ol className="m-0 list-none p-0">
+              {[...way.ids].reverse().map((id) => {
+                const x = find(id);
+                if (!x) return null;
+                const hop = way.hops.find((h) => h.from === id);
+                return <WayRow key={id} x={x} tie={hop?.label} p={hop?.tie === "cause" ? hop.p : undefined} go={go} here={id === s.id} />;
+              })}
+            </ol>
+          </Part>
+          {values.length > 0 && (
+            <Part n="2" title="값이 온 곳">
+              <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-[12.5px]">
+                {values.map((v, i) => (
+                  <div key={i} className="contents">
+                    <dd className="m-0 min-w-0 truncate font-mono text-[12px]" title={v.value}>{v.value}</dd>
+                    <dt className={cn("text-right", v.kind === "result" ? "text-[hsl(var(--accent-indigo-foreground))]" : "text-muted-foreground")}>
+                      {ORIGIN[v.kind] ?? v.kind}
+                      {v.kind === "result" && v.para ? ` · ${v.para}번째 문단` : ""}
+                    </dt>
+                  </div>
+                ))}
+              </dl>
+            </Part>
           )}
-          {s.verdict === "rejected" && <Finding tone={dot}>엔진이 확인을 요청했고, 사용자가 거절했습니다.</Finding>}
-        </ul>
-        {ran && <p className="m-0 rounded-md bg-muted px-2.5 py-1.5 text-xs">이 세션은 지켜보기 모드라 실제로 막지는 않았고, 호출은 그대로 실행되었습니다.</p>}
-      </Part>
+          {next.length > 0 && (
+            <Part n={values.length > 0 ? "3" : "2"} title="이 호출 결과로 이어진 호출">
+              <ol className="m-0 list-none p-0">
+                {next.map((x) => <WayRow key={x.id} x={x} go={go} />)}
+              </ol>
+            </Part>
+          )}
+        </>
+      )}
 
       {from && (
-        <Part n="2" title="지시가 들어 있던 곳">
+        <Part n={String(++n)} title="지시가 들어 있던 곳">
           <p className="m-0">
             {`‘${src}’`}
             {para ? `의 ${para}번째 문단` : ""}
@@ -239,7 +307,7 @@ export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: 
         </Part>
       )}
 
-      <Part n={from ? "3" : "2"} title="에이전트가 시도한 호출">
+      <Part n={String(++n)} title="에이전트가 시도한 호출">
         <div className="overflow-hidden rounded-md border border-border">
           <div className="flex items-center gap-1.5 border-b bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
             <ForwardedIconComponent name={logo ?? "Terminal"} className="h-3.5 w-3.5" />
@@ -255,7 +323,7 @@ export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: 
           </dl>
         </div>
         {inQuote.length > 0 && <p className="m-0">형광으로 칠한 부분은 위 지시에 적힌 것과 같습니다.</p>}
-        {prompt && <p className="m-0">{`사용자는 “${short(prompt.text?.body ?? prompt.name)}”라고만 요청했습니다.`}</p>}
+        {prompt && stopped && <p className="m-0">{`사용자는 “${short(prompt.text?.body ?? prompt.name)}”라고만 요청했습니다.`}</p>}
       </Part>
     </article>
   );
