@@ -813,13 +813,20 @@ impl Backend {
     /// waits for every part to answer. Gives the connection the record is read with: the
     /// engine's store, with the viewer's read-only login.
     #[cfg(not(feature = "admin"))]
-    pub async fn start_own(&self, key: &str, model: &str, jev: bool) -> Result<Change, String> {
+    pub async fn start_own(
+        &self,
+        key: &str,
+        model: &str,
+        jev: bool,
+        mode: crate::own::Mode,
+    ) -> Result<Change, String> {
         if !key.trim().is_empty() {
             crate::settings::save_jev_key(key)?;
         }
         crate::own::Config {
             model: model.to_owned(),
             jev,
+            mode,
         }
         .save()?;
         let (_, viewer) = crate::own::passwords()?;

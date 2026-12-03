@@ -319,9 +319,10 @@ export default function FlowPage({ view }: { view?: boolean }): JSX.Element {
                 inert={isSlidingContainerOpen && isFullscreen}
                 aria-hidden={isSlidingContainerOpen && isFullscreen}
               >
+                {/* withhuman: the session list folded at first, so the canvas has the width. */}
                 <SidebarProvider
                   width="20rem"
-                  defaultOpen={!isMobile}
+                  defaultOpen={false}
                   segmentedSidebar={ENABLE_NEW_SIDEBAR}
                 >
                   {/* Assistant Panel — single instance, mounted INSIDE the

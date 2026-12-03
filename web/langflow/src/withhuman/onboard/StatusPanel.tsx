@@ -1,13 +1,14 @@
 // The first launch's side panel (the stepper modal's `sidePanel`), laid out as Langflow's
 // knowledgeBaseUploadModal FilesPanel: an icon tile and a title with a count, then a scrolling
-// list of rows (icon, name, a state on the right). Rows: the engine's parts, the judging, the
-// agents picked and Python, or the company's engine; each with its state from `views.onboard`.
+// list of rows (icon, name, a state on the right). Rows: the engine's parts, Jev and its model,
+// the agents picked and Python; each with its state from `views.onboard`.
 
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import ShadTooltip from "@/components/common/shadTooltipComponent";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/utils/utils";
 import { AgentIcon } from "../chrome/agent-icon";
+import { PART } from "../chrome/setup-parts";
 import type { OnboardAgent, OnboardData, State } from "./data";
 
 /** A state as one of Langflow's icons: a quiet circle, its spinner, a check, a mark (text on hover). */
@@ -56,18 +57,8 @@ export function engineState(d: OnboardData, started: boolean): State {
   return started || d.run.state === "busy" ? "busy" : "idle";
 }
 
-export function StatusPanel({
-  d,
-  server,
-  judge,
-  agents,
-  needPython,
-  started,
-}: {
+export function StatusPanel({ d, agents, needPython, started }: {
   d: OnboardData;
-  /** The company's engine was picked. */
-  server: boolean;
-  judge: "rules" | "jev";
   /** The agents whose hooks go in (picked, or already on their way). */
   agents: OnboardAgent[];
   needPython: boolean;
@@ -75,8 +66,7 @@ export function StatusPanel({
 }) {
   const up = d.parts.filter((p) => p.up).length;
   const part = (isUp: boolean): State => (isUp ? "ok" : d.run.state === "err" ? "err" : started || d.run.state === "busy" ? "busy" : "idle");
-  const count = server ? null : `${up}/${d.parts.length}`;
-
+  const jev: State = d.jev.state === "idle" && d.kept_key ? "ok" : d.jev.state;
   return (
     <div className="flex h-full flex-col" data-testid="onboard-status">
       <div className="flex items-center gap-2 p-3 pb-1 text-base font-semibold">
@@ -84,62 +74,28 @@ export function StatusPanel({
           <ForwardedIconComponent name="Activity" className="h-4 w-4" />
         </div>
         상태
-        {count && d.parts.length > 0 && <span className="text-xs font-normal tabular-nums text-muted-foreground">({count})</span>}
       </div>
       <div className="flex-1 overflow-y-auto px-3 pb-3">
-        {server ? (
-          <>
-            <Group label="회사 엔진" />
-            <Row
-              icon={icon("Database")}
-              name="PostgreSQL"
-              state={d.server.state}
-              text={d.server.text}
-              aside={
-                d.server.state === "ok" && d.server.sessions !== null ? (
-                  <Badge variant="successStatic" size="tag" className="tabular-nums">
-                    세션 {d.server.sessions}
-                  </Badge>
-                ) : null
-              }
-            />
-          </>
+        <Group label="Jev" />
+        <Row icon={icon("KeyRound")} name="키" state={jev} text={d.jev.text} />
+        <Row icon={icon("Sparkles")} name={d.model} mono />
+        <Group label="에이전트" />
+        {agents.length === 0 ? (
+          <Row icon={icon("Bot")} name="없음" />
         ) : (
-          <>
-            <Group label="엔진" />
-            {d.parts.map((p) => (
-              <Row key={p.name} icon={icon("Box")} name={p.name} state={part(p.up)} text={d.run.state === "err" ? d.run.text : null} />
-            ))}
-            {d.run.state === "err" && d.run.text && (
-              <div className="px-2 py-1">
-                <Badge variant="errorStatic" size="tag" className="max-w-full truncate font-mono">
-                  {d.run.text}
-                </Badge>
-              </div>
-            )}
-            <Group label="판정" />
-            {judge === "rules" ? (
-              <Row icon={icon("ListChecks")} name="규칙" state="ok" />
-            ) : (
-              <>
-                <Row
-                  icon={icon("Cpu")}
-                  name="Jev"
-                  state={d.jev.state}
-                  text={d.jev.text}
-                  aside={d.kept_key && d.jev.state === "idle" ? <ForwardedIconComponent name="KeyRound" className="h-3.5 w-3.5 text-muted-foreground" /> : null}
-                />
-                <Row icon={icon("Sparkles")} name={d.model} mono />
-              </>
-            )}
-            <Group label="에이전트" />
-            {agents.length === 0 ? (
-              <Row icon={icon("Bot")} name="없음" />
-            ) : (
-              agents.map((a) => <Row key={a.kind} icon={<AgentIcon kind={a.kind} />} name={a.name} state={a.state} text={a.text} />)
-            )}
-            {needPython && <Row icon={icon("Terminal")} name="Python" aside={<Badge variant="secondaryStatic" size="tag">없음</Badge>} />}
-          </>
+          agents.map((a) => <Row key={a.kind} icon={<AgentIcon kind={a.kind} />} name={a.name} state={a.state} text={a.text} />)
+        )}
+        {needPython && <Row icon={icon("Terminal")} name="Python" aside={<Badge variant="secondaryStatic" size="tag">없음</Badge>} />}
+        <Group label={d.parts.length ? `엔진 ${up}/${d.parts.length}` : "엔진"} />
+        {d.parts.map((p) => (
+          <Row key={p.name} icon={icon("Box")} name={PART[p.name] ?? p.name} state={part(p.up)} text={d.run.state === "err" ? d.run.text : null} />
+        ))}
+        {d.run.state === "err" && d.run.text && (
+          <div className="px-2 py-1">
+            <Badge variant="errorStatic" size="tag" className="max-w-full truncate font-mono">
+              {d.run.text}
+            </Badge>
+          </div>
         )}
       </div>
     </div>

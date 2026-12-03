@@ -5,8 +5,7 @@
 import { Route } from "react-router-dom";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import type { SettingsSidebarItem } from "@/pages/SettingsPage/use-settings-sidebar-items";
-import EnginePage from "./EnginePage";
-import HooksPage from "./HooksPage";
+import SetupCanvas from "./SetupCanvas";
 
 const icon = (name: string) => <ForwardedIconComponent name={name} className="w-4 flex-shrink-0 justify-start stroke-[1.5]" />;
 
@@ -16,5 +15,6 @@ export const SETTINGS_ITEMS: SettingsSidebarItem[] = [
 ];
 
 export function settingsRoutes() {
-  return [<Route key="hooks" path="hooks" element={<HooksPage />} />, <Route key="engine" path="engine" element={<EnginePage />} />];
+  // Both are the one setup canvas (SetupCanvas), opened on the Mac or on the engine.
+  return [<Route key="hooks" path="hooks" element={<SetupCanvas start="mac" />} />, <Route key="engine" path="engine" element={<SetupCanvas start="engine" />} />];
 }

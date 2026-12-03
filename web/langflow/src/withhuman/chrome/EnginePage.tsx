@@ -13,21 +13,27 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import SettingsPageHeader from "@/pages/SettingsPage/components/SettingsPageHeader";
 import { type EngineData, send as sendUp, useWithHuman } from "../bridge";
+import { type Mode, ModeSelect, modeOf, modeSub } from "./mode";
 import { Dot, Loading, Row, Section, Spin, useAppPage } from "./settings-parts";
 
 const send = (m: Record<string, unknown>) => sendUp({ page: "engine", ...m });
+
+/** The engine's parts as a person names them (the service's own name on hover). */
+const PART: Record<string, string> = { PostgreSQL: "기록 저장소", Decision: "판정", Generator: "원인 추적", Collector: "수집" };
 
 function Own({ d }: { d: EngineData }) {
   const [jev, setJev] = useState(d.jev);
   const [key, setKey] = useState("");
   const [model, setModel] = useState(d.model);
+  const [mode, setMode] = useState<Mode>(modeOf(d.mode));
   const [armed, setArmed] = useState(false);
   useEffect(() => setJev(d.jev), [d.jev]);
   useEffect(() => setModel(d.model), [d.model]);
+  useEffect(() => setMode(modeOf(d.mode)), [d.mode]);
   const busy = d.status.state === "busy";
   const up = d.parts.filter((p) => p.up).length;
   const all = up === d.parts.length;
-  const changed = jev !== d.jev || key.trim() !== "" || model !== d.model;
+  const changed = jev !== d.jev || key.trim() !== "" || model !== d.model || mode !== modeOf(d.mode);
   const ready = !busy && changed && (!jev || d.has_key || key.trim() !== "");
   const models = d.models.includes(model) ? d.models : [...d.models, model];
   return (
@@ -37,7 +43,7 @@ function Own({ d }: { d: EngineData }) {
           <>
             이 기기 엔진
             <Badge variant={all ? "successStatic" : "errorStatic"} size="tag" className="tabular-nums">
-              {all ? "실행 중" : `${up}/${d.parts.length}`}
+              {all ? "켜짐" : `${up}/${d.parts.length}`}
             </Badge>
           </>
         }
@@ -48,26 +54,17 @@ function Own({ d }: { d: EngineData }) {
           </Button>
         }
       >
-        <Row
-          icon={<ForwardedIconComponent name="Server" className="h-4 w-4 shrink-0 text-muted-foreground" />}
-          label={<span className="font-mono">{d.url.replace(/^https?:\/\//, "")}</span>}
-        />
-        {d.parts.map((p) => (
-          <Row
-            key={p.name}
-            icon={<Dot tone={p.up ? "ok" : "err"} className="mx-[5px]" />}
-            label={p.name}
-            control={
-              p.up ? (
-                <span className="text-xs text-muted-foreground">실행 중</span>
-              ) : busy ? (
-                <Spin />
-              ) : (
-                <span className="text-xs text-destructive">멈춤</span>
-              )
-            }
-          />
-        ))}
+        {!all &&
+          d.parts
+            .filter((p) => !p.up)
+            .map((p) => (
+              <Row
+                key={p.name}
+                icon={<Dot tone="err" className="mx-[5px]" />}
+                label={<span title={p.name}>{PART[p.name] ?? p.name}</span>}
+                control={busy ? <Spin /> : <span className="text-xs text-destructive">멈춤</span>}
+              />
+            ))}
       </Section>
 
       <Section
@@ -79,12 +76,17 @@ function Own({ d }: { d: EngineData }) {
                 {d.status.text}
               </span>
             )}
-            <Button size="md" disabled={!ready} loading={busy} onClick={() => send({ do: "apply", jev, key: key.trim(), model })}>
+            <Button size="md" disabled={!ready} loading={busy} onClick={() => send({ do: "apply", jev, key: key.trim(), model, mode })}>
               적용 · 다시 시작
             </Button>
           </>
         }
       >
+        <Row
+          label="동작"
+          sub={modeSub(mode)}
+          control={<ModeSelect value={mode} onChange={setMode} disabled={busy} />}
+        />
         <Row
           label="Jev"
           sub={jev ? "호출 → api.typesafe.ai · 원인 추적" : "이 기기 규칙"}
@@ -117,6 +119,23 @@ function Own({ d }: { d: EngineData }) {
               }
             />
           </>
+        )}
+      </Section>
+
+      {/* What leaves this machine for the judge (withhuman-core decision's Jev request `state`),
+          as the store keeps it: what the token detector finds is masked before it is stored. */}
+      <Section title="외부 전송">
+        <Row
+          icon={<ForwardedIconComponent name={jev ? "Globe" : "Laptop"} className="h-4 w-4 shrink-0 text-muted-foreground" />}
+          label={jev ? "api.typesafe.ai" : "없음"}
+          chip={jev ? <Badge variant="secondaryStatic" size="tag">비밀값 가림</Badge> : <Badge variant="successStatic" size="tag">이 기기 안</Badge>}
+        />
+        {jev && (
+          <div className="flex flex-wrap gap-1.5 px-1 pb-1 pt-2">
+            {["요청 프롬프트", "의도", "호출 인자", "도구 결과 문단", "파일 변경 줄", "실행할 코드"].map((x) => (
+              <Badge key={x} variant="secondaryStatic" size="tag">{x}</Badge>
+            ))}
+          </div>
         )}
       </Section>
 

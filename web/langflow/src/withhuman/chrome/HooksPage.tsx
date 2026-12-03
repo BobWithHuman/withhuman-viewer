@@ -55,11 +55,10 @@ function Machine({ d }: { d: HooksData }) {
           </Badge>
         }
         sub={d.machine.os}
-        control={d.own ? <span className="text-xs text-muted-foreground">{d.jev ? "Jev" : "로컬 규칙"}</span> : undefined}
       />
       <Row
         icon={<ForwardedIconComponent name="Server" className="h-4 w-4 shrink-0 text-muted-foreground" />}
-        label={<span className="font-mono">{host(h?.server ?? d.engine)}</span>}
+        label={d.own ? <span title={host(h?.server ?? d.engine)}>이 기기 엔진</span> : <span className="font-mono">{host(h?.server ?? d.engine)}</span>}
         chip={<Dot tone={!h ? "idle" : h.ok ? "ok" : "err"} />}
         sub={h ? (h.ok ? (h.ms != null ? `${h.ms}ms` : "응답") : (h.error ?? "응답 없음")) : undefined}
       />
@@ -96,7 +95,7 @@ function Agents({ d }: { d: HooksData }) {
           }
         />
       )}
-      {rows.map((a) => {
+      {rows.filter((a) => a.found || a.kind === "claude").map((a) => {
         const n = count(a.kind);
         const here = a.found || a.kind === "claude";
         const scope = a.kind === "claude" ? "모든 폴더" : a.per_folder ? (d.folder ? `폴더 · ${baseName(d.folder)}` : "폴더별") : "프로필";
@@ -118,7 +117,7 @@ function Agents({ d }: { d: HooksData }) {
               busy === `agent:${a.kind}` ? (
                 <Spin />
               ) : n > 0 ? (
-                <Button variant="ghost" size="md" className="text-destructive" disabled={!!busy} onClick={() => send({ do: "remove_agent", agent: a.kind })}>
+                <Button variant="outline" size="md" className="text-destructive" disabled={!!busy} onClick={() => send({ do: "remove_agent", agent: a.kind })}>
                   제거
                 </Button>
               ) : here ? (
@@ -130,6 +129,24 @@ function Agents({ d }: { d: HooksData }) {
           />
         );
       })}
+      {rows.some((a) => !(a.found || a.kind === "claude")) && (
+        <Row
+          dim
+          icon={<ForwardedIconComponent name="CircleOff" className="h-4 w-4 shrink-0 text-muted-foreground" />}
+          label="이 기기에 없음"
+          control={
+            <span className="flex items-center gap-2">
+              {rows
+                .filter((a) => !(a.found || a.kind === "claude"))
+                .map((a) => (
+                  <span key={a.kind} title={a.name} className="opacity-60">
+                    <AgentIcon kind={a.kind} />
+                  </span>
+                ))}
+            </span>
+          }
+        />
+      )}
     </Section>
   );
 }

@@ -2064,3 +2064,4 @@ div.admin-hbar:hover { background: none; }
 /* The personal app's engine sheet: the console page fills it. */
 .sheet.engine-sheet { width: 560px; max-width: calc(100vw - 48px); height: 700px; max-height: calc(100vh - 48px); padding: 0; overflow: hidden; display: flex; border-radius: 12px; }
 .sheet.engine-sheet > .wh-console { flex: 1; }
+

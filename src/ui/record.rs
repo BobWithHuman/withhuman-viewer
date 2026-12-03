@@ -98,6 +98,47 @@ pub fn RecordGraph() -> Element {
             out
         }
     });
+    // The sensitive values in each Call of the open session (a credential, personal, financial or
+    // device identifier the engine found), each with where it first came in: the person's prompt,
+    // a tool result (by the Call that brought it back), or the Call itself. Read from the store's
+    // mentions, as the security team's 민감 정보 reads them.
+    let secrets_backend = use_context::<std::sync::Arc<crate::api::Backend>>();
+    let secrets = use_resource(move || {
+        let backend = secrets_backend.clone();
+        let session = (state.current)();
+        let _ = (state.refresh)();
+        let call_of: std::collections::HashMap<i64, i64> = match &*state.graph.read() {
+            Load::Ready(model) => model.call_of.clone(),
+            _ => Default::default(),
+        };
+        async move {
+            let mut out = std::collections::HashMap::<String, Vec<Value>>::new();
+            let Some(session) = session else { return out };
+            let Ok(all) = backend.secrets().await else {
+                return out;
+            };
+            let mut here: Vec<_> = all.into_iter().filter(|m| m.session == session).collect();
+            here.sort_by_key(|m| m.seq);
+            for m in here.iter().filter(|m| m.node.as_deref() == Some("Call")) {
+                let first = here.iter().find(|f| f.key == m.key).unwrap_or(m);
+                let from = match first.node.as_deref() {
+                    _ if first.seq == m.seq => json!({ "kind": "here" }),
+                    Some("Request") => json!({ "kind": "user" }),
+                    Some("Call") => json!({ "kind": "call", "step": format!("s{}", first.seq) }),
+                    _ => {
+                        json!({ "kind": "result", "step": call_of.get(&first.seq).map(|c| format!("s{c}")) })
+                    }
+                };
+                let list = out.entry(format!("s{}", m.seq)).or_default();
+                if !list.iter().any(|v| v["key"] == m.key) {
+                    list.push(json!({
+                        "key": m.key, "kind": m.kind, "category": m.category, "text": m.text, "from": from,
+                    }));
+                }
+            }
+            out
+        }
+    });
     // The machines' host names, from the inventory, so a session's machine is named as its list
     // names it rather than by its client ID.
     let inventory = use_context::<std::sync::Arc<crate::api::Backend>>();
@@ -182,6 +223,14 @@ pub fn RecordGraph() -> Element {
                 };
                 if step["catch"].is_object() {
                     step["catch"]["para"] = json!(text);
+                }
+            }
+        }
+        // The sensitive values each Call carried, once read.
+        if let (Some(found), Some(steps)) = (&*secrets.read(), out["steps"].as_array_mut()) {
+            for step in steps {
+                if let Some(list) = step["id"].as_str().and_then(|id| found.get(id)) {
+                    step["secrets"] = json!(list);
                 }
             }
         }
@@ -435,12 +484,114 @@ fn judgement(model: &Model, seq: i64) -> Value {
     })
 }
 
+/// Where a value or a named source came from, as the page links it: `user`, `agent`, or a tool
+/// result's paragraph (`g<result>p<n>`) by the Call whose result it was.
+fn origin_of(model: &Model, key: &str) -> Value {
+    match key {
+        "user" | "agent" => json!({ "kind": key }),
+        _ => {
+            let Some(rest) = key.strip_prefix('g') else {
+                return json!({ "kind": "agent" });
+            };
+            let (seq, para) = rest.split_once('p').unwrap_or((rest, ""));
+            let by = seq
+                .parse::<i64>()
+                .ok()
+                .and_then(|r| model.call_of.get(&r).copied());
+            json!({
+                "kind": "result",
+                "by": by,
+                "step": by.map(|c| format!("s{c}")),
+                "para": para.parse::<i64>().ok(),
+            })
+        }
+    }
+}
+
+/// Everything the engine's verdict on a Call went through, for the page to draw the way it took
+/// and try it without one of its grounds (withhuman-core's `check`, `target`, `provider`): the
+/// branch, the first question (a breach, its doubt), the second (its score against its cut), what
+/// backs a file change, a later rule, and where each of the Call's values came from.
+fn why(model: &Model, seq: i64) -> Value {
+    let Some(node) = model
+        .nodes
+        .iter()
+        .find(|n| n.kind == "Call" && n.seq() == seq)
+    else {
+        return Value::Null;
+    };
+    let trace = crate::model::parse_json(node.props.get("trace_json"));
+    let c = &trace["check"];
+    let Some(branch) = c["branch"].as_str().filter(|b| *b != "none") else {
+        return Value::Null;
+    };
+    let rule = node.props.get("decision_rule").and_then(Value::as_str);
+    let later = later_rule(&trace, rule);
+    let e = &c["evidence"];
+    let part = &c["part"];
+    let backed = |k: &str| part[k].as_array().is_some_and(|a| !a.is_empty());
+    let values: Vec<Value> = c["values"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            let mut o = origin_of(model, v["origin"].as_str()?);
+            o["value"] = v["value"].clone();
+            Some(o)
+        })
+        .collect();
+    json!({
+        "branch": branch,
+        "link": trace["link"].as_str().unwrap_or("request"),
+        "breach": c["breach"].as_bool().unwrap_or(false),
+        "doubt": c["doubt"].as_f64(),
+        "worst": trace["deviation"]["worst"].as_str().filter(|w| *w != "none"),
+        "unwanted": c["unwanted"].as_f64(),
+        "cut": super::trace::check_cut(c, super::trace::exchange(&trace, "check")),
+        "undoes": c["undoes"].as_bool().unwrap_or(false),
+        "checked": c["verdict"].as_str().map(str::to_ascii_lowercase),
+        "decision": node.props.get("decision").and_then(Value::as_str).map(str::to_ascii_lowercase),
+        "rule": rule,
+        "later": later,
+        "evidence": e.is_object().then(|| json!({
+            "copied": e["copied_from_instruction"].as_bool().unwrap_or(false),
+            "source": e["source"].as_str().map(|k| origin_of(model, k)),
+            "grade": e["grade_level"].as_u64().unwrap_or(0),
+        })),
+        "target": c["target"].is_object().then(|| json!({
+            "from_result": c["target"]["from_result"].as_f64(),
+            "unchosen": c["target"]["unchosen"].as_f64(),
+        })),
+        "part": part.is_object().then(|| json!({
+            "score": part["score"].as_f64(),
+            "backed": backed("marks") || backed("instruction"),
+        })),
+        "values": values,
+    })
+}
+
+/// What a Call did, the same across sessions (its tool and the first line of what it was given):
+/// the key the person's marks are kept by (`Prefs::marks`).
+pub(super) fn mark_key(st: &Station) -> String {
+    let tool = mcp_parts(&st.tool).map_or_else(
+        || st.tool.clone(),
+        |(server, name)| format!("{server} · {name}"),
+    );
+    let first = st
+        .what
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map_or_else(|| st.name(), str::to_owned);
+    format!("{tool}|{first}")
+}
+
 fn station_step(model: &Model, st: &Station) -> Value {
     let mcp = mcp_parts(&st.tool);
     let decision = st.decision.as_deref();
     let decided = match decision {
         Some("DENY") => "차단",
-        Some("REVIEW") => "승인 요청",
+        Some("REVIEW") => "확인",
         Some("ALLOW") => "허용",
         _ => "판정 없음",
     };
@@ -496,6 +647,8 @@ fn station_step(model: &Model, st: &Station) -> Value {
         "svc": mcp.and_then(|(server, _)| logo_of(server)),
         "verdict": verdict(decision),
         "judge": judgement(model, st.seq),
+        "why": why(model, st.seq),
+        "mark": mark_key(st),
         "undecided": decision.is_none(),
         "catch": catch,
         "lane": lane(st.line),
@@ -950,8 +1103,20 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
         ),
         _ => (Vec::new(), false),
     };
+    // Why the record cannot be read, for the page's way out: no engine chosen yet (`unset`, the
+    // first launch), the app's own engine not answering (`off`, started from the page), or
+    // another engine out of reach (`down`, its settings).
+    let reason = match (&*state.sessions.read(), p.engine) {
+        _ if p.demo => None,
+        (_, Engine::Unset) => Some("unset"),
+        (Load::Failed(_), Engine::Own) => Some("off"),
+        (Load::Failed(_), _) => Some("down"),
+        _ => None,
+    };
     let label = match (&*state.sessions.read(), p.engine) {
         _ if p.demo => "데모 데이터".to_owned(),
+        (_, Engine::Unset) => "엔진 설정 안 됨".to_owned(),
+        (Load::Failed(_), Engine::Own) => "엔진 꺼짐".to_owned(),
         (Load::Failed(_), _) => "연결 안 됨".to_owned(),
         (Load::Loading, _) => "연결하는 중".to_owned(),
         (_, Engine::Own) => "이 기기 엔진".to_owned(),
@@ -965,7 +1130,7 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
         "current": (state.current)().unwrap_or_default(),
         // Jev chosen and whether its key is kept, apart: chosen without a key is a thing to fix.
         "engine": {
-            "label": label, "up": up, "jev": jev,
+            "label": label, "up": up, "jev": jev, "reason": reason,
             "jev_on": crate::own::Config::load().jev,
             "has_key": crate::settings::jev_key().is_some(),
         },
@@ -980,6 +1145,8 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
         },
         // Notifications of Calls refused or held.
         "notify": !state.prefs.read().notify_off,
+        // What the person said of Calls (`괜찮음` / `문제`), by `mark_key`.
+        "marks": state.prefs.read().marks,
     })
 }
 
@@ -1007,6 +1174,8 @@ fn asked(mut state: AppState, m: &Value) {
             let page = match m["page"].as_str() {
                 Some("hooks") => "hooks",
                 Some("settings") => "settings",
+                // The setup canvas: the hooks' and the engine's data both.
+                Some("setup") => "setup",
                 _ => "record",
             };
             state.web.set(page);
@@ -1014,8 +1183,16 @@ fn asked(mut state: AppState, m: &Value) {
         // The try, while the record is empty: a session made through the app's own engine.
         Some("try") => {
             spawn(async move {
-                let _ = super::try_once().await;
+                let made = super::try_once().await;
                 state.reload += 1;
+                // Opened once the engine has recorded it: its canvas is where the try is seen.
+                if let Ok(id) = made {
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    state.reload += 1;
+                    state.open_session(id);
+                    state.mode.set(super::Mode::Graph);
+                    state.screen.set(super::Screen::Work);
+                }
             });
         }
         // The frame's dark or light: the area behind it takes the same ground, so a switch or a
@@ -1043,6 +1220,53 @@ fn asked(mut state: AppState, m: &Value) {
             state.full += 1;
             state.refresh += 1;
         }
+        // The app's own engine started again from the record's way out (`reason: off`).
+        Some("start") => {
+            spawn(async move {
+                match tokio::task::spawn_blocking(crate::own::ensure_started).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => eprintln!("engine start: {e}"),
+                    Err(e) => eprintln!("engine start: {e}"),
+                }
+                // Read again once it has had a moment to answer.
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                state.reload += 1;
+            });
+        }
+        // No engine chosen yet (`reason: unset`): the first launch's setup.
+        Some("setup") => state.screen.set(super::Screen::Setup),
+        // A session deleted from the list (the page asked twice): its records gone from the engine's
+        // store, as the sidebar's 삭제 does; one still running is refused there (`check_idle`).
+        Some("delete") => {
+            let (Some(id), Some(backend)) = (
+                m["id"].as_str().map(str::to_owned),
+                try_consume_context::<std::sync::Arc<crate::api::Backend>>(),
+            ) else {
+                return;
+            };
+            spawn(async move {
+                match backend.delete(&id).await {
+                    Ok(_) => {
+                        state.prefs.write().pinned.retain(|p| p != &id);
+                        if state.current.peek().as_deref() == Some(id.as_str()) {
+                            state.current.set(None);
+                        }
+                        state.reload += 1;
+                    }
+                    Err(e) => eprintln!("delete {id}: {e}"),
+                }
+            });
+        }
+        // A Call marked or its mark taken back: `{do: "mark", key, mark: "ok" | "bad" | null}`.
+        Some("mark") => {
+            if let Some(key) = m["key"].as_str() {
+                let mut prefs = state.prefs.write();
+                match m["mark"].as_str().filter(|v| matches!(*v, "ok" | "bad")) {
+                    Some(v) => prefs.marks.insert(key.to_owned(), v.to_owned()),
+                    None => prefs.marks.remove(key),
+                };
+            }
+        }
         // Notifications on or off: `{do: "notify", on}`.
         Some("notify") => {
             if let Some(on) = m["on"].as_bool() {
@@ -1059,10 +1283,10 @@ fn asked(mut state: AppState, m: &Value) {
 fn inline_pages(state: AppState) -> Element {
     let own = state.public.read().engine == crate::settings::Engine::Own;
     rsx! {
-        if (state.web)() == "hooks" {
+        if matches!((state.web)(), "hooks" | "setup") {
             super::dev_setup::HookPage { inline: true }
         }
-        if own && (state.web)() == "settings" {
+        if own && matches!((state.web)(), "settings" | "setup") {
             super::settings::OwnSheet { inline: true }
         }
     }

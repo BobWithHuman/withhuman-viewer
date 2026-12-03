@@ -3,8 +3,10 @@
 // and the first session's tour. Inside Langflow's <body id="body">, so its theme classes and
 // tokens apply; its own TooltipProvider for Langflow's tooltips.
 
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { queryClient } from "@/contexts";
 import { useWithHuman } from "./bridge";
 import { FirstLaunch } from "./onboard/Onboard";
 import { Tour } from "./tour/Tour";
@@ -12,10 +14,13 @@ import { Tour } from "./tour/Tour";
 function Launch() {
   const { record, views } = useWithHuman();
   return (
-    <TooltipProvider skipDelayDuration={0}>
-      <FirstLaunch page={record?.shell?.page} data={views.onboard} hasRecord={!!record} />
-      <Tour />
-    </TooltipProvider>
+    // Langflow's query client too: the first launch draws Langflow's nodes, which ask it.
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider skipDelayDuration={0}>
+        <FirstLaunch page={record?.shell?.page} data={views.onboard} hasRecord={!!record} />
+        <Tour />
+      </TooltipProvider>
+    </QueryClientProvider>
   );
 }
 

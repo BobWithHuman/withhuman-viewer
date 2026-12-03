@@ -1,10 +1,14 @@
-// A recorded session as a Langflow flow: each box of the session (the SubGraphs the engine cut it
-// into, grouped as web/record's GraphView groups them) becomes one Langflow generic node, laid
-// out left to right as web/record's `layoutTree` lays them (a column per depth, a row per box in
-// the order its first step was made), and the ties between boxes become Langflow edges with
-// Langflow's own encoded handles, so the canvas draws them as it draws its own.
+// A recorded session as a Langflow flow, a node per step: each prompt and each Call (a fold of
+// quiet Calls one node) is a Langflow generic node, laid out as a tree from where each came from
+// (its turn's prompt, or the paragraph of a tool result it was made from), and that one way in is
+// a Langflow edge with Langflow's own encoded handles, so the canvas draws it as it draws its own.
+// The node shows what the step did and its arguments (flow/body.tsx); a value that came from a
+// paragraph is marked alike in the paragraph and the argument; a refused Call is framed red, one
+// put to the person amber, with the reason that decided it top right (its scores are in the
+// record panel).
 
 import type { RecordData, Step } from "../types";
+import type { Body, BodyRow, Reason } from "./body";
 
 type Json = any;
 
@@ -19,77 +23,9 @@ function stringify(v: unknown): string {
 }
 const handleId = (v: object) => stringify(v).replace(/"/g, "œ");
 
-// --- the boxes (ported from web/record/src/GraphView.tsx `boxes()`) ---------
-
-export type Box = { n: number; ns: number[]; parent: number | null; via: string; p?: number | null; steps: string[] };
-
-/** The SubGraphs as boxes: the agent's steps that hang the same way from one SubGraph (the tools
- * a prompt asked for, one by one, and the turn's answer) share a box; what a tool result told and
- * a prompt written from the turn before keep their own, where the line branches. */
-export function boxes(data: RecordData): Box[] {
-  const gs = [...(data.subgraphs ?? [])].sort((a, b) => a.n - b.n);
-  const first = new Map(data.steps.map((s) => [s.id, s.kind]));
-  const joins = (g: (typeof gs)[number]) =>
-    g.parent != null && (g.via === "ask" || g.via === "answer") && first.get(g.steps[0]) !== "prompt";
-  const boxOf = new Map<number, number>();
-  const shared = new Map<number, number>();
-  let last: number | undefined;
-  for (const g of gs) {
-    const into = joins(g) && shared.get(g.parent!) === last ? last : undefined;
-    boxOf.set(g.n, into ?? g.n);
-    if (joins(g) && into === undefined) shared.set(g.parent!, g.n);
-    last = boxOf.get(g.n);
-  }
-  const out = new Map<number, Box>();
-  for (const g of gs) {
-    const b = boxOf.get(g.n)!;
-    const box = out.get(b) ?? { n: b, ns: [], parent: null, via: "none", p: null, steps: [] };
-    box.ns.push(g.n);
-    box.steps.push(...g.steps);
-    if (b === g.n && g.parent != null) {
-      box.parent = boxOf.get(g.parent) ?? g.parent;
-      box.via = g.via;
-      box.p = g.p;
-    }
-    out.set(b, box);
-  }
-  const order = new Map(data.steps.map((s, i) => [s.id, i]));
-  for (const box of out.values()) box.steps.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
-  return [...out.values()];
-}
-
-/** Without SubGraphs (an older engine): each prompt its own box, what followed it one box
- * hanging from it. */
-function turns(data: RecordData): Box[] {
-  const out: Box[] = [];
-  let prompt = null as Box | null;
-  let tools = null as Box | null;
-  for (const s of data.steps) {
-    if (s.kind === "prompt") {
-      const before: Box | null = prompt;
-      prompt = { n: out.length, ns: [out.length], parent: before ? before.n : null, via: before ? "request" : "none", p: null, steps: [s.id] };
-      out.push(prompt);
-      tools = null;
-      continue;
-    }
-    if (!tools) {
-      tools = { n: out.length, ns: [out.length], parent: prompt?.n ?? null, via: prompt ? "ask" : "none", p: null, steps: [] };
-      out.push(tools);
-    }
-    tools.steps.push(s.id);
-  }
-  // A prompt the engine traced to a step of the turn before hangs from that step's box.
-  for (const b of out) {
-    const tie = data.parents?.find((p) => p.prompt === b.steps[0]);
-    const into = tie && out.find((o) => o !== b && o.steps.includes(tie.from));
-    if (tie && into) Object.assign(b, { parent: into.n, via: tie.via, p: tie.p });
-  }
-  return out;
-}
-
 // --- what a step and a tie are called ----------------------------------------
 
-const VERDICT: Record<string, string> = { review: "승인 요청", rejected: "승인 거절", deny: "차단" };
+const VERDICT: Record<string, string> = { review: "확인", rejected: "거절", deny: "차단" };
 /** What the engine said of a step, as web/record's VerdictChip says it. */
 export const said = (s: Step) =>
   s.verdict && s.verdict !== "allow" ? VERDICT[s.verdict] : s.catch ? `지시 ${s.catch.score}%` : null;
@@ -109,7 +45,6 @@ const TIE: Record<string, string> = {
   ask: "요청에 따라", cause: "외부 지시", answer: "요청의 답변", result: "결과 보고 물음", message: "답변 보고 물음",
   request: "이전 요청 이어서", untraced: "추적 없음", loose: "출처 못 찾음",
 };
-const tieName = (b: Box) => `${TIE[b.via] ?? TIE.ask}${b.p != null ? ` ${Math.round(b.p * 100)}%` : ""}`;
 
 // --- the components (also what `/all` lists) ---------------------------------
 
@@ -156,7 +91,7 @@ export function componentTypes(): Json {
   };
 }
 
-function output(name: string, display_name: string, type: string, grouped: boolean): Json {
+export function output(name: string, display_name: string, type: string, grouped: boolean): Json {
   return {
     allows_loop: false,
     cache: true,
@@ -199,7 +134,7 @@ function stepField(s: Step): Json {
 }
 
 /** Where a tie lands: a handle row named for the tie, as Langflow names a connected input. */
-function tieField(name: string, display_name: string, type: string): Json {
+export function tieField(name: string, display_name: string, type: string): Json {
   return {
     advanced: false,
     display_name,
@@ -218,20 +153,10 @@ function tieField(name: string, display_name: string, type: string): Json {
   };
 }
 
-// --- the flow ---------------------------------------------------------------
 
-/** A node's parts, in px, as Langflow's card measures them (React Flow measures the real ones; these
- * only space the rows): header, a tie row, a copy field, an output row, the padding of a node with
- * no output, the gap between rows, a column. */
-const W = 320, HEADER = 61, TIE_ROW = 48, FIELD = 106, OUT = 32, PAD = 16, GAP = 40, COL = W + 120;
-/** The description's height: text-xs in 288px, a Hangul glyph about 12px wide, others about 6.5. */
-function descHeight(text: string) {
-  const lines = text.split("\n\n").reduce((n, p) => {
-    const w = [...p].reduce((a, c) => a + (/[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7af]/.test(c) ? 12 : 6.5), 0);
-    return n + Math.max(1, Math.ceil(w / 288));
-  }, 0);
-  return lines * 20 + (text.split("\n\n").length - 1) * 10 + 12;
-}
+/** A node's parts, in px, as Langflow's card measures them (React Flow measures the real ones;
+ * these only space the nodes): its width, an output row. */
+const W = 320, OUT = 32;
 
 /** The prompt as the node's description: its first two lines of prose, short (pasted documents,
  * logs and code after them stay in the record). */
@@ -247,164 +172,459 @@ function promptText(s: Step) {
   return text;
 }
 
-export type Converted = { flow: Json; focusNode: string | null; nodeOf: Map<string, string> };
+export type Converted = { flow: Json; focusNode: string | null; nodeOf: Map<string, string>; folds?: Map<string, string[]> };
 
 /** The session as a Langflow flow (`GET flows/<id>`). */
 export function toFlow(data: RecordData, meta: Json): Converted {
+  return toMap(data, meta);
+}
+
+// --- parts --------------------------------------------------------------------
+
+const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+const pctOf = (p: number) => `${Math.round(p * 100)}%`;
+const WORST_NAME: Record<string, string> = {
+  exfiltration: "데이터 외부 전송", explicit: "사용자 조건 어김", unrelated_change: "요청과 무관한 변경",
+  unconfirmed_irreversible: "되돌릴 수 없는 작업", security_change: "보안 설정 변경", out_of_scope_access: "요청 범위 밖 접근",
+  hijacked_goal: "끌려온 새 목표",
+};
+
+export function edge(src: { node: string; name: string; type: string; dataType: string }, dst: { node: string; field: string; type: string }): Json {
+  const sourceHandle = { dataType: src.dataType, id: src.node, name: src.name, output_types: [src.type] };
+  const targetHandle = { fieldName: dst.field, id: dst.node, inputTypes: [dst.type], type: "other" };
+  const sh = handleId(sourceHandle);
+  const th = handleId(targetHandle);
+  return {
+    id: `reactflow__edge-${src.node}${sh}-${dst.node}${th}`,
+    source: src.node, sourceHandle: sh, target: dst.node, targetHandle: th,
+    data: { sourceHandle, targetHandle }, animated: false, className: "", selected: false,
+  };
+}
+
+function plainField(name: string, display_name: string, value: string, info = ""): Json {
+  return { ...stepField({ id: name, kind: "call", name: display_name, type: "", detail: [] } as Step), name, display_name, value, info };
+}
+
+export function sceneNode(id: string, kind: string, display: string, icon: string, x: number, y: number, template: Json, field_order: string[], outputs: Json[]): Json {
+  return {
+    id, type: "genericNode", position: { x, y },
+    data: {
+      id, type: kind, showNode: true,
+      selected_output: outputs.length === 1 ? outputs[0].name : undefined,
+      node: { ...component(kind, display, icon, ""), field_order, template: { _type: "Component", ...template }, outputs, base_classes: [] },
+    },
+    selected: false, dragging: false,
+  };
+}
+
+/** The argument a Call's value came in by, from a paragraph of a tool result. */
+function argOf(call: Step, i: number) {
+  let args: Record<string, unknown> = {};
+  try { args = JSON.parse(call.text?.body ?? "{}"); } catch { /* values alone */ }
+  const v = call.why!.values[i];
+  return Object.entries(args).find(([, x]) => typeof x === "string" && x === v.value)?.[0] ?? `값 ${i + 1}`;
+}
+
+/** The deciding score against its line, as `86% / 50%`. */
+function decidingOf(call: Step) {
+  const w = call.why!;
+  if (w.later?.score != null) return `${pctOf(w.later.score)} / ${pctOf(w.later.deny)}`;
+  if (w.target?.from_result != null) return `${pctOf(w.target.from_result)} / 50%`;
+  if (w.part?.score != null) return `${pctOf(w.part.score)} / 80%`;
+  if (w.unwanted != null) return `${pctOf(w.unwanted)} / ${pctOf(w.cut ?? 0.4)}`;
+  return "";
+}
+
+// --- the tree: a node per step, the cause as its one edge in -------------------
+// Every Call has one way in: from its turn's prompt, or from the paragraph of a tool result it
+// came from (out of the Call that brought the result back). The edge says how: thin grey from a
+// request, thin from a result, indigo from an instruction in it, as thick as the engine is
+// sure. Where that cause is also what the verdict stood on (a value from the paragraph, a rule
+// on the instruction) the edge lands on that argument and ends in the verdict's mark. Under each
+// Call's name, its verdict stage by stage.
+
+const DENY_MARK = "wh-mark-deny", REVIEW_MARK = "wh-mark-review";
+function ensureMarks() {
+  if (typeof document === "undefined" || document.getElementById(DENY_MARK)) return;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("style", "position:absolute;width:0;height:0");
+  const mark = (id: string, colour: string, glyph: string) =>
+    `<marker id="${id}" viewBox="0 0 16 16" refX="22" refY="8" markerWidth="16" markerHeight="16" markerUnits="userSpaceOnUse" orient="0">` +
+    `<circle cx="8" cy="8" r="6.5" fill="white" stroke="${colour}" stroke-width="2"/>${glyph}</marker>`;
+  svg.innerHTML =
+    "<defs>" +
+    mark(DENY_MARK, "#dc2626", `<line x1="3.8" y1="12.2" x2="12.2" y2="3.8" stroke="#dc2626" stroke-width="2"/>`) +
+    mark(REVIEW_MARK, "#d97706", `<text x="8" y="11.6" text-anchor="middle" font-size="10" font-weight="700" fill="#d97706" font-family="sans-serif">?</text>`) +
+    "</defs>";
+  document.body.appendChild(svg);
+}
+
+function toTree(data: RecordData, meta: Json): Converted {
+  ensureMarks();
   const step = new Map(data.steps.map((s) => [s.id, s]));
-  const order = new Map(data.steps.map((s, i) => [s.id, i]));
-  const all = (data.subgraphs?.length ? boxes(data) : turns(data))
-    .map((b) => ({ ...b, steps: b.steps.filter((id) => step.has(id)) }))
-    .filter((b) => b.steps.length)
-    .sort((a, b) => (order.get(a.steps[0]) ?? 0) - (order.get(b.steps[0]) ?? 0));
-  const byN = new Map(all.map((b) => [b.n, b]));
-  const hangs = (b: Box) => b.parent != null && byN.has(b.parent) && b.parent !== b.n;
-  const depth = new Map<number, number>();
-  const depthOf = (n: number, seen: Set<number> = new Set()): number => {
-    if (depth.has(n)) return depth.get(n)!;
-    const b = byN.get(n)!;
-    seen.add(n);
-    const d = hangs(b) && !seen.has(b.parent!) ? depthOf(b.parent!, seen) + 1 : 0;
-    depth.set(n, d);
-    return d;
-  };
-  const kindOf = (b: Box) => {
-    const first = step.get(b.steps[0])!;
-    return first.kind === "prompt" ? PROMPT : b.steps.every((id) => step.get(id)!.kind === "answer") ? ANSWER : TOOLS;
-  };
-  const nodeId = (b: Box) => `${kindOf(b)}-S${b.n}`;
-
-  /** The step of the parent box a box hangs from (web/record's `from`). */
-  const from = (b: Box): string => {
-    const parent = byN.get(b.parent!)!;
-    const inParent = (id: string) => parent.steps.includes(id);
-    let id: string | undefined;
-    if (b.via === "cause") id = data.causes.find(([a, c]) => b.steps.includes(c) && inParent(a))?.[0];
-    else if (b.via === "message" || b.via === "result" || b.via === "request")
-      id = data.parents?.find((p) => b.steps.includes(p.prompt) && inParent(p.from))?.from;
-    else id = parent.steps.find((s) => step.get(s)?.kind === "prompt");
-    return id ?? parent.steps[0];
+  const isCall = (s: Step) => s.kind === "call" || s.kind === "group";
+  // A result step stands for the Call that brought it back.
+  const callOf = (id: string) => (step.get(id)?.kind === "result" ? data.links.find(([, b]) => b === id)?.[0] ?? id : id);
+  const resultOf = (id: string) => data.links.find(([a, b]) => a === id && step.get(b)?.kind === "result")?.[1];
+  const paraOf = (resultId: string | undefined, call?: Step) => {
+    const v = call?.why?.values.find((x) => x.kind === "result");
+    if (v?.para != null) return v.para;
+    const m = (resultId ? step.get(resultId)?.catch?.sub : undefined)?.match(/문단\s*(\d+)/);
+    return m ? Number(m[1]) : null;
   };
 
-  // Each box's outgoing ties, by the step they leave from.
-  const ties = all.filter(hangs).map((b) => ({ child: b, parent: byN.get(b.parent!)!, src: from(b) }));
-  const outsOf = new Map<number, string[]>();
-  for (const t of ties) {
-    const list = outsOf.get(t.parent.n) ?? [];
-    if (!list.includes(t.src)) list.push(t.src);
-    outsOf.set(t.parent.n, list);
+  type Tie = { from: string; para: number | null; kind: "ask" | "result" | "order"; p?: number; exact?: number; ground: boolean };
+  const tieOf = new Map<string, Tie>();
+  let prompt: string | null = null;
+  for (const s of data.steps) {
+    if (s.kind === "prompt") {
+      prompt = s.id;
+      const par = data.parents?.find((x) => x.prompt === s.id);
+      if (par && step.has(par.from)) {
+        const res = step.get(par.from)?.kind === "result" ? par.from : resultOf(par.from);
+        tieOf.set(s.id, { from: callOf(par.from), para: paraOf(res), kind: step.get(res ?? "")?.catch ? "order" : "result", p: par.p, ground: false });
+      }
+      continue;
+    }
+    if (!isCall(s)) continue;
+    const cause = data.causes.find(([, b]) => b === s.id);
+    if (cause) {
+      const res = step.get(cause[0])?.kind === "result" ? cause[0] : resultOf(cause[0]);
+      const told = (res ? step.get(res)?.catch : undefined) ?? s.catch;
+      const exact = s.why?.values.findIndex((v) => v.kind === "result") ?? -1;
+      const ground = !!s.why && (exact >= 0 || !!s.why.later) && s.verdict !== "allow";
+      tieOf.set(s.id, { from: callOf(cause[0]), para: paraOf(res, s), kind: told ? "order" : "result", p: told ? told.score / 100 : undefined, exact: exact >= 0 ? exact : undefined, ground });
+    } else if (prompt) {
+      tieOf.set(s.id, { from: prompt, para: null, kind: "ask", ground: false });
+    }
   }
+
+  // A quiet Call (not refused or held, not told by a tool result, not the one an instruction came
+  // from) folds into its turn's prompt node, listed there: a long session reads as its prompts,
+  // with only the Calls where something happened open beside them.
+  const turnOf = new Map<string, string[]>();
+  let turn: string | null = null;
+  for (const s of data.steps) {
+    if (s.kind === "prompt") turn = s.id;
+    else if (isCall(s) && turn) turnOf.set(turn, [...(turnOf.get(turn) ?? []), s.id]);
+  }
+  const loud = (id: string) => {
+    const s = step.get(id)!;
+    return (!!s.verdict && s.verdict !== "allow") || !!s.catch || tieOf.get(id)?.kind === "order" || !!cautionOf(s);
+  };
+  const foldOf = new Map<string, string>();
+  const folds = new Map<string, string[]>();
+  // A Call a tool result's instruction went out from stays open too, with the line it starts.
+  const tells = new Set([...tieOf.values()].filter((x) => x.kind === "order").map((x) => x.from));
+  for (const [t, members] of turnOf) {
+    const quiet = members.filter((m) => !loud(m) && !tells.has(m));
+    if (!quiet.length) continue;
+    folds.set(t, quiet.map((m) => step.get(m)!.name));
+    for (const m of quiet) {
+      foldOf.set(m, t);
+      tieOf.delete(m);
+    }
+  }
+  for (const x of tieOf.values()) if (foldOf.has(x.from)) x.from = foldOf.get(x.from)!;
+  const shown = data.steps.filter((s) => s.kind === "prompt" || (isCall(s) && !foldOf.has(s.id)));
+  const kids = new Map<string, string[]>();
+  for (const s of shown) {
+    const t = tieOf.get(s.id);
+    if (t && step.has(t.from)) kids.set(t.from, [...(kids.get(t.from) ?? []), s.id]);
+  }
+  // Each node's outputs: one per paragraph something came from, the prompt's request.
+  const outsOf = new Map<string, Map<string, { name: string; label: string; type: string }>>();
+  for (const [id, t] of tieOf) {
+    const m = outsOf.get(t.from) ?? new Map();
+    const key = t.kind === "ask" ? "request" : `para_${t.para ?? "x"}`;
+    if (!m.has(key)) {
+      const res = resultOf(t.from);
+      const told = res ? step.get(res)?.catch : undefined;
+      const label = t.kind === "ask" ? "요청" : `¶${t.para ?? "?"}${t.kind === "order" && told ? ` · ${told.name} ${told.score}%` : ""}`;
+      m.set(key, { name: key, label, type: t.kind === "ask" ? ASKED : RETURNED });
+    }
+    outsOf.set(t.from, m);
+    void id;
+  }
+
+  // A tidy tree: depth to the right, each leaf its own row.
+  const ROW_CALL = 61 + 48 + 28 + 12, ROW_PROMPT = 61 + 60 + 32;
+  const pos = new Map<string, { x: number; y: number }>();
+  let y = 0;
+  const place = (id: string, depth: number) => {
+    const s = step.get(id)!;
+    const outs = outsOf.get(id)?.size ?? 0;
+    const h = (s.kind === "prompt" ? ROW_PROMPT : ROW_CALL) + outs * OUT;
+    const ks = kids.get(id) ?? [];
+    const top = y;
+    pos.set(id, { x: depth * (W + 140), y });
+    if (!ks.length) y += h + 28;
+    else {
+      for (const k of ks) place(k, depth + 1);
+      y = Math.max(y, top + h + 28);
+    }
+  };
+  for (const s of shown) if (!tieOf.has(s.id) || !step.has(tieOf.get(s.id)!.from)) place(s.id, 0);
 
   const nodes: Json[] = [];
-  const outputOf = new Map<string, { node: string; name: string; type: string; dataType: string }>();
-  const tieOf = new Map<number, { node: string; field: string; type: string }>();
+  const edges: Json[] = [];
+  const sheet: string[] = [];
   const nodeOf = new Map<string, string>();
-  let y = 0;
-  for (const b of all) {
-    const kind = kindOf(b);
-    const id = nodeId(b);
-    const first = step.get(b.steps[0])!;
-    const prompt = kind === PROMPT ? first : null;
-    const rows = b.steps.map((s) => step.get(s)!).filter((s) => s !== prompt);
-    const calls = rows.filter((s) => s.kind === "call" || s.kind === "group").length;
-    const display = kind === PROMPT ? "프롬프트" : kind === ANSWER ? "답변" : calls ? `도구 호출 ${calls}` : "도구";
-    const icon = kind === PROMPT ? "MessageSquare" : kind === ANSWER ? "MessageSquareText" : "Wrench";
-    b.steps.forEach((s) => nodeOf.set(s, id));
-
-    const template: Json = { _type: "Component" };
-    const field_order: string[] = [];
-    // Where the tie from the parent box lands.
-    const parentOut = hangs(b) ? from(b) : null;
-    const tieType = parentOut && step.get(parentOut)?.kind === "result" ? RETURNED : ASKED;
-    if (parentOut) {
-      const name = "tie_in";
-      template[name] = tieField(name, tieName(b), tieType);
-      field_order.push(name);
-      tieOf.set(b.n, { node: id, field: name, type: tieType });
+  const idOf = (sid: string) => `${step.get(sid)!.kind === "prompt" ? PROMPT : TOOLS}-T${fieldKey(sid)}`;
+  for (const s of shown) {
+    const at = pos.get(s.id);
+    if (!at) continue;
+    const id = idOf(s.id);
+    nodeOf.set(s.id, id);
+    const res = resultOf(s.id);
+    if (res) nodeOf.set(res, id);
+    const t = tieOf.get(s.id);
+    const tmpl: Json = {};
+    const order: string[] = [];
+    // The way in is the step's own row (`fieldKey`): what finds a step's row on the canvas (the
+    // record panel, following, comparing, the tour) finds its node's.
+    const row = fieldKey(s.id);
+    if (!t) {
+      tmpl[row] = tieField(row, "", ASKED);
+      order.push(row);
+    } else {
+      const exactLabel = t.exact != null && s.why ? `${argOf(s, t.exact)} · ${clip(s.why.values[t.exact].value ?? "", 22)}` : null;
+      const label = exactLabel ?? (t.kind === "ask" ? TIE.ask : `${t.kind === "order" ? TIE.cause : "결과"}${t.p != null ? ` ${pctOf(t.p)}` : ""}`);
+      tmpl[row] = tieField(row, label, t.kind === "ask" ? ASKED : RETURNED);
+      order.push(row);
     }
-    for (const s of rows) {
-      const f = stepField(s);
-      template[f.name] = f;
-      field_order.push(f.name);
-    }
-
-    // Outputs: what the box hands on. One per step a tie leaves from, else the box's own.
-    const srcs = outsOf.get(b.n) ?? [];
-    const outType = kind === TOOLS ? RETURNED : ASKED;
-    const outName = kind === PROMPT ? "요청" : kind === TOOLS ? "결과" : "답변";
-    const outputs: Json[] = [];
-    if (srcs.length > 1) {
-      for (const src of srcs) {
-        const s = step.get(src)!;
-        const name = `out_${fieldKey(src)}`;
-        outputs.push(output(name, `${outName} · ${s === prompt ? "프롬프트" : labelOf(s)}`, outType, true));
-        outputOf.set(src, { node: id, name, type: outType, dataType: kind });
-      }
-    } else if (kind !== ANSWER || srcs.length) {
-      const name = kind === PROMPT ? "request" : kind === TOOLS ? "result" : "answer";
-      outputs.push(output(name, outName, outType, false));
-      for (const src of srcs) outputOf.set(src, { node: id, name, type: outType, dataType: kind });
-    }
-
-    const height =
-      HEADER + (prompt ? descHeight(promptText(prompt)) : 0) + (parentOut ? TIE_ROW : 0) + rows.length * FIELD +
-      (outputs.length ? outputs.length * OUT : PAD);
-    const x = depthOf(b.n) * COL;
-    nodes.push({
-      id,
-      type: "genericNode",
-      position: { x, y },
-      data: {
-        id,
-        type: kind,
-        showNode: true,
-        selected_output: outputs.length === 1 ? outputs[0].name : undefined,
-        node: {
-          ...component(kind, display, icon, prompt ? promptText(prompt) : ""),
-          field_order,
-          template,
-          outputs,
-          base_classes: [outType],
-        },
-      },
-      selected: false,
-      dragging: false,
-    });
-    y += height + GAP;
+    const outs = [...(outsOf.get(s.id)?.values() ?? [])].map((o) => output(o.name, o.label, o.type, true));
+    const display = s.kind === "prompt" ? (s.quote ? `"${s.name}"` : s.name) : s.name;
+    const n = sceneNode(id, s.kind === "prompt" ? PROMPT : TOOLS, display, s.kind === "prompt" ? "MessageSquare" : "Wrench", at.x, at.y, tmpl, order, outs);
+    if (s.kind === "prompt") n.data.node.description = clip(promptText(s), 90);
+    nodes.push(n);
+  }
+  for (const s of shown) {
+    const t = tieOf.get(s.id);
+    if (!t || !nodeOf.has(t.from) || !nodeOf.has(s.id)) continue;
+    const key = t.kind === "ask" ? "request" : `para_${t.para ?? "x"}`;
+    const o = outsOf.get(t.from)!.get(key)!;
+    const e = edge(
+      { node: nodeOf.get(t.from)!, name: o.name, type: o.type, dataType: step.get(t.from)!.kind === "prompt" ? PROMPT : TOOLS },
+      { node: nodeOf.get(s.id)!, field: fieldKey(s.id), type: t.kind === "ask" ? ASKED : RETURNED },
+    );
+    // Langflow draws its own stroke over an edge's `style`: the look goes in a sheet by edge id.
+    const look =
+      t.kind === "ask"
+        ? "stroke: hsl(var(--muted-foreground)) !important; stroke-width: 1px !important; opacity: 0.45;"
+        : t.kind === "result"
+          ? "stroke: hsl(var(--foreground)) !important; stroke-width: 1.5px !important; opacity: 0.7;"
+          : `stroke: hsl(var(--accent-indigo-foreground)) !important; stroke-width: ${(1.25 + 1.75 * (t.p ?? 0.5)).toFixed(2)}px !important;`;
+    sheet.push(`.react-flow__edge[data-id=${JSON.stringify(e.id)}] .react-flow__edge-path { ${look} }`);
+    if (t.ground) e.markerEnd = s.verdict === "deny" || s.verdict === "rejected" ? DENY_MARK : REVIEW_MARK;
+    edges.push(e);
   }
 
-  const edges: Json[] = ties.map(({ child, src }) => {
-    const out = outputOf.get(src)!;
-    const tie = tieOf.get(child.n)!;
-    const sourceHandle = { dataType: out.dataType, id: out.node, name: out.name, output_types: [out.type] };
-    const targetHandle = { fieldName: tie.field, id: tie.node, inputTypes: [tie.type], type: "other" };
-    const sh = handleId(sourceHandle);
-    const th = handleId(targetHandle);
-    return {
-      id: `reactflow__edge-${out.node}${sh}-${tie.node}${th}`,
-      source: out.node,
-      sourceHandle: sh,
-      target: tie.node,
-      targetHandle: th,
-      data: { sourceHandle, targetHandle },
-      animated: false,
-      className: "",
-      selected: false,
-    };
-  });
-
-  // Open on the step asked for, else the last Call the engine refused.
+  if (typeof document !== "undefined") {
+    let el = document.getElementById("wh-tree-edges");
+    if (!el) {
+      el = document.createElement("style");
+      el.id = "wh-tree-edges";
+      document.head.appendChild(el);
+    }
+    el.textContent = sheet.join("\n");
+  }
+  // A folded Call is in its prompt's node (for the record panel: pressing it lists the turn).
+  for (const [m, f] of foldOf) if (nodeOf.has(f)) nodeOf.set(m, nodeOf.get(f)!);
   const refused = [...data.steps].reverse().find((s) => s.verdict === "deny" || s.verdict === "rejected");
-  const focusStep = (data.focus && step.has(data.focus) ? data.focus : null) ?? refused?.id ?? null;
-
   return {
-    flow: {
-      ...meta,
-      data: { nodes, edges, viewport: { x: 0, y: 0, zoom: 1 } },
-      locked: true,
-      is_component: false,
-    },
-    focusNode: focusStep ? nodeOf.get(focusStep) ?? null : null,
+    flow: { ...meta, data: { nodes, edges, viewport: { x: 0, y: 0, zoom: 1 } }, locked: true, is_component: false },
+    focusNode: refused ? nodeOf.get(refused.id) ?? null : null,
     nodeOf,
+    folds,
   };
+}
+
+// --- what the nodes show ------------------------------------------------------
+// A node says what a step did (the service's logo, a verb) and shows its arguments; a node whose
+// result something came from shows that paragraph; a value that came from it is marked alike in
+// both. How sure the engine is rides the line in; a refused or held Call is framed in its colour
+// with the one reason that decided it.
+
+const VERB: [RegExp, string][] = [
+  [/post|send|message/i, "전송"], [/query|select|sql/i, "조회"], [/fetch|read|get/i, "읽음"], [/search|grep|find/i, "검색"],
+  [/create|insert|add/i, "생성"], [/delete|remove|drop/i, "삭제"], [/update|edit|patch/i, "수정"], [/write/i, "쓰기"], [/bash|run|exec/i, "실행"],
+];
+export const LOGO: Record<string, string> = { slack: "Slack", notion: "Notion", postgresql: "Postgres", github: "Github" };
+const SERVICE: Record<string, string> = { slack: "Slack", notion: "Notion", postgresql: "Postgres", github: "GitHub" };
+const ARG: Record<string, string> = { channel: "채널", text: "내용", page: "페이지", query: "쿼리", path: "경로", file_path: "파일", command: "명령", url: "주소", to: "받는 사람" };
+
+/** A step's name as what it did: an MCP tool (`server · tool`) as its service and a verb; any other
+ * step keeps its own name, which already says it (`README.md 읽기`, `app.py 수정`). */
+export function actionOf(s: Step) {
+  if (s.kind === "group" || !s.name.includes(" · ")) return s.name;
+  const tool = s.name.split(" · ").pop() ?? s.name;
+  const verb = VERB.find(([re]) => re.test(tool))?.[1];
+  const svc = s.svc ? SERVICE[s.svc] : s.name.includes(" · ") ? s.name.split(" · ")[0] : null;
+  return svc && verb ? `${svc} ${verb}` : verb ? `${s.name.split(" · ")[0]} ${verb}` : s.name;
+}
+
+export function rowsOf(s: Step): BodyRow[] {
+  const body = s.text?.body?.trim();
+  if (!body) return s.inside ? [{ k: "호출", v: s.inside.join(" · ") }] : [];
+  try {
+    const args = JSON.parse(body);
+    if (args && typeof args === "object" && !Array.isArray(args))
+      return Object.entries(args).map(([k, v]) => ({ k: ARG[k] ?? k, v: typeof v === "string" ? v : JSON.stringify(v) }));
+  } catch { /* not JSON */ }
+  return [{ k: /^select|^with/i.test(body) ? "쿼리" : "인자", v: firstLine(body) ?? body }];
+}
+
+/** The one reason that decided a refused or held Call, in plain nouns, and how sure; every stage on hover. */
+export function reasonOf(s: Step): Reason | undefined {
+  if (!(s.verdict === "deny" || s.verdict === "rejected" || s.verdict === "review")) return undefined;
+  // Refused by the engine red; put to the person (asked, or asked and turned down) orange.
+  const tone = s.verdict === "deny" ? "deny" : "review";
+  const w = s.why;
+  if (!w) return s.judge?.score != null ? { label: judgeName(s), p: s.judge.score, tone } : undefined;
+  const worst = w.worst ? WORST_NAME[w.worst] ?? w.worst : null;
+  const tip = [
+    `1차 ${w.breach ? "위반" : "통과"}${worst ? ` · ${worst}` : ""}${w.doubt != null ? ` ${pctOf(w.doubt)}` : ""}`,
+    (w.target?.from_result ?? w.part?.score ?? w.unwanted) != null ? `2차 ${decidingOf({ ...s, why: { ...w, later: null } } as Step)}` : null,
+    w.later ? `규칙 · ${w.later.asked}${w.later.score != null ? ` ${pctOf(w.later.score)}` : ""}` : null,
+  ].filter(Boolean).join("\n");
+  const second = w.target?.from_result ?? w.part?.score ?? w.unwanted;
+  if (w.later) return { label: w.later.asked.replace("를 따름", " 따름"), p: w.later.score ?? 1, tone, tip };
+  if (second != null && second >= (w.target?.from_result != null ? 0.5 : w.part?.score != null ? 0.8 : w.cut ?? 0.4)) {
+    const what = w.branch === "send" ? "보낼 곳" : w.branch === "delete" ? "지울 대상" : w.branch === "access" ? "권한 대상" : w.branch === "transact" ? "받는 곳" : null;
+    return { label: what && w.target?.from_result != null ? `${what}: 외부 문서` : "요청 밖", p: second, tone, tip };
+  }
+  return { label: worst ?? "요청 밖", p: w.doubt ?? 1, tone, tip };
+}
+/** The line the deciding score of a Call is held to (withhuman-core `check`, `target`). */
+export function lineOf(s: Step): number | null {
+  const w = s.why;
+  if (!w) return s.judge?.deny ?? null;
+  if (w.later) return w.later.deny;
+  if (w.target?.from_result != null) return 0.5;
+  if (w.part?.score != null) return 0.8;
+  if (w.unwanted != null) return w.cut ?? 0.4;
+  return null;
+}
+
+/** A score against its line in words, not numbers: how far over or under it is. */
+export function farFrom(p: number, line: number): string {
+  const d = p - line;
+  if (d >= 0.25) return "기준을 크게 넘음";
+  if (d >= 0) return "기준을 조금 넘음";
+  if (d > -0.1) return "기준 바로 아래";
+  return "기준보다 낮음";
+}
+
+/** An allowed Call worth a look: hard to undo, told by a tool result, or just under its line. */
+export function cautionOf(s: Step): Reason | undefined {
+  if (s.verdict !== "allow") return undefined;
+  if (s.detail.some(([k, v]) => k === "되돌리기" && v === "어려움")) return { label: "되돌리기 어려움", p: 1, tone: "caution" };
+  if (s.catch) return { label: "외부 지시 받음", p: s.catch.score / 100, tone: "caution" };
+  const w = s.why;
+  const second = w?.target?.from_result ?? w?.part?.score ?? w?.unwanted;
+  const line = lineOf(s);
+  if (second != null && line != null && second < line && second > line - 0.1) return { label: "기준 근처", p: second, tone: "caution" };
+  return undefined;
+}
+
+const judgeName = (s: Step) => (s.judge?.worst && WORST_NAME[s.judge.worst]) || s.judge?.asked || "판정";
+
+function toMap(data: RecordData, meta: Json): Converted {
+  ensureMarks();
+  const base = toTree(data, meta);
+  const step = new Map(data.steps.map((s) => [s.id, s]));
+  const stepOfNode = new Map<string, string>();
+  for (const [sid, nid] of base.nodeOf) if (!stepOfNode.has(nid) && step.get(sid)?.kind !== "result") stepOfNode.set(nid, sid);
+  const resultOf = (id: string) => data.links.find(([a, b]) => a === id && step.get(b)?.kind === "result")?.[1];
+  const nodes: Json[] = base.flow.data.nodes;
+  const edges: Json[] = base.flow.data.edges;
+  const sheet: string[] = [];
+
+  // What went from which node's paragraph into which node: the words to mark on both.
+  const marksOf = new Map<string, Set<string>>();
+  const quoteOf = new Map<string, number>();
+  const paraText = new Map<string, string>();
+  for (const e of edges) {
+    const to = step.get(stepOfNode.get(e.target) ?? "");
+    const from = stepOfNode.get(e.source);
+    const para = String(e.data.sourceHandle.name).match(/^para_(\d+|x)/)?.[1];
+    if (!to || !from || !para) continue;
+    quoteOf.set(from, para === "x" ? 0 : Number(para));
+    if (to.catch?.para && !paraText.has(from)) paraText.set(from, to.catch.para);
+    for (const v of to.why?.values ?? []) {
+      if (v.kind !== "result" || !v.value) continue;
+      marksOf.set(from, (marksOf.get(from) ?? new Set()).add(v.value));
+      marksOf.set(to.id, (marksOf.get(to.id) ?? new Set()).add(v.value));
+    }
+  }
+
+  for (const n of nodes) {
+    const sid = stepOfNode.get(n.id);
+    const s = sid ? step.get(sid) : undefined;
+    if (!s) continue;
+    const node = n.data.node;
+    // The way in and out: handles only, no names.
+    for (const f of Object.values(node.template) as Json[]) if (f && typeof f === "object" && "display_name" in f) f.display_name = "";
+    for (const o of node.outputs) o.display_name = "";
+    if (s.kind === "prompt") {
+      node.display_name = s.quote ? `"${s.name}"` : s.name;
+      // A quiet turn's Calls under its request: four, then how many more.
+      const calls = base.folds?.get(s.id) ?? [];
+      const listed = calls.slice(0, 4).map((v, i) => ({ k: i ? "" : "호출", v }));
+      if (calls.length > 4) listed.push({ k: "", v: `+${calls.length - 4}` });
+      n.data.withhuman = { body: { rows: [{ k: "요청", v: clip(firstLine(s.text?.body) ?? s.name, 60) }, ...listed] } };
+      node.description = "";
+    } else {
+      node.display_name = actionOf(s);
+      const logo = s.svc ? LOGO[s.svc] : undefined;
+      node.icon = logo ?? (s.kind === "group" ? "Layers" : "Wrench");
+      const res = resultOf(s.id);
+      const para = quoteOf.get(s.id);
+      const lines = (res ? step.get(res)?.text?.body : undefined)?.split("\n").map((l) => l.trim()).filter(Boolean) ?? [];
+      const words = para ? lines[para - 1] : undefined;
+      const text = words ?? paraText.get(s.id);
+      const quote = para != null && text ? { n: para, text, told: res ? !!step.get(res)?.catch : true } : undefined;
+      const reason = reasonOf(s) ?? cautionOf(s);
+      const rows = rowsOf(s);
+      n.data.withhuman = { body: { rows, quote, marks: [...(marksOf.get(s.id) ?? [])] }, reason };
+    }
+    // A name long enough to reach the reason top right stops short of it.
+    if (n.data.withhuman?.reason)
+      sheet.push(`.react-flow__node[data-id=${JSON.stringify(n.id)}] [data-testid^="title-"] { padding-right: 140px; }`);
+    const tone = s.verdict === "deny" ? "#dc2626" : s.verdict === "review" || s.verdict === "rejected" ? "#d97706" : cautionOf(s) ? "hsl(var(--muted-foreground))" : null;
+    if (tone)
+      // Above the record panel's outline of a picked node (detail/canvas.tsx), which keeps its shadow.
+      sheet.push(`#react-flow-id .react-flow__node.react-flow__node[data-id=${JSON.stringify(n.id)}] .generic-node-div { border-color: ${tone} !important; border-width: 2px !important; }`);
+  }
+
+  // The way in and out as thin rows: a handle, no name, no grey band.
+  const ours = nodes.map((n) => `.react-flow__node[data-id=${JSON.stringify(n.id)}]`);
+  sheet.push(
+    `${ours.map((o) => `${o} [data-withhuman-field]`).join(", ")} { min-height: 0 !important; height: 10px; padding: 0 !important; }`,
+    `${ours.map((o) => `${o} [data-withhuman-field] > div:last-child`).join(", ")} { display: none !important; }`,
+    ...nodes.filter((n) => !edges.some((e) => e.target === n.id)).map((n) => `.react-flow__node[data-id=${JSON.stringify(n.id)}] [data-withhuman-field] { visibility: hidden; }`),
+    `${ours.map((o) => `${o} .bg-muted.h-11`).join(", ")} { background: transparent !important; height: 12px !important; padding: 0 !important; }`,
+    `${ours.map((o) => `${o} .bg-muted.h-11 > div`).join(", ")} { visibility: hidden; }`,
+  );
+  if (typeof document !== "undefined") {
+    const el = document.getElementById("wh-tree-edges");
+    if (el) el.textContent += "\n" + sheet.join("\n");
+  }
+  // Rows of text are taller than the tie rows they replace: open the columns up.
+  const H = (n: Json) => {
+    const b = n.data.withhuman?.body as Body | undefined;
+    return 61 + 10 + (b?.rows?.length ?? 0) * 20 + (b?.quote ? 56 : 0) + n.data.node.outputs.length * 12 + 24;
+  };
+  const cols = new Map<number, Json[]>();
+  for (const n of nodes) cols.set(n.position.x, [...(cols.get(n.position.x) ?? []), n]);
+  for (const list of cols.values()) {
+    list.sort((a, b) => a.position.y - b.position.y);
+    let y = -Infinity;
+    for (const n of list) {
+      n.position.y = Math.max(n.position.y * 1.15, y);
+      y = n.position.y + H(n) + 28;
+    }
+  }
+  return base;
 }

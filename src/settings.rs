@@ -361,6 +361,11 @@ impl Settings {
                 ..Self::default()
             },
         };
+        // The personal app with no engine chosen was never set up (a file left by an older
+        // build, say): it starts at the first launch, not on a store it cannot reach.
+        if !cfg!(feature = "admin") && settings.engine == Engine::Unset {
+            settings.first_run = true;
+        }
         if std::env::var("VIEWER_MOCK").is_ok_and(|v| v == "1") {
             settings.demo = true;
         }

@@ -116,9 +116,28 @@ const AT_ONCE: usize = 3;
 
 /// The notifications for what came in one session: `차단 · <the Call's name>` over the session's
 /// name.
-pub fn notices(model: &Model, news: &News, title: &str) -> Vec<Notice> {
+/// A Call the person marked `괜찮음` (`Prefs::marks`) is not told again.
+pub fn notices(
+    model: &Model,
+    news: &News,
+    title: &str,
+    ok: &std::collections::BTreeMap<String, String>,
+) -> Vec<Notice> {
     let metro = super::record::unfolded(model);
-    let found = latest(&metro, news);
+    let quiet = |seq: i64| {
+        metro
+            .stations
+            .iter()
+            .find(|st| st.seq == seq)
+            .is_some_and(|st| {
+                ok.get(&super::record::mark_key(st))
+                    .is_some_and(|m| m == "ok")
+            })
+    };
+    let found: Vec<_> = latest(&metro, news)
+        .into_iter()
+        .filter(|(seq, _, _)| !quiet(*seq))
+        .collect();
     let skip = found.len().saturating_sub(AT_ONCE);
     let subtitle = clip(title, 60);
     found[skip..]
@@ -234,7 +253,8 @@ pub fn use_live(backend: Arc<Backend>, mut state: AppState) {
                 let window = dioxus::desktop::window();
                 let front = window.is_visible() && window.is_focused();
                 if !news.is_empty() && !state.prefs.peek().notify_off && !front {
-                    tell(&b, &list, &news, &sender).await;
+                    let marks = state.prefs.peek().marks.clone();
+                    tell(&b, &list, &news, &sender, &marks).await;
                 }
 
                 // The open session's graph, when it grew; read again only while it is seen.
@@ -286,6 +306,7 @@ async fn tell(
     list: &[Session],
     news: &[News],
     sender: &UnboundedSender<(String, i64)>,
+    marks: &std::collections::BTreeMap<String, String>,
 ) {
     for n in news {
         let Ok(data) = b.graph(&n.session).await else {
@@ -298,7 +319,7 @@ async fn tell(
             .map(Session::title)
             .filter(|t| !t.is_empty())
             .unwrap_or("세션");
-        for notice in notices(&model, n, title) {
+        for notice in notices(&model, n, title, marks) {
             notify::show(notice, sender.clone());
         }
     }
@@ -376,7 +397,7 @@ mod tests {
             denied: 1,
             reviewed: 1,
         };
-        let got = notices(&model, &news, "설정  정리");
+        let got = notices(&model, &news, "설정  정리", &Default::default());
         let short: Vec<(i64, &str)> = got.iter().map(|n| (n.seq, n.title.as_str())).collect();
         assert_eq!(short.len(), 2, "{got:?}");
         assert_eq!(short[0].0, 4);

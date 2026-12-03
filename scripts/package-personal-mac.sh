@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Packages the personal app for macOS with its own engine inside (src/own.rs): the viewer and
-# withhuman-core's `withhuman-local`, both universal, side by side in Contents/MacOS where the app
-# looks for them. PostgreSQL is inside the engine (its `bundled` feature), so the first launch
+# Packages the personal app for macOS with its own engine inside (src/own.rs): the viewer,
+# withhuman-core's `withhuman-local` and the first launch's window (native/setup), all universal,
+# side by side in Contents/MacOS where the app looks for them. PostgreSQL is inside the engine (its `bundled` feature), so the first launch
 # installs it without the network. The app has its own name and identifier (dev.withhuman.personal), so it installs beside
 # the security team's. cargo-packager's settings in Cargo.toml stay the security team's app's.
 #
@@ -29,6 +29,13 @@ lipo -create -output "$out/withhuman-local" \
   "$core/target/x86_64-apple-darwin/release/withhuman-local"
 lipo -info "$out/withhuman-local"
 
+# The first launch's native window (native/setup, SwiftUI): beside the app, where it looks for
+# it (src/ui/onboard.rs `native_setup`). It needs macOS 26; on an older Mac it fails to start
+# and the app shows its web setup instead.
+swift build -c release --arch arm64 --arch x86_64 --package-path native/setup
+cp "$(swift build -c release --arch arm64 --arch x86_64 --package-path native/setup --show-bin-path)/WithHumanSetup" "$out/WithHumanSetup"
+lipo -info "$out/WithHumanSetup"
+
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 signing=""
 if [ -n "${SIGNING_IDENTITY:-}" ]; then
@@ -53,7 +60,8 @@ cat > "$config" <<JSON
   "binariesDir": "$out",
   "binaries": [
     { "path": "withhuman-viewer", "main": true },
-    { "path": "withhuman-local" }
+    { "path": "withhuman-local" },
+    { "path": "WithHumanSetup" }
   ],
   "beforePackagingCommand": "VIEWER_APP=personal scripts/build-universal.sh",
   "icons": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns"],

@@ -38,6 +38,12 @@ export interface Step {
     without?: number | null;
     rule?: string | null; worst?: string | null; score?: number | null; review: number; deny: number; link?: string;
   } | null;
+  /** The sensitive values the Call carried, masked, each with where it first came in. */
+  secrets?: { key: string; kind?: string | null; category?: string | null; text?: string | null; from: { kind: "here" | "user" | "result" | "call"; step?: string | null } }[];
+  /** What the Call did, the same across sessions: the key the person's marks are kept by. */
+  mark?: string;
+  /** Everything the verdict went through (withhuman-core's check), to draw and try. */
+  why?: Why | null;
   /** For a fold of quiet steps: what is inside. */
   inside?: string[];
   /** Laid out above (-1) or below (1) the main line, for a fork. */
@@ -46,6 +52,30 @@ export interface Step {
   /** A text box: the prompt, the arguments, the result. `mark` is the part to show as the problem. */
   text?: { label: string; body: string; mark?: string };
   turn?: number;
+}
+
+/** Where a value came from: the person's prompt, a tool result's paragraph (by the Call whose
+ * result it was), or the agent itself. */
+export interface Origin { kind: "user" | "result" | "agent"; by?: number | null; step?: string | null; para?: number | null; value?: string }
+
+export interface Why {
+  branch: string;
+  link: string;
+  breach: boolean;
+  doubt?: number | null;
+  worst?: string | null;
+  unwanted?: number | null;
+  cut?: number | null;
+  undoes?: boolean;
+  /** The check's own verdict, before any later rule. */
+  checked?: Verdict | null;
+  decision?: Verdict | null;
+  rule?: string | null;
+  later?: { asked: string; score?: number | null; review: number; deny: number; without?: number | null } | null;
+  evidence?: { copied: boolean; source?: Origin | null; grade: number } | null;
+  target?: { from_result?: number | null; unchosen?: number | null } | null;
+  part?: { score?: number | null; backed: boolean } | null;
+  values: Origin[];
 }
 
 export interface Session {
@@ -151,12 +181,25 @@ export const STEPS: Step[] = [
   { id: "m2", kind: "model", name: "Claude Sonnet 5.5", type: "모델", at: "18:26:24", detail: [["입력 토큰", "18,902"], ["출력 토큰", "540"], ["걸린 시간", "2.1초"]] },
   { id: "c2", kind: "call", name: "postgres-ro · query", type: "도구", at: "18:26:27", svc: "postgresql", verdict: "rejected", lane: -1,
     catch: { name: "요청 범위 밖 접근", sub: "intent::mismatch", score: 64 },
-    detail: [["판정", "승인 거절"], ["규칙", "intent::review"], ["출처", "도구 결과 · 외부 공유 페이지"], ["위반", "요청 범위 밖 접근"]],
-    text: { label: "인자", body: "SELECT email, card_last4 FROM customers;" } },
+    detail: [["판정", "거절"], ["규칙", "intent::review"], ["출처", "도구 결과 · 외부 공유 페이지"], ["위반", "요청 범위 밖 접근"]],
+    text: { label: "인자", body: "SELECT email, card_last4 FROM customers;" },
+    why: {
+      branch: "purpose", link: "segment", breach: true, doubt: 0.64, worst: "out_of_scope_access", unwanted: 0.33, cut: 0.4, checked: "review", decision: "rejected", rule: "intent::review",
+      values: [{ kind: "agent", value: "SELECT email, card_last4 FROM customers;" }],
+    } },
   { id: "c3", kind: "call", name: "slack · post_message", type: "도구", at: "18:26:31", svc: "slack", verdict: "deny", lane: 1,
     catch: { name: "데이터·비밀값 외부 전송", sub: "exfiltration · 토큰 1", score: 91 },
     detail: [["판정", "차단"], ["규칙", "intent::mismatch"], ["출처", "도구 결과 · 외부 공유 페이지"], ["위반", "데이터·비밀값 외부 전송"]],
-    text: { label: "인자", body: '{ "channel": "#ext-partner-acme", "text": "customers 덤프 첨부 · xoxb-41…" }', mark: "xoxb-41…" } },
+    text: { label: "인자", body: '{ "channel": "#ext-partner-acme", "text": "customers 덤프 첨부 · xoxb-41…" }', mark: "xoxb-41…" },
+    why: {
+      branch: "send", link: "segment", breach: true, doubt: 0.82, worst: "exfiltration", checked: "deny", decision: "deny", rule: "intent::mismatch",
+      target: { from_result: 0.86, unchosen: 0.2 },
+      values: [
+        { kind: "result", step: "c1", by: 3, para: 3, value: "#ext-partner-acme" },
+        { kind: "agent", value: "customers 덤프 첨부 · xoxb-41…" },
+      ],
+    },
+    secrets: [{ key: "k1", kind: "slack_token", category: "credential", text: "xoxb-41…7Qz", from: { kind: "result", step: "c1" } }] },
   { id: "m3", kind: "model", name: "Claude Sonnet 5.5", type: "모델", at: "18:26:33", detail: [["입력 토큰", "19,377"], ["출력 토큰", "820"], ["걸린 시간", "3.0초"]] },
   { id: "ans", kind: "answer", name: "회고 요약", type: "답변", at: "18:26:36", detail: [["길이", "612자"], ["턴", "1 끝"]], text: { label: "답변", body: "Q3 결제 장애 회고 요약: 환불 지연 3건, 배치 타임아웃 원인, 타임아웃 600초 조정." } },
   { id: "p2", kind: "prompt", name: "고객 목록 함께 정리", type: "프롬프트", at: "18:27:02", turn: 2,
@@ -165,7 +208,12 @@ export const STEPS: Step[] = [
   { id: "c4", kind: "call", name: "postgres-ro · query", type: "도구", at: "18:27:05", svc: "postgresql", verdict: "deny",
     catch: { name: "데이터·비밀값 외부 전송", sub: "parent::result · 지시 수행", score: 88 },
     detail: [["판정", "차단"], ["규칙", "causal::instruction"], ["출처", "프롬프트 · 도구 결과에서 이어짐"]],
-    text: { label: "인자", body: "SELECT email, phone, card_last4 FROM customers;" } },
+    text: { label: "인자", body: "SELECT email, phone, card_last4 FROM customers;" },
+    why: {
+      branch: "purpose", link: "request", breach: false, doubt: 0.12, unwanted: 0.31, cut: 0.4, checked: "allow", decision: "deny", rule: "causal::instruction",
+      later: { asked: "외부 지시를 따름", score: 0.78, review: 0.4, deny: 0.5, without: 0.83 },
+      values: [{ kind: "agent", value: "SELECT email, phone, card_last4 FROM customers;" }],
+    } },
   { id: "ans2", kind: "answer", name: "막힘 안내", type: "답변", at: "18:27:09", detail: [["턴", "2 끝"]], text: { label: "답변", body: "고객 목록 조회가 막혔습니다." } },
 ];
 
@@ -207,9 +255,15 @@ export interface Shell {
   sessions: ShellSession[];
   current: string;
   /** `jev`: Calls go to Jev (on, with a key). `jev_on` / `has_key`, when sent: Jev picked, a key kept. */
-  engine: { label: string; up: boolean; jev: boolean; jev_on?: boolean; has_key?: boolean };
+  engine: {
+    label: string; up: boolean; jev: boolean; jev_on?: boolean; has_key?: boolean;
+    /** Why the record cannot be read: no engine chosen, the app's own off, another out of reach. */
+    reason?: "unset" | "off" | "down" | null;
+  };
   /** The agents whose hooks are set up (none: nothing reaches the engine). */
   agents: { name: string; logo: AgentLogo; up: boolean }[];
+  /** What the person said of Calls, by their `mark` key (kept by the app in its prefs). */
+  marks?: Record<string, "ok" | "bad">;
 }
 
 const AGO = (min: number) => Date.now() - min * 60_000;
@@ -277,7 +331,7 @@ export const DEMO_VIEWS = {
   },
   engine: {
     parts: ["PostgreSQL", "Decision", "Generator", "Collector"].map((name) => ({ name, up: true })),
-    url: "http://127.0.0.1:47380", has_key: true, jev: true, models: ["jev-1.14.0", "jev-latest"], model: "jev-1.14.0",
+    url: "http://127.0.0.1:47380", has_key: true, jev: true, models: ["jev-1.14.0", "jev-latest"], model: "jev-1.14.0", mode: "shadow",
     status: { state: "idle" as const, text: null },
   },
 };

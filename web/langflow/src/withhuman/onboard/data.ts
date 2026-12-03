@@ -26,6 +26,8 @@ export type OnboardData = {
   kept_key: boolean;
   jev: Status & { models: string[] };
   model: string;
+  /** What the engine does with its verdicts: `enforce`, `shadow` or `record`. */
+  mode?: string;
   parts: { name: string; up: boolean }[];
   agents: OnboardAgent[];
   run: Status;

@@ -108,7 +108,7 @@ function Days({ sessions, all, day, pickDay }: { sessions: ShellSession[]; all: 
   const every = days.length > 16 ? 7 : days.length > 10 ? 3 : 1;
   return (
     <Panel label="일별 호출" right={<Legend />} className="flex-[2.2]">
-      <div className="relative flex h-[92px] items-end gap-[3px]" role="list" data-testid="chart-days">
+      <div className="relative flex h-[112px] items-end gap-[3px]" role="list" data-testid="chart-days">
         <span className="pointer-events-none absolute left-0 top-0 text-xxs tabular-nums text-muted-foreground">{max}</span>
         <i className="pointer-events-none absolute inset-x-0 top-[7px] border-t border-dashed border-border" aria-hidden="true" />
         {days.map(({ k, t }) => {
@@ -180,7 +180,7 @@ function Folders({ sessions, folder, pickFolder }: { sessions: ShellSession[]; f
   }, [sessions, folder]);
   const max = Math.max(1, ...rows.top.map(([, t]) => t.calls));
   return (
-    <Panel label="폴더" right={rows.more > 0 ? <span className="text-xxs tabular-nums">+{rows.more}</span> : undefined} className="flex-[1.5]">
+    <Panel label="폴더별 호출" right={rows.more > 0 ? <span className="text-xxs tabular-nums">+{rows.more}</span> : undefined} className="flex-[1.5]">
       <div className="flex flex-col gap-[3px]" role="list" data-testid="chart-folders">
         {rows.top.map(([f, t]) => {
           const on = folder === f;
@@ -274,9 +274,13 @@ function Outside({ sessions, on, toggle }: { sessions: ShellSession[]; on: boole
             </text>
           </svg>
           <span className="flex flex-col items-start gap-0.5 text-xxs tabular-nums text-muted-foreground">
-            <span className="text-base font-semibold text-foreground">{out}</span>
-            <span>호출 {calls}</span>
-            <span>세션 {with_}</span>
+            <span className="text-base font-semibold text-foreground">
+              {out}
+              <span className="text-xxs font-normal text-muted-foreground"> / {calls} 호출</span>
+            </span>
+            <span>
+              세션 {with_} / {sessions.length}
+            </span>
           </span>
         </button>
       </ShadTooltip>

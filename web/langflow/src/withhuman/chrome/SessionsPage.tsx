@@ -1,8 +1,8 @@
 // The flows list page (`/all`, `/all/folder/<id>`, `/flows`) as the recorded sessions' overview,
 // drawn with the parts of Langflow's own list page (src/pages/MainPage: HomePage's header, its
 // tab bar, its search field and list/grid switch, ListComponent's card rows, EmptyFolder's empty
-// state) and framed like the flow page: the same left panel (SessionSidebar) in the same
-// SidebarProvider, so both pages share one list of sessions on the left.
+// state). No session list on the left here: the overview's own list is the sessions (the flow
+// page has SessionSidebar, folded by default).
 //
 // No project, template, import or flow actions: the one fixed project is 기록 and its flows are the
 // app's sessions (read-only). The rows come straight from `shell.sessions`.
@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarProvider } from "@/components/ui/sidebar";
 import { ENABLE_NEW_SIDEBAR } from "@/customization/feature-flags";
 import { useCustomNavigate } from "@/customization/hooks/use-custom-navigate";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -27,7 +27,7 @@ import { cn } from "@/utils/utils";
 import { send, type Shell, type ShellSession, useWithHuman } from "../bridge";
 import { ago } from "../flow/sessions";
 import { flowPath, PAGES } from "./app";
-import { DAYS, dayOf, SessionSidebar } from "./SessionSidebar";
+import { DAYS, dayOf } from "./SessionSidebar";
 import { CompareView } from "../compare/CompareView";
 import { comparePath, useComparePicks } from "../compare/store";
 import { dayKey, dayLabel, folderOf, OverviewCharts } from "../viz/OverviewCharts";
@@ -40,7 +40,6 @@ export function SessionsLayout() {
       <div className="flex h-full overflow-hidden">
         <SidebarProvider width="20rem" defaultOpen={!isMobile} segmentedSidebar={ENABLE_NEW_SIDEBAR}>
           <FlowSearchProvider>
-            <SessionSidebar />
             <main className="flex min-w-0 flex-1 overflow-hidden">
               <div className="relative mx-auto flex h-full w-full flex-col overflow-hidden">
                 <Outlet />
@@ -98,7 +97,7 @@ function Counts({ s }: { s: ShellSession }) {
         </Badge>
       )}
       {s.outside > 0 && (
-        <Badge variant="secondaryStatic" size="tag" className="shrink-0 tabular-nums">
+        <Badge variant="secondaryStatic" size="tag" className="shrink-0 bg-accent-indigo tabular-nums text-accent-indigo-foreground">
           외부 지시 {s.outside}
         </Badge>
       )}
@@ -183,12 +182,7 @@ function Empty({ shell }: { shell?: Shell }) {
               <span className="whitespace-nowrap font-semibold">체험</span>
             </Button>
           )}
-          {!up && (
-            <Button variant="default" onClick={openEngine} data-testid="empty-engine">
-              <ForwardedIconComponent name="Server" aria-hidden="true" className="h-4 w-4" />
-              <span className="whitespace-nowrap font-semibold">설정</span>
-            </Button>
-          )}
+          {!up && <WayOut shell={shell} openEngine={openEngine} />}
           <Button variant="outline" onClick={() => navigate(PAGES.hooks)} data-testid="empty-hooks">
             <ForwardedIconComponent name="Webhook" aria-hidden="true" className="h-4 w-4" />
             <span className="whitespace-nowrap font-semibold">훅</span>
@@ -206,9 +200,7 @@ function EngineDown({ shell }: { shell: Shell }) {
     <div className="mb-4 flex items-center gap-2 rounded-lg border border-destructive/40 bg-error-background px-3 py-2 text-sm text-error-foreground">
       <i className="h-2 w-2 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate font-medium">{shell.engine.label}</span>
-      <Button variant="outline" size="sm" className="h-7" onClick={openEngine} data-testid="engine-down-settings">
-        설정
-      </Button>
+      <WayOut shell={shell} openEngine={openEngine} small />
     </div>
   );
 }
@@ -277,14 +269,7 @@ export function SessionsOverview() {
       <div className="flex h-full w-full flex-col 3xl:container">
         <div className="flex flex-1 flex-col justify-start p-4">
           <div className="flex h-full flex-col justify-start">
-            <div className="flex items-center pb-4 text-sm font-medium" data-testid="mainpage_title">
-              <div className="h-7 w-10 transition-all group-data-[open=true]/sidebar-wrapper:md:w-0 lg:hidden">
-                <div className="relative left-0 opacity-100 transition-all group-data-[open=true]/sidebar-wrapper:md:opacity-0">
-                  <SidebarTrigger>
-                    <ForwardedIconComponent name="PanelLeftOpen" aria-hidden="true" />
-                  </SidebarTrigger>
-                </div>
-              </div>
+            <div className="flex items-center pb-4 text-xl font-semibold tracking-tight" data-testid="mainpage_title">
               기록
             </div>
             {!shell ? (
@@ -446,3 +431,41 @@ export function SessionsOverview() {
 }
 
 export default SessionsOverview;
+
+/** The way out of an engine that does not answer, by why: no engine chosen -> the first launch;
+ * the app's own off -> started here (then 설정 beside it); another out of reach -> its settings. */
+function WayOut({ shell, openEngine, small }: { shell?: Shell; openEngine: () => void; small?: boolean }) {
+  const [starting, setStarting] = useState(false);
+  const reason = shell?.engine.reason;
+  const size = small ? ({ variant: "outline", size: "sm", className: "h-7" } as const) : ({ variant: "default" } as const);
+  if (reason === "unset")
+    return (
+      <Button {...size} onClick={() => send({ do: "setup" })} data-testid="engine-setup">
+        <ForwardedIconComponent name="Server" aria-hidden="true" className="h-4 w-4" />
+        <span className="whitespace-nowrap font-semibold">엔진 설정</span>
+      </Button>
+    );
+  return (
+    <>
+      {reason === "off" && (
+        <Button
+          {...size}
+          loading={starting}
+          onClick={() => {
+            setStarting(true);
+            send({ do: "start" });
+            window.setTimeout(() => setStarting(false), 8000);
+          }}
+          data-testid="engine-start"
+        >
+          <ForwardedIconComponent name="Play" aria-hidden="true" className="h-4 w-4" />
+          <span className="whitespace-nowrap font-semibold">엔진 시작</span>
+        </Button>
+      )}
+      <Button {...(reason === "off" ? { variant: "outline" as const, ...(small ? { size: "sm" as const, className: "h-7" } : {}) } : size)} onClick={openEngine} data-testid="empty-engine">
+        <ForwardedIconComponent name="Settings" aria-hidden="true" className="h-4 w-4" />
+        <span className="whitespace-nowrap font-semibold">설정</span>
+      </Button>
+    </>
+  );
+}
