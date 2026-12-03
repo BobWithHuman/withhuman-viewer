@@ -9,6 +9,7 @@
 
 import type { RecordData, Step } from "../types";
 import type { Body, BodyRow, Reason } from "./body";
+import { TINT_LINE } from "./tint";
 
 type Json = any;
 
@@ -584,6 +585,9 @@ function toMap(data: RecordData, meta: Json): Converted {
     const source = to.catch?.para ?? (res ? step.get(res)?.text?.body : undefined) ?? "";
     const own = [...(to.why?.values ?? []).filter((v) => v.kind !== "result").map((v) => v.value ?? ""), ...rowsOf(to).map((r) => r.v)];
     for (const v of own) for (const hit of sharedOf(v, source)) add(hit);
+    // The line into that Call in its colour too (above the way's colour when it is lit).
+    if (callTint.has(to.id))
+      sheet.push(`#react-flow-id .react-flow__edge.react-flow__edge[data-id=${JSON.stringify(e.id)}] .react-flow__edge-path { stroke: ${TINT_LINE[callTint.get(to.id)! % TINT_LINE.length]} !important; }`);
   }
 
   for (const n of nodes) {

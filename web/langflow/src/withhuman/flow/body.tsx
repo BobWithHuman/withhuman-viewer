@@ -7,6 +7,7 @@ import ShadTooltip from "@/components/common/shadTooltipComponent";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/utils/utils";
+import { TINT } from "./tint";
 
 export type BodyRow = { k: string; v: string };
 export type Body = {
@@ -25,8 +26,6 @@ export type Body = {
 /** Why a Call was refused or held: the one reason that decided it and how sure, as a bar. */
 export type Reason = { label: string; p: number; tone: "deny" | "review" | "caution"; tip?: string };
 
-/** Marker colours, one per Call a paragraph's values went into, in order. */
-export const TINT = ["#fde047", "#7dd3fc", "#f9a8d4", "#86efac", "#fdba74", "#c4b5fd"];
 const tintOf = (tints: Record<string, number> | undefined, v: string) => TINT[(tints?.[v] ?? 0) % TINT.length];
 
 export function Marked({ text, marks, tints }: { text: string; marks?: string[]; tints?: Record<string, number> }) {
