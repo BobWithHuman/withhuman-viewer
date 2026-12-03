@@ -36,7 +36,7 @@ export function Marked({ text, marks, tints }: { text: string; marks?: string[];
     <>
       {text.split(re).map((part, i) =>
         hit.includes(part) ? (
-          <mark key={i} className="rounded-sm px-0.5 text-black" style={{ background: tintOf(tints, part) }}>{part}</mark>
+          <mark key={i} className={cn("rounded-sm px-0.5 text-black", part.length <= 40 && "whitespace-nowrap")} style={{ background: tintOf(tints, part) }}>{part}</mark>
         ) : (
           <span key={i}>{part}</span>
         ),
@@ -84,7 +84,7 @@ const markValues = (marks: string[], tints?: Record<string, number>) => () => (t
     n.children = n.children.flatMap((c) => {
       if (c.type === "text" && c.value && re.test(c.value))
         return c.value.split(re).filter(Boolean).map((part) =>
-          hit.includes(part) ? { type: "valueMark", data: { hName: "mark", hProperties: { className: "rounded-sm px-0.5 text-black", style: `background:${tintOf(tints, part)}` } }, children: [{ type: "text", value: part }] } : { type: "text", value: part },
+          hit.includes(part) ? { type: "valueMark", data: { hName: "mark", hProperties: { className: `rounded-sm px-0.5 text-black${part.length <= 40 ? " whitespace-nowrap" : ""}`, style: `background:${tintOf(tints, part)}` } }, children: [{ type: "text", value: part }] } : { type: "text", value: part },
         );
       const inCode = c.type === "inlineCode" && c.value ? hit.find((m) => c.value!.includes(m)) : undefined;
       if (inCode) return [{ ...c, data: { hProperties: { className: "!text-black", style: `background:${tintOf(tints, inCode)}` } } }];
@@ -126,7 +126,7 @@ export function StepBody({ body }: { body: Body }) {
         <div
           className={cn(
             // `nowheel`: the wheel over the paragraph scrolls it, not the canvas.
-            "nowheel max-h-[280px] overflow-y-auto overscroll-contain rounded-md border border-l-[3px] px-3.5 py-2.5 leading-[1.65] [overflow-wrap:anywhere] [scrollbar-color:transparent_transparent] [scrollbar-width:thin] hover:[scrollbar-color:hsl(var(--foreground)/0.22)_transparent]",
+            "nowheel max-h-[280px] overflow-y-auto overscroll-contain rounded-md border border-l-[3px] px-3.5 py-2.5 leading-[1.65] [overflow-wrap:break-word] [text-wrap:pretty] [word-break:keep-all] [scrollbar-color:transparent_transparent] [scrollbar-width:thin] hover:[scrollbar-color:hsl(var(--foreground)/0.22)_transparent]",
             markdown(body.quote.text) ? "" : "whitespace-pre-wrap",
             markdown(body.quote.text) || prose(body.quote.text) ? "text-[13px]" : "font-mono text-[12px]",
             "border-border bg-background",
