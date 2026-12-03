@@ -48,6 +48,7 @@ pub fn grow(state: AppState) {
 }
 
 /// The window after the first launch's setup: most of its screen, in the middle of it.
+#[cfg(not(feature = "admin"))]
 pub fn grow_full() {
     let window = dioxus::desktop::window();
     let size = window.current_monitor().map_or(WORK_SIZE, |m| {
