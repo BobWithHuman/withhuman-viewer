@@ -4,14 +4,15 @@
 # team's (WithHuman Viewer, as on macOS). Each has its own identifier, so both can be installed.
 # Run from Git Bash on Windows (as CI and the release do). cargo-packager's settings in
 # Cargo.toml are the macOS app's, so these are its own.
-# usage: scripts/package-windows.sh personal|admin   → dist/WithHuman-{Dev,Viewer}_<version>_x64-setup.exe
+# usage: scripts/package-windows.sh personal|admin   → dist/WithHuman-{Personal,Viewer}_<version>_x64-setup.exe
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app=${1:?usage: scripts/package-windows.sh personal|admin}
 case "$app" in
-  # The installer keeps the name and identifier it was first released with, so it updates in place.
+  # The installer keeps the name and identifier it was first released with, so it updates in place;
+  # the personal app's download is named as on macOS.
   personal)
-    product="WithHuman Dev"; file="WithHuman-Dev"; identifier="dev.withhuman.dev"
+    product="WithHuman Dev"; file="WithHuman-Personal"; identifier="dev.withhuman.dev"
     description="WithHuman 개발자 앱"; features="" ;;
   admin)
     product="WithHuman Viewer"; file="WithHuman-Viewer"; identifier="dev.withhuman.viewer"
