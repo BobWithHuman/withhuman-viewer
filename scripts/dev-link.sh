@@ -17,6 +17,6 @@ esac
 id="${VIEWER_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null |
   sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -n 1)}"
 [ -n "$id" ] || exit 0
-codesign --force --timestamp=none --identifier dev.withhuman.viewer --sign "$id" "$out" 2>/dev/null ||
+codesign --force --timestamp=none --identifier dev.withhuman.personal --sign "$id" "$out" 2>/dev/null ||
   echo "dev-link: could not sign $out with \"$id\"; it stays unsigned" >&2
 exit 0
