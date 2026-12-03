@@ -36,6 +36,12 @@ swift build -c release --arch arm64 --arch x86_64 --package-path native/setup
 cp "$(swift build -c release --arch arm64 --arch x86_64 --package-path native/setup --show-bin-path)/WithHumanSetup" "$out/WithHumanSetup"
 lipo -info "$out/WithHumanSetup"
 
+# Joined, each is signed only in its Apple Silicon half (the linker's ad-hoc signature).
+# cargo-packager signs everything in Contents/MacOS in no set order, and signing the app's own
+# executable first fails while a file beside it is not signed at all: an ad-hoc signature for the
+# whole of each, which cargo-packager replaces with the Developer ID's.
+codesign --force --sign - "$out/withhuman-local" "$out/WithHumanSetup"
+
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 signing=""
 if [ -n "${SIGNING_IDENTITY:-}" ]; then
