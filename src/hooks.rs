@@ -230,11 +230,11 @@ pub enum Scope {
     Device,
 }
 
-/// The setups are rehearsed, not run: every button goes through its steps (and takes a moment,
-/// as the real setup does) but no agent's settings are touched. On until the hooks are to go in
-/// for real; a launch with `VIEWER_INSTALL=1` runs them.
+/// The setups rehearsed, not run, for trying the first launch and the hooks page without
+/// touching an agent's settings: every button goes through its steps (and takes a moment, as the
+/// real setup does). Only a launch with `VIEWER_REHEARSE=1`; otherwise the hooks go in.
 pub fn rehearsal() -> bool {
-    !std::env::var("VIEWER_INSTALL").is_ok_and(|v| v == "1")
+    std::env::var("VIEWER_REHEARSE").is_ok_and(|v| v == "1")
 }
 
 /// What a rehearsed setup ends with, after the moment a real one takes.
