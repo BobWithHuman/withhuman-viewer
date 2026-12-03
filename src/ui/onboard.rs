@@ -63,9 +63,8 @@ fn open(mut state: AppState) {
     state.screen.set(Screen::Work);
 }
 
-/// `inline`: drawn by 기록's frame (`web/langflow`, its `onboard` page), handed its data there.
 #[component]
-pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
+pub fn OnboardPage() -> Element {
     let backend = use_context::<Arc<Backend>>();
     let mut state = use_context::<AppState>();
     let mut jev = use_signal(|| Status::Idle);
@@ -140,13 +139,8 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
     });
     use_effect(move || {
         let d = data();
-        let set = if inline {
-            "__whRecordView"
-        } else {
-            "__whConsoleSet"
-        };
         document::eval(&format!(
-            "requestAnimationFrame(() => window.{set} && window.{set}('onboard', {d}))"
+            "requestAnimationFrame(() => window.__whConsoleSet && window.__whConsoleSet('onboard', {d}))"
         ));
     });
 
@@ -206,17 +200,11 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                         hook.set(chosen.iter().map(|a| (*a, Status::Idle)).collect());
                         done.set(false);
                         spawn(async move {
-                            // Rehearsed: the engine left as it is, its start a moment's wait.
-                            let change = if hooks::rehearsal() {
-                                tokio::time::sleep(Duration::from_millis(900)).await;
-                                None
-                            } else {
-                                match backend.start_own(&key, &model.peek(), on).await {
-                                    Ok(c) => Some(c),
-                                    Err(e) => {
-                                        run.set(Status::Err(e));
-                                        return;
-                                    }
+                            let change = match backend.start_own(&key, &model.peek(), on).await {
+                                Ok(c) => c,
+                                Err(e) => {
+                                    run.set(Status::Err(e));
+                                    return;
                                 }
                             };
                             run.set(Status::Ok("실행 중".into()));
@@ -256,13 +244,12 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                                     }
                                 }
                             }
-                            match change.map(|c| backend.finish_own(c)) {
-                                None => done.set(hook.peek().values().all(Status::settled)),
-                                Some(Ok(next)) => {
+                            match backend.finish_own(change) {
+                                Ok(next) => {
                                     state.public.set(next);
                                     done.set(hook.peek().values().all(Status::settled));
                                 }
-                                Some(Err(e)) => run.set(Status::Err(e)),
+                                Err(e) => run.set(Status::Err(e)),
                             }
                         });
                     }
@@ -335,9 +322,6 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
         }
     });
 
-    if inline {
-        return rsx! {};
-    }
     rsx! {
         div { class: "onboard",
             super::TitleBar { overlay: true }
