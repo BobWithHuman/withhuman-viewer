@@ -107,6 +107,27 @@ const BAR = { deny: "bg-destructive", review: "bg-accent-amber-foreground", caut
 const TEXT = { deny: "text-destructive", review: "text-accent-amber-foreground", caution: "text-muted-foreground" };
 const CHIP = { deny: "bg-[#dc2626] text-white", review: "bg-[#d97706] text-white", caution: "bg-muted text-foreground" };
 
+/** A tool result's paragraph as it reads: markdown drawn, prose in the body face, wrapped between
+ *  words; scrolled by the wheel inside it (`nowheel`: not the canvas). */
+export function Quote({ text, n = 0, told, marks, tints, tall }: { text: string; n?: number; told?: boolean; marks?: string[]; tints?: Record<string, number>; tall?: boolean }) {
+  const md = markdown(text);
+  return (
+    <div
+      className={cn(
+        "nowheel overflow-y-auto overscroll-contain rounded-md border border-l-[3px] px-3.5 py-2.5 leading-[1.65] [overflow-wrap:break-word] [text-wrap:pretty] [word-break:keep-all] [scrollbar-color:transparent_transparent] [scrollbar-width:thin] hover:[scrollbar-color:hsl(var(--foreground)/0.22)_transparent]",
+        tall ? "max-h-[420px]" : "max-h-[280px]",
+        md ? "" : "whitespace-pre-wrap",
+        md || prose(text) ? "text-[13px]" : "font-mono text-[12px]",
+        "border-border bg-background",
+        told ? "border-l-[hsl(var(--accent-indigo-foreground)/1)]" : "border-l-border",
+      )}
+    >
+      {n > 0 && <span className="mr-1 text-muted-foreground">¶{n}</span>}
+      {md ? <Markdown text={text} marks={marks} tints={tints} /> : <Marked text={text} marks={marks} tints={tints} />}
+    </div>
+  );
+}
+
 export function StepBody({ body }: { body: Body }) {
   return (
     <div className="grid gap-2 px-4 pb-3">
@@ -122,21 +143,7 @@ export function StepBody({ body }: { body: Body }) {
           ))}
         </dl>
       )}
-      {body.quote && (
-        <div
-          className={cn(
-            // `nowheel`: the wheel over the paragraph scrolls it, not the canvas.
-            "nowheel max-h-[280px] overflow-y-auto overscroll-contain rounded-md border border-l-[3px] px-3.5 py-2.5 leading-[1.65] [overflow-wrap:break-word] [text-wrap:pretty] [word-break:keep-all] [scrollbar-color:transparent_transparent] [scrollbar-width:thin] hover:[scrollbar-color:hsl(var(--foreground)/0.22)_transparent]",
-            markdown(body.quote.text) ? "" : "whitespace-pre-wrap",
-            markdown(body.quote.text) || prose(body.quote.text) ? "text-[13px]" : "font-mono text-[12px]",
-            "border-border bg-background",
-            body.quote.told ? "border-l-[hsl(var(--accent-indigo-foreground)/1)]" : "border-l-border",
-          )}
-        >
-          {body.quote.n > 0 && <span className="mr-1 text-muted-foreground">¶{body.quote.n}</span>}
-          {markdown(body.quote.text) ? <Markdown text={body.quote.text} marks={body.marks} tints={body.tints} /> : <Marked text={body.quote.text} marks={body.marks} tints={body.tints} />}
-        </div>
-      )}
+      {body.quote && <Quote text={body.quote.text} n={body.quote.n} told={body.quote.told} marks={body.marks} tints={body.tints} />}
       {body.sure && <SureBar reason={body.sure} />}
     </div>
   );

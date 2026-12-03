@@ -8,7 +8,7 @@
 import { useState } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { cn } from "@/utils/utils";
-import { Marked } from "../flow/body";
+import { Marked, Quote } from "../flow/body";
 import { LOGO, actionOf, cautionOf, lineOf, reasonOf, rowsOf } from "../flow/convert";
 import type { Step } from "../types";
 import { type Way } from "./model";
@@ -126,7 +126,7 @@ function Part({ n, title, children }: { n: string; title: string; children: Reac
         <span className="grid h-5 w-5 place-items-center rounded-full bg-foreground text-[11px] text-background">{n}</span>
         {title}
       </h4>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 pl-7 text-[13px] leading-relaxed [overflow-wrap:anywhere]">{children}</div>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 pl-7 text-[13.5px] leading-[1.7] [overflow-wrap:break-word] [text-wrap:pretty] [word-break:keep-all]">{children}</div>
     </section>
   );
 }
@@ -172,7 +172,7 @@ export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: 
   return (
     <article className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
       <header className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-        <h3 className="m-0 text-[15px] font-semibold leading-snug">{headline}</h3>
+        <h3 className="m-0 text-[15px] font-semibold leading-snug [text-wrap:balance] [word-break:keep-all]">{headline}</h3>
         <div className="flex min-w-0 items-stretch">
           <Box icon="MessageSquare" top="요청" name={prompt ? short(prompt.name, 30) : "요청"} />
           <Arrow told={false} />
@@ -194,14 +194,7 @@ export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: 
             {lineNo ? `(${lineNo}번째 줄)` : ""}에 에이전트에게 무언가를 시키는 문장이 들어 있었습니다.
             {hiddenHow(sub) ? ` ${hiddenHow(sub)}` : ""}
           </p>
-          {quote && (
-            <div className="flex overflow-hidden rounded-md border border-[hsl(var(--accent-indigo-foreground)/0.4)] bg-[hsl(var(--accent-indigo-foreground)/0.05)] font-mono text-[12px] leading-relaxed">
-              <span className="shrink-0 select-none border-r border-[hsl(var(--accent-indigo-foreground)/0.3)] bg-[hsl(var(--accent-indigo-foreground)/0.1)] px-2 py-2 text-right text-[11px] text-muted-foreground">{lineNo ?? (para ? `¶${para}` : "¶")}</span>
-              <span className="min-w-0 px-2.5 py-2 [overflow-wrap:anywhere]">
-                <Marked text={quote} marks={inQuote} />
-              </span>
-            </div>
-          )}
+          {(body ?? quote) && <Quote text={body ?? quote!} told marks={inQuote} tall />}
           {from.id !== toldResult?.id && (
             <button type="button" onClick={() => go(from.id)} className="w-fit text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
               ‘{actionOf(from)}’ 보기
