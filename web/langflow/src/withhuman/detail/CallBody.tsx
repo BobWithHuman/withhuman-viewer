@@ -89,16 +89,14 @@ function whySaid(s: Step, src: string | null, words: string | null, target: stri
   // What it was about to do, plainly, first.
   const worst = w?.worst ?? s.judge?.worst;
   const did = worst && (w?.breach || s.judge?.worst) ? didSaid(worst, target, s.verdict, src) : null;
-  if (did) out.unshift(did);
-  else if (!out.length && w?.breach) {
-    const reason = reasonOf(s);
-    if (reason) out.push(`사용자 요청과 비교했을 때 ‘${reason.label}’에 해당한다고 봤습니다.`);
-  }
-  if (words) {
-    const says = commandSays(words);
-    if (says) out.push(`실행하려던 것은 ${says.replace(/입니다\.$/, "이었습니다.")}`);
-  }
-  return out;
+  // The key point only: what it was about to do; else what the command does; else the engine's
+  // one sentence.
+  if (did) return [did];
+  const says = words ? commandSays(words) : null;
+  if (says) return [`${says.replace(/입니다\.$/, "이어서")} ${s.verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다"}.`];
+  if (out.length) return out.slice(0, 1);
+  const reason = w?.breach ? reasonOf(s) : undefined;
+  return reason ? [`‘${reason.label}’에 해당해서 ${s.verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다"}.`] : [];
 }
 
 // --- the picture --------------------------------------------------------------
@@ -134,7 +132,6 @@ function Arrow({ told, end }: { told?: boolean; end?: "deny" | "review" }) {
 
 // --- the piece ------------------------------------------------------------------
 
-const ORIGIN: Record<string, string> = { user: "사용자 요청", result: "도구 결과", agent: "에이전트가 정함" };
 
 /** One step on the way, a row to open it by: its kind, its name, how it led on. */
 function WayRow({ x, tie, p, go, here }: { x: Step; tie?: string; p?: number; go: (id: string) => void; here?: boolean }) {
@@ -227,9 +224,8 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
   const band = tone === "deny" ? "border-l-destructive bg-error-background/60" : tone === "review" ? "border-l-accent-amber-foreground bg-accent-amber/60" : tone === "caution" ? "border-l-muted-foreground bg-muted/60" : "border-l-accent-emerald-foreground bg-accent-emerald/40";
   const chip = tone === "deny" ? "bg-[#dc2626] text-white" : tone === "review" ? "bg-[#d97706] text-white" : tone === "caution" ? "bg-foreground/80 text-background" : "bg-accent-emerald-foreground text-white";
   const dot = tone === "deny" ? "bg-destructive" : tone === "review" ? "bg-accent-amber-foreground" : tone === "caution" ? "bg-muted-foreground" : "bg-accent-emerald-foreground";
-  const values = (s.why?.values ?? []).filter((v) => v.value && v.value.length < 200);
   const next = led.map((id) => find(id)).filter(Boolean) as Step[];
-  let n = stopped ? 1 : 1 + (values.length > 0 ? 1 : 0) + (next.length > 0 ? 1 : 0);
+  let n = stopped ? 1 : 1 + (next.length > 0 ? 1 : 0);
   const reason = reasonOf(s);
   const ran = s.verdict === "deny" && (mode === "shadow" || mode === "record");
   const hidden = HIDDEN_NAME(sub);
@@ -278,23 +274,8 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
               })}
             </ol>
           </Part>
-          {values.length > 0 && (
-            <Part n="2" title="값이 온 곳">
-              <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-[12.5px]">
-                {values.map((v, i) => (
-                  <div key={i} className="contents">
-                    <dd className="m-0 min-w-0 truncate font-mono text-[12px]" title={v.value}>{v.value}</dd>
-                    <dt className={cn("text-right", v.kind === "result" ? "text-[hsl(var(--accent-indigo-foreground))]" : "text-muted-foreground")}>
-                      {ORIGIN[v.kind] ?? v.kind}
-                      
-                    </dt>
-                  </div>
-                ))}
-              </dl>
-            </Part>
-          )}
           {next.length > 0 && (
-            <Part n={values.length > 0 ? "3" : "2"} title="이 호출 결과로 이어진 호출">
+            <Part n="2" title="이 호출 결과로 이어진 호출">
               <ol className="m-0 list-none p-0">
                 {next.map((x) => <WayRow key={x.id} x={x} go={go} />)}
               </ol>
