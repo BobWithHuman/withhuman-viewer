@@ -126,7 +126,6 @@ export function Quote({ text, n = 0, told, tone = "none", marks, tints, tall }: 
         told ? TOLD_RULE[tone] : "border-l-border",
       )}
     >
-      {n > 0 && <span className="mr-1 text-muted-foreground">¶{n}</span>}
       {md ? <Markdown text={text} marks={marks} tints={tints} /> : <Marked text={text} marks={marks} tints={tints} />}
     </div>
   );

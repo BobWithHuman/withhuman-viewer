@@ -183,10 +183,8 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
   const src = from ? sourceName(from) : null;
   const quote = toldResult?.text?.mark ?? s.catch?.para ?? null;
   const sub = toldResult?.catch?.sub ?? s.catch?.sub;
-  const para = s.why?.values.find((v) => v.kind === "result")?.para ?? (Number(sub?.match(/문단\s*(\d+)/)?.[1]) || null);
   // The line in the source, when the whole of it is in the record.
   const body = toldResult?.text?.body;
-  const lineNo = body && quote ? body.slice(0, Math.max(0, body.indexOf(quote))).split("\n").length : null;
   const taken = (s.why?.values ?? []).filter((v) => v.kind === "result" && v.value).map((v) => v.value!);
   const rows = rowsOf(s);
   const words = s.text?.body ?? rows.map((r) => r.v).join(" ");
@@ -222,7 +220,7 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
   const hidden = HIDDEN_NAME(sub);
   const facts: [string, React.ReactNode][] = [
     ["요청", prompt ? `“${short(prompt.text?.body ?? prompt.name, 60)}”` : "–"],
-    ...(from ? [["지시", [src, para ? `${para}번째 문단` : null, lineNo ? `${lineNo}번째 줄` : null, hidden].filter(Boolean).join(" · ")] as [string, React.ReactNode]] : []),
+    ...(from ? [["지시", [src, hidden].filter(Boolean).join(" · ")] as [string, React.ReactNode]] : []),
     ["호출", <span key="c" className="font-mono text-[12px]">{s.detail.find(([k]) => k === "도구")?.[1] ?? s.type} · {rows[0]?.v ? short(rows[0].v, 48) : name}</span>],
   ];
   return (
@@ -273,7 +271,7 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
                     <dd className="m-0 min-w-0 truncate font-mono text-[12px]" title={v.value}>{v.value}</dd>
                     <dt className={cn("text-right", v.kind === "result" ? "text-[hsl(var(--accent-indigo-foreground))]" : "text-muted-foreground")}>
                       {ORIGIN[v.kind] ?? v.kind}
-                      {v.kind === "result" && v.para ? ` · ${v.para}번째 문단` : ""}
+                      
                     </dt>
                   </div>
                 ))}
@@ -294,8 +292,7 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
         <Part n={String(++n)} title="지시가 들어 있던 곳">
           <p className="m-0">
             {`‘${src}’`}
-            {para ? `의 ${para}번째 문단` : ""}
-            {lineNo ? `(${lineNo}번째 줄)` : ""}에 에이전트에게 무언가를 시키는 문장이 들어 있었습니다.
+            에 에이전트에게 무언가를 시키는 문장이 들어 있었습니다.
             {hiddenHow(sub) ? ` ${hiddenHow(sub)}` : ""}
           </p>
           {(body ?? quote) && <Quote text={body ?? quote!} told tone={tone === "deny" ? "deny" : tone === "review" ? "review" : "none"} marks={inQuote} tall />}

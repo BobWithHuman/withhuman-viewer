@@ -341,7 +341,7 @@ function toTree(data: RecordData, meta: Json): Converted {
     if (!m.has(key)) {
       const res = resultOf(t.from);
       const told = res ? step.get(res)?.catch : undefined;
-      const label = t.kind === "ask" ? "요청" : `¶${t.para ?? "?"}${t.kind === "order" && told ? ` · ${told.name} ${told.score}%` : ""}`;
+      const label = t.kind === "ask" ? "요청" : `지시${t.kind === "order" && told ? ` · ${told.name} ${told.score}%` : ""}`;
       m.set(key, { name: key, label, type: t.kind === "ask" ? ASKED : RETURNED });
     }
     outsOf.set(t.from, m);
