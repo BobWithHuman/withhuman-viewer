@@ -107,7 +107,7 @@ fn menu(s: &Summary) -> Menu {
 /// The icon's side, in pixels: the menu bar's 18 points on a Retina display.
 const SIDE: usize = 36;
 
-/// The app's mark (`icons/source.svg`) as a template image: three nodes joined to a middle one,
+/// The menu bar's mark as a template image: three nodes joined to a middle one,
 /// the right-hand node filled while the engine answers, a ring while it does not. Drawn with 4×4
 /// samples a pixel, in black with its coverage as alpha, as macOS tints a template.
 pub fn mark(up: bool) -> Vec<u8> {
