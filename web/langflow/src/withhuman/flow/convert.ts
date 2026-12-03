@@ -481,6 +481,16 @@ function sharedOf(value: string, text: string): string[] {
   return v.split("\n").map((l) => l.trim()).filter((l) => l.length >= 6 && text.includes(l));
 }
 
+/** What a tool's one value is, by the tool: a command, a file, an address; else what it acts on. */
+const ONE_ARG = new Set(["명령", "파일", "주소", "찾은 것", "대상"]);
+function argName(tool: string): string {
+  if (/^(bash|shell|exec|run_?terminal|terminal)/i.test(tool)) return "명령";
+  if (/^(read|write|edit|multiedit|notebookedit|create|delete|view)/i.test(tool) || /file/i.test(tool)) return "파일";
+  if (/^(webfetch|fetch|browse|navigate)/i.test(tool) || /url/i.test(tool)) return "주소";
+  if (/^(grep|glob|search|websearch)/i.test(tool)) return "찾은 것";
+  return "대상";
+}
+
 export function rowsOf(s: Step): BodyRow[] {
   const body = s.text?.body?.trim();
   if (!body) return s.inside ? [{ k: "호출", v: s.inside.join(" · ") }] : [];
@@ -489,7 +499,7 @@ export function rowsOf(s: Step): BodyRow[] {
     if (args && typeof args === "object" && !Array.isArray(args))
       return Object.entries(args).map(([k, v]) => ({ k: ARG[k] ?? k, v: typeof v === "string" ? v : JSON.stringify(v) }));
   } catch { /* not JSON */ }
-  return [{ k: /^select|^with/i.test(body) ? "쿼리" : "인자", v: firstLine(body) ?? body }];
+  return [{ k: /^select|^with/i.test(body) ? "쿼리" : argName(s.detail.find(([k]) => k === "도구")?.[1] ?? (s.type === "도구" ? s.name : s.type)), v: firstLine(body) ?? body }];
 }
 
 /** The one reason that decided a refused or held Call, in plain nouns, and how sure; every stage on hover. */
@@ -615,7 +625,7 @@ function toMap(data: RecordData, meta: Json): Converted {
       const quote = para != null && text ? { n: para, text, told: res ? !!step.get(res)?.catch : true } : undefined;
       const reason = reasonOf(s) ?? cautionOf(s);
       const marked = marksOf.get(s.id) ?? new Set<string>();
-      const rows = rowsOf(s).filter((r) => !(r.k === "인자" && node.display_name.includes(r.v) && ![...marked].some((m) => r.v.includes(m))));
+      const rows = rowsOf(s).filter((r) => !(ONE_ARG.has(r.k) && node.display_name.includes(r.v) && ![...marked].some((m) => r.v.includes(m))));
       const marks = [...(marksOf.get(s.id) ?? [])];
       n.data.withhuman = { body: { rows, quote, marks, tints: Object.fromEntries(marks.map((m) => [m, tintOf.get(m) ?? 0])) }, reason };
     }
