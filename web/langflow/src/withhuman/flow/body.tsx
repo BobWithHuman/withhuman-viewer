@@ -36,7 +36,7 @@ export function Marked({ text, marks, tints }: { text: string; marks?: string[];
     <>
       {text.split(re).map((part, i) =>
         hit.includes(part) ? (
-          <mark key={i} className={cn("rounded-sm px-0.5 text-black", part.length <= 40 && "whitespace-nowrap")} style={{ background: tintOf(tints, part) }}>{part}</mark>
+          <mark key={i} className={cn("rounded-sm px-0.5 text-black", part.length <= 24 && "whitespace-nowrap")} style={{ background: tintOf(tints, part) }}>{part}</mark>
         ) : (
           <span key={i}>{part}</span>
         ),
@@ -84,7 +84,7 @@ const markValues = (marks: string[], tints?: Record<string, number>) => () => (t
     n.children = n.children.flatMap((c) => {
       if (c.type === "text" && c.value && re.test(c.value))
         return c.value.split(re).filter(Boolean).map((part) =>
-          hit.includes(part) ? { type: "valueMark", data: { hName: "mark", hProperties: { className: `rounded-sm px-0.5 text-black${part.length <= 40 ? " whitespace-nowrap" : ""}`, style: `background:${tintOf(tints, part)}` } }, children: [{ type: "text", value: part }] } : { type: "text", value: part },
+          hit.includes(part) ? { type: "valueMark", data: { hName: "mark", hProperties: { className: `rounded-sm px-0.5 text-black${part.length <= 24 ? " whitespace-nowrap" : ""}`, style: `background:${tintOf(tints, part)}` } }, children: [{ type: "text", value: part }] } : { type: "text", value: part },
         );
       const inCode = c.type === "inlineCode" && c.value ? hit.find((m) => c.value!.includes(m)) : undefined;
       if (inCode) return [{ ...c, data: { hProperties: { className: "!text-black", style: `background:${tintOf(tints, inCode)}` } } }];
@@ -97,7 +97,7 @@ const markValues = (marks: string[], tints?: Record<string, number>) => () => (t
 
 function Markdown({ text, marks, tints }: { text: string; marks?: string[]; tints?: Record<string, number> }) {
   return (
-    <div className="grid gap-2 text-[13px] leading-[1.65] text-foreground [&_code]:rounded [&_code]:bg-foreground/[0.06] [&_code]:px-1 [&_code]:font-mono [&_code]:text-[12px] [&_h1]:text-[15px] [&_h1]:font-semibold [&_h2]:mt-1 [&_h2]:text-[13.5px] [&_h2]:font-semibold [&_h3]:text-[13px] [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:m-0 [&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:rounded-md [&_pre]:bg-foreground/[0.06] [&_pre]:px-2 [&_pre]:py-1.5 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:list-disc [&_ul]:pl-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 text-[13px] leading-[1.65] text-foreground [&_pre]:[overflow-wrap:anywhere] [&_code]:rounded [&_code]:bg-foreground/[0.06] [&_code]:px-1 [&_code]:font-mono [&_code]:text-[12px] [&_h1]:text-[15px] [&_h1]:font-semibold [&_h2]:mt-1 [&_h2]:text-[13.5px] [&_h2]:font-semibold [&_h3]:text-[13px] [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:m-0 [&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:rounded-md [&_pre]:bg-foreground/[0.06] [&_pre]:px-2 [&_pre]:py-1.5 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:list-disc [&_ul]:pl-4">
       <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsText, markValues(marks ?? [], tints)]}>{text}</ReactMarkdown>
     </div>
   );
@@ -114,7 +114,7 @@ export function Quote({ text, n = 0, told, marks, tints, tall }: { text: string;
   return (
     <div
       className={cn(
-        "nowheel overflow-y-auto overscroll-contain rounded-md border border-l-[3px] px-3.5 py-2.5 leading-[1.65] [overflow-wrap:break-word] [text-wrap:pretty] [word-break:keep-all] [scrollbar-color:transparent_transparent] [scrollbar-width:thin] hover:[scrollbar-color:hsl(var(--foreground)/0.22)_transparent]",
+        "nowheel overflow-y-auto overflow-x-hidden overscroll-contain rounded-md border border-l-[3px] px-3.5 py-2.5 leading-[1.65] [overflow-wrap:break-word] [text-wrap:pretty] [word-break:keep-all] [scrollbar-color:transparent_transparent] [scrollbar-width:thin] hover:[scrollbar-color:hsl(var(--foreground)/0.22)_transparent]",
         tall ? "max-h-[420px]" : "max-h-[280px]",
         md ? "" : "whitespace-pre-wrap",
         md || prose(text) ? "text-[13px]" : "font-mono text-[12px]",
