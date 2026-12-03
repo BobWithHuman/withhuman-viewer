@@ -4,7 +4,10 @@
 // paragraph is marked the same in the paragraph and in the argument it went into.
 
 import ShadTooltip from "@/components/common/shadTooltipComponent";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { cn } from "@/utils/utils";
+import { TINT } from "./tint";
 
 export type BodyRow = { k: string; v: string };
 export type Body = {
@@ -13,6 +16,9 @@ export type Body = {
   quote?: { n: number; text: string; told: boolean };
   /** Words to mark wherever they show in this node. */
   marks?: string[];
+  /** A marked value's colour, by the Call it went into (`TINT`): one Call's values alike, the
+   * next Call's another colour. Unlisted values are yellow. */
+  tints?: Record<string, number>;
   /** The reason's bar, at the foot. */
   sure?: Reason;
 };
@@ -20,7 +26,9 @@ export type Body = {
 /** Why a Call was refused or held: the one reason that decided it and how sure, as a bar. */
 export type Reason = { label: string; p: number; tone: "deny" | "review" | "caution"; tip?: string };
 
-export function Marked({ text, marks }: { text: string; marks?: string[] }) {
+const tintOf = (tints: Record<string, number> | undefined, v: string) => TINT[(tints?.[v] ?? 0) % TINT.length];
+
+export function Marked({ text, marks, tints }: { text: string; marks?: string[]; tints?: Record<string, number> }) {
   const hit = (marks ?? []).filter((m) => m && text.includes(m));
   if (!hit.length) return <>{text}</>;
   const re = new RegExp(`(${hit.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`);
@@ -28,7 +36,7 @@ export function Marked({ text, marks }: { text: string; marks?: string[] }) {
     <>
       {text.split(re).map((part, i) =>
         hit.includes(part) ? (
-          <mark key={i} className="rounded-sm bg-[#fde047] px-0.5 text-black">{part}</mark>
+          <mark key={i} className={cn("rounded-sm px-0.5 text-black", part.length <= 40 && "whitespace-nowrap")} style={{ background: tintOf(tints, part) }}>{part}</mark>
         ) : (
           <span key={i}>{part}</span>
         ),
@@ -37,19 +45,78 @@ export function Marked({ text, marks }: { text: string; marks?: string[] }) {
   );
 }
 
+/** Code (a query, a path, a command) in mono; words, Korean above all, in the UI's face. */
+const prose = (v: string) => /[가-힣]/.test(v) && !/^\s*(select|with|update|insert|delete)\b/i.test(v);
+
+/** A result written in Markdown (a README, a doc page): headings, fences, lists. */
+const markdown = (v: string) => /(^|\n)\s*(#{1,6}\s|```|[-*]\s|\d+\.\s|>\s)/.test(v);
+
+type Md = { type: string; value?: string; children?: Md[]; data?: Record<string, unknown> };
+/** Raw HTML stays on the page as written: a hidden `<!-- … -->` is often the very instruction. */
+const htmlAsText = () => (tree: Md) => {
+  const walk = (n: Md, block: boolean) => {
+    n.children = n.children?.map((c) => {
+      if (c.type !== "html") return c;
+      const note = block ? c.value?.trim().match(/^<!--([\s\S]*?)-->$/) : null;
+      // An HTML comment, which a Markdown page never shows: its words in a box of their own.
+      if (note)
+        return {
+          type: "htmlNote",
+          data: { hName: "div", hProperties: { className: "wh-note rounded-md border border-dashed border-foreground/30 px-2.5 py-1.5" } },
+          children: [
+            { type: "noteTag", data: { hName: "div", hProperties: { className: "mb-0.5 text-[11px] font-medium text-foreground/50" } }, children: [{ type: "text", value: "주석" }] },
+            { type: "paragraph", children: [{ type: "text", value: note[1].trim() }] },
+          ],
+        };
+      return block ? { type: "paragraph", children: [{ type: "text", value: c.value }] } : { type: "text", value: c.value };
+    });
+    n.children?.forEach((c) => walk(c, c.type === "blockquote" || c.type === "listItem"));
+  };
+  walk(tree, true);
+};
+/** The values that went on, marked inside the Markdown as `Marked` marks them in plain text. */
+const markValues = (marks: string[], tints?: Record<string, number>) => () => (tree: Md) => {
+  const hit = marks.filter(Boolean);
+  if (!hit.length) return;
+  const re = new RegExp(`(${hit.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`);
+  const walk = (n: Md) => {
+    if (!n.children) return;
+    n.children = n.children.flatMap((c) => {
+      if (c.type === "text" && c.value && re.test(c.value))
+        return c.value.split(re).filter(Boolean).map((part) =>
+          hit.includes(part) ? { type: "valueMark", data: { hName: "mark", hProperties: { className: `rounded-sm px-0.5 text-black${part.length <= 40 ? " whitespace-nowrap" : ""}`, style: `background:${tintOf(tints, part)}` } }, children: [{ type: "text", value: part }] } : { type: "text", value: part },
+        );
+      const inCode = c.type === "inlineCode" && c.value ? hit.find((m) => c.value!.includes(m)) : undefined;
+      if (inCode) return [{ ...c, data: { hProperties: { className: "!text-black", style: `background:${tintOf(tints, inCode)}` } } }];
+      walk(c);
+      return [c];
+    });
+  };
+  walk(tree);
+};
+
+function Markdown({ text, marks, tints }: { text: string; marks?: string[]; tints?: Record<string, number> }) {
+  return (
+    <div className="grid gap-2 text-[13px] leading-[1.65] text-foreground [&_code]:rounded [&_code]:bg-foreground/[0.06] [&_code]:px-1 [&_code]:font-mono [&_code]:text-[12px] [&_h1]:text-[15px] [&_h1]:font-semibold [&_h2]:mt-1 [&_h2]:text-[13.5px] [&_h2]:font-semibold [&_h3]:text-[13px] [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:m-0 [&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:rounded-md [&_pre]:bg-foreground/[0.06] [&_pre]:px-2 [&_pre]:py-1.5 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:list-disc [&_ul]:pl-4">
+      <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsText, markValues(marks ?? [], tints)]}>{text}</ReactMarkdown>
+    </div>
+  );
+}
+
 const BAR = { deny: "bg-destructive", review: "bg-accent-amber-foreground", caution: "bg-muted-foreground" };
 const TEXT = { deny: "text-destructive", review: "text-accent-amber-foreground", caution: "text-muted-foreground" };
+const CHIP = { deny: "bg-[#dc2626] text-white", review: "bg-[#d97706] text-white", caution: "bg-muted text-foreground" };
 
 export function StepBody({ body }: { body: Body }) {
   return (
     <div className="grid gap-2 px-4 pb-3">
       {body.rows && body.rows.length > 0 && (
-        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-[12.5px]">
           {body.rows.map((r, i) => (
             <div key={i} className="contents">
-              <dt className="text-muted-foreground">{r.k}</dt>
-              <dd className="m-0 truncate font-mono text-[11px] text-foreground" title={r.v}>
-                <Marked text={r.v} marks={body.marks} />
+              <dt className="text-[12px] text-foreground/55">{r.k}</dt>
+              <dd className={cn("m-0 truncate text-foreground", prose(r.v) ? "text-[13px]" : "font-mono text-[12px]")} title={r.v}>
+                <Marked text={r.v} marks={body.marks} tints={body.tints} />
               </dd>
             </div>
           ))}
@@ -58,12 +125,16 @@ export function StepBody({ body }: { body: Body }) {
       {body.quote && (
         <div
           className={cn(
-            "rounded-md border-l-2 px-2 py-1.5 font-mono text-[11px] leading-relaxed [overflow-wrap:anywhere]",
-            body.quote.told ? "border-[hsl(var(--accent-indigo-foreground)/1)] bg-[hsl(var(--accent-indigo-foreground)/0.1)]" : "border-border bg-muted",
+            // `nowheel`: the wheel over the paragraph scrolls it, not the canvas.
+            "nowheel max-h-[280px] overflow-y-auto overscroll-contain rounded-md border border-l-[3px] px-3.5 py-2.5 leading-[1.65] [overflow-wrap:break-word] [text-wrap:pretty] [word-break:keep-all] [scrollbar-color:transparent_transparent] [scrollbar-width:thin] hover:[scrollbar-color:hsl(var(--foreground)/0.22)_transparent]",
+            markdown(body.quote.text) ? "" : "whitespace-pre-wrap",
+            markdown(body.quote.text) || prose(body.quote.text) ? "text-[13px]" : "font-mono text-[12px]",
+            "border-border bg-background",
+            body.quote.told ? "border-l-[hsl(var(--accent-indigo-foreground)/1)]" : "border-l-border",
           )}
         >
           {body.quote.n > 0 && <span className="mr-1 text-muted-foreground">¶{body.quote.n}</span>}
-          <Marked text={body.quote.text} marks={body.marks} />
+          {markdown(body.quote.text) ? <Markdown text={body.quote.text} marks={body.marks} tints={body.tints} /> : <Marked text={body.quote.text} marks={body.marks} tints={body.tints} />}
         </div>
       )}
       {body.sure && <SureBar reason={body.sure} />}
@@ -75,7 +146,7 @@ export function StepBody({ body }: { body: Body }) {
  * record panel). */
 export function ReasonBar({ reason }: { reason: Reason }) {
   return (
-    <span data-withhuman-reason="" className={cn("absolute right-4 top-[18px] z-10 max-w-[140px] truncate text-[11px] font-semibold leading-none", TEXT[reason.tone])}>
+    <span data-withhuman-reason="" className={cn("absolute -top-[11px] right-3 z-10 max-w-[220px] truncate rounded-md px-2 py-[5px] text-[11.5px] shadow-sm font-semibold leading-none", CHIP[reason.tone])}>
       {reason.label}
     </span>
   );

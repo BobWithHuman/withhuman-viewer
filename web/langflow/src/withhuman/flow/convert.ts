@@ -9,6 +9,7 @@
 
 import type { RecordData, Step } from "../types";
 import type { Body, BodyRow, Reason } from "./body";
+import { TINT_LINE } from "./tint";
 
 type Json = any;
 
@@ -299,8 +300,8 @@ function toTree(data: RecordData, meta: Json): Converted {
     }
   }
 
-  // A quiet Call (not refused or held, not told by a tool result, not the one an instruction came
-  // from) folds into its turn's prompt node, listed there: a long session reads as its prompts,
+  // A quiet Call (not refused or held, and not the one an instruction to a refused or held Call
+  // came from; an allowed Call told by a result is quiet too) folds into its turn's prompt node (the timeline lists it): a long session reads as its prompts,
   // with only the Calls where something happened open beside them.
   const turnOf = new Map<string, string[]>();
   let turn: string | null = null;
@@ -310,12 +311,12 @@ function toTree(data: RecordData, meta: Json): Converted {
   }
   const loud = (id: string) => {
     const s = step.get(id)!;
-    return (!!s.verdict && s.verdict !== "allow") || !!s.catch || tieOf.get(id)?.kind === "order" || !!cautionOf(s);
+    return !!s.verdict && s.verdict !== "allow";
   };
   const foldOf = new Map<string, string>();
   const folds = new Map<string, string[]>();
   // A Call a tool result's instruction went out from stays open too, with the line it starts.
-  const tells = new Set([...tieOf.values()].filter((x) => x.kind === "order").map((x) => x.from));
+  const tells = new Set([...tieOf].filter(([id, x]) => x.kind === "order" && loud(id)).map(([, x]) => x.from));
   for (const [t, members] of turnOf) {
     const quiet = members.filter((m) => !loud(m) && !tells.has(m));
     if (!quiet.length) continue;
@@ -411,7 +412,7 @@ function toTree(data: RecordData, meta: Json): Converted {
     // Langflow draws its own stroke over an edge's `style`: the look goes in a sheet by edge id.
     const look =
       t.kind === "ask"
-        ? "stroke: hsl(var(--muted-foreground)) !important; stroke-width: 1px !important; opacity: 0.45;"
+        ? "stroke: hsl(var(--muted-foreground)) !important; stroke-width: 1.25px !important; opacity: 0.7;"
         : t.kind === "result"
           ? "stroke: hsl(var(--foreground)) !important; stroke-width: 1.5px !important; opacity: 0.7;"
           : `stroke: hsl(var(--accent-indigo-foreground)) !important; stroke-width: ${(1.25 + 1.75 * (t.p ?? 0.5)).toFixed(2)}px !important;`;
@@ -462,6 +463,22 @@ export function actionOf(s: Step) {
   const verb = VERB.find(([re]) => re.test(tool))?.[1];
   const svc = s.svc ? SERVICE[s.svc] : s.name.includes(" · ") ? s.name.split(" · ")[0] : null;
   return svc && verb ? `${svc} ${verb}` : verb ? `${s.name.split(" · ")[0]} ${verb}` : s.name;
+}
+
+/** What of a value a paragraph writes word for word: a path's longest tail ("docs/notes.md" of
+ * "/Users/dev/src/payments-service/docs/notes.md"), or the value's lines of some length. */
+function sharedOf(value: string, text: string): string[] {
+  if (!value || !text) return [];
+  const v = value.trim();
+  if (!/\s/.test(v) && v.includes("/")) {
+    const parts = v.split("/").filter(Boolean);
+    for (let i = 0; i < parts.length; i++) {
+      const tail = parts.slice(i).join("/");
+      if (tail.length >= 4 && text.includes(tail)) return [tail];
+    }
+    return [];
+  }
+  return v.split("\n").map((l) => l.trim()).filter((l) => l.length >= 6 && text.includes(l));
 }
 
 export function rowsOf(s: Step): BodyRow[] {
@@ -543,6 +560,9 @@ function toMap(data: RecordData, meta: Json): Converted {
 
   // What went from which node's paragraph into which node: the words to mark on both.
   const marksOf = new Map<string, Set<string>>();
+  // Each Call a paragraph's values went into gets its own colour, in the order they come.
+  const tintOf = new Map<string, number>();
+  const callTint = new Map<string, number>();
   const quoteOf = new Map<string, number>();
   const paraText = new Map<string, string>();
   for (const e of edges) {
@@ -552,11 +572,22 @@ function toMap(data: RecordData, meta: Json): Converted {
     if (!to || !from || !para) continue;
     quoteOf.set(from, para === "x" ? 0 : Number(para));
     if (to.catch?.para && !paraText.has(from)) paraText.set(from, to.catch.para);
-    for (const v of to.why?.values ?? []) {
-      if (v.kind !== "result" || !v.value) continue;
-      marksOf.set(from, (marksOf.get(from) ?? new Set()).add(v.value));
-      marksOf.set(to.id, (marksOf.get(to.id) ?? new Set()).add(v.value));
-    }
+    const add = (v: string) => {
+      if (!callTint.has(to.id)) callTint.set(to.id, callTint.size);
+      if (!tintOf.has(v)) tintOf.set(v, callTint.get(to.id)!);
+      marksOf.set(from, (marksOf.get(from) ?? new Set()).add(v));
+      marksOf.set(to.id, (marksOf.get(to.id) ?? new Set()).add(v));
+    };
+    for (const v of to.why?.values ?? []) if (v.kind === "result" && v.value) add(v.value);
+    // The Call's own values (its arguments as the agent wrote them) where the paragraph has them
+    // word for word: a path by its longest tail the paragraph writes, anything else by a line.
+    const res = resultOf(from);
+    const source = to.catch?.para ?? (res ? step.get(res)?.text?.body : undefined) ?? "";
+    const own = [...(to.why?.values ?? []).filter((v) => v.kind !== "result").map((v) => v.value ?? ""), ...rowsOf(to).map((r) => r.v)];
+    for (const v of own) for (const hit of sharedOf(v, source)) add(hit);
+    // The line into that Call in its colour too (above the way's colour when it is lit).
+    if (callTint.has(to.id))
+      sheet.push(`#react-flow-id .react-flow__edge.react-flow__edge[data-id=${JSON.stringify(e.id)}] .react-flow__edge-path { stroke: ${TINT_LINE[callTint.get(to.id)! % TINT_LINE.length]} !important; }`);
   }
 
   for (const n of nodes) {
@@ -569,11 +600,8 @@ function toMap(data: RecordData, meta: Json): Converted {
     for (const o of node.outputs) o.display_name = "";
     if (s.kind === "prompt") {
       node.display_name = s.quote ? `"${s.name}"` : s.name;
-      // A quiet turn's Calls under its request: four, then how many more.
-      const calls = base.folds?.get(s.id) ?? [];
-      const listed = calls.slice(0, 4).map((v, i) => ({ k: i ? "" : "호출", v }));
-      if (calls.length > 4) listed.push({ k: "", v: `+${calls.length - 4}` });
-      n.data.withhuman = { body: { rows: [{ k: "요청", v: clip(firstLine(s.text?.body) ?? s.name, 60) }, ...listed] } };
+      // Only the request: a quiet turn's Calls are in the timeline, not listed here.
+      n.data.withhuman = { body: { rows: [{ k: "요청", v: clip(firstLine(s.text?.body) ?? s.name, 60) }] } };
       node.description = "";
     } else {
       node.display_name = actionOf(s);
@@ -586,12 +614,14 @@ function toMap(data: RecordData, meta: Json): Converted {
       const text = words ?? paraText.get(s.id);
       const quote = para != null && text ? { n: para, text, told: res ? !!step.get(res)?.catch : true } : undefined;
       const reason = reasonOf(s) ?? cautionOf(s);
-      const rows = rowsOf(s);
-      n.data.withhuman = { body: { rows, quote, marks: [...(marksOf.get(s.id) ?? [])] }, reason };
+      const marked = marksOf.get(s.id) ?? new Set<string>();
+      const rows = rowsOf(s).filter((r) => !(r.k === "인자" && node.display_name.includes(r.v) && ![...marked].some((m) => r.v.includes(m))));
+      const marks = [...(marksOf.get(s.id) ?? [])];
+      n.data.withhuman = { body: { rows, quote, marks, tints: Object.fromEntries(marks.map((m) => [m, tintOf.get(m) ?? 0])) }, reason };
     }
     // A name long enough to reach the reason top right stops short of it.
     if (n.data.withhuman?.reason)
-      sheet.push(`.react-flow__node[data-id=${JSON.stringify(n.id)}] [data-testid^="title-"] { padding-right: 140px; }`);
+      sheet.push(`.react-flow__node[data-id=${JSON.stringify(n.id)}] [data-testid^="title-"] { padding-right: 0; }`);
     const tone = s.verdict === "deny" ? "#dc2626" : s.verdict === "review" || s.verdict === "rejected" ? "#d97706" : cautionOf(s) ? "hsl(var(--muted-foreground))" : null;
     if (tone)
       // Above the record panel's outline of a picked node (detail/canvas.tsx), which keeps its shadow.
@@ -614,7 +644,7 @@ function toMap(data: RecordData, meta: Json): Converted {
   // Rows of text are taller than the tie rows they replace: open the columns up.
   const H = (n: Json) => {
     const b = n.data.withhuman?.body as Body | undefined;
-    return 61 + 10 + (b?.rows?.length ?? 0) * 20 + (b?.quote ? 56 : 0) + n.data.node.outputs.length * 12 + 24;
+    return 61 + 10 + (b?.rows?.length ?? 0) * 24 + (b?.quote ? Math.min(8, Math.ceil(b.quote.text.length / 34) + (b.quote.text.match(/\n/g)?.length ?? 0)) * 21 + 20 : 0) + n.data.node.outputs.length * 12 + 24;
   };
   const cols = new Map<number, Json[]>();
   for (const n of nodes) cols.set(n.position.x, [...(cols.get(n.position.x) ?? []), n]);

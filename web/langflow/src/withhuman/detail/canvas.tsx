@@ -63,7 +63,7 @@ function rules(conv: Converted, byId: Map<string, Step>, node: string | null, ro
   const out: string[] = [];
   if (node) {
     out.push(
-      `${nodeSel(node)} .generic-node-div { border-color: hsl(var(--muted-foreground)) !important; box-shadow: 0 0 0 0.75px hsl(var(--muted-foreground)), 0 6px 16px -6px hsl(var(--foreground) / 0.25) !important; }`,
+      `${nodeSel(node)} .generic-node-div { box-shadow: 0 0 0 3px hsl(var(--background)), 0 0 0 5px hsl(var(--accent-indigo-foreground) / 0.55), 0 10px 24px -10px hsl(var(--foreground) / 0.3) !important; }`,
     );
   }
   const r = row ? byId.get(row) : undefined;
@@ -74,6 +74,9 @@ function rules(conv: Converted, byId: Map<string, Step>, node: string | null, ro
   }
   if (way && way.ids.length) {
     const lit = new Set(way.ids.map((id) => conv.nodeOf.get(id)).filter(Boolean) as string[]);
+    // A node the engine flagged stays readable off the way: what it did is the record's point.
+    const kept = new Set(lit);
+    for (const s of byId.values()) if (flagged(s) && conv.nodeOf.get(s.id)) kept.add(conv.nodeOf.get(s.id)!);
     const edgeTie = new Map<string, string>();
     for (const h of way.hops) {
       const a = conv.nodeOf.get(h.from), b = conv.nodeOf.get(h.to);
@@ -82,8 +85,8 @@ function rules(conv: Converted, byId: Map<string, Step>, node: string | null, ro
       if (e) edgeTie.set(e.id, TIE[h.tie].hsl);
     }
     const not = (attr: string, ids: Iterable<string>) => [...ids].map((id) => `:not([${attr}=${q(id)}])`).join("");
-    out.push(`${P} .react-flow__node${not("data-id", lit)} { opacity: 0.4; }`);
-    out.push(`${P} .react-flow__edge${not("data-id", edgeTie.keys())} { opacity: 0.2; }`);
+    out.push(`${P} .react-flow__node${not("data-id", kept)} { opacity: 0.35; }`);
+    out.push(`${P} .react-flow__edge${not("data-id", edgeTie.keys())} { opacity: 0.35; }`);
     for (const [id, hsl] of edgeTie)
       out.push(`${P} .react-flow__edge[data-id=${q(id)}] .react-flow__edge-path { stroke: hsl(${hsl}) !important; stroke-width: 2.5px !important; }`);
     const onWay = new Set(way.ids.map((id) => fieldKey(id)));
