@@ -57,7 +57,7 @@ export const useRecordPanel = create<State>((set, get) => ({
   picked: null,
   node: null,
   inner: null,
-  tab: "path",
+  tab: "detail",
   only: null,
   open: read(OPEN_KEY) !== "0",
   width: Math.min(MAX_W, Math.max(MIN_W, Number(read(WIDTH_KEY)) || DEFAULT_W)),
@@ -71,7 +71,7 @@ export const useRecordPanel = create<State>((set, get) => ({
       picked: first,
       node: null,
       inner: null,
-      tab: "path",
+      tab: "detail",
       only: null,
       // Framed by the caller once Langflow has fitted the canvas (flow/sync.ts).
       want: null,
@@ -84,6 +84,8 @@ export const useRecordPanel = create<State>((set, get) => ({
       node: null,
       inner: null,
       open: true,
+      // A node pressed on the canvas opens on 상세.
+      ...(from === "panel" ? {} : { tab: "detail" as Tab }),
       want: from === "panel" ? { steps: [id], seq: ++seq } : get().want,
     }),
   pickNode: (node, open) => set({ view: "node", node, inner: open, picked: null, open: true }),
