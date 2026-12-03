@@ -5,14 +5,12 @@
 // ③ why the engine decided as it did, in sentences by the reason that decided. Every sentence is
 // filled from the record; a command is read only for a few well-known shapes.
 
-import { useState } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { cn } from "@/utils/utils";
 import { Marked, Quote } from "../flow/body";
 import { LOGO, actionOf, cautionOf, lineOf, reasonOf, rowsOf } from "../flow/convert";
 import type { Step } from "../types";
 import { type Way } from "./model";
-import { Code } from "./text";
 
 // --- what the record says, in words -------------------------------------------
 
@@ -131,7 +129,6 @@ function Part({ n, title, children }: { n: string; title: string; children: Reac
 }
 
 export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string }) {
-  const [raw, setRaw] = useState(false);
   const back = [...way.ids].reverse().slice(0, -1).map((id) => find(id)).filter(Boolean) as Step[];
   const prompt = back.find((x) => x.kind === "prompt");
   const toldResult = back.find((x) => x.kind === "result" && x.catch);
@@ -206,23 +203,15 @@ export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: 
           <div className="flex items-center gap-1.5 border-b bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
             <ForwardedIconComponent name={logo ?? "Terminal"} className="h-3.5 w-3.5" />
             <span className="font-mono">{s.detail.find(([k]) => k === "도구")?.[1] ?? s.type}</span>
-            <button type="button" onClick={() => setRaw(!raw)} className="ml-auto flex items-center gap-0.5 hover:text-foreground" aria-expanded={raw}>
-              원문
-              <ForwardedIconComponent name={raw ? "ChevronUp" : "ChevronDown"} className="h-3 w-3" />
-            </button>
           </div>
-          {raw && s.text ? (
-            <div className="p-1.5"><Code text={s.text.body} mark={s.text.mark} tool={s.type} /></div>
-          ) : (
-            <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 px-2.5 py-2 text-xs">
+          <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 px-2.5 py-2 text-xs">
               {rows.map((r, i) => (
                 <div key={i} className="contents">
                   <dt className="text-muted-foreground">{r.k}</dt>
                   <dd className="m-0 font-mono text-[12px] [overflow-wrap:anywhere]"><Marked text={r.v} marks={inQuote} /></dd>
                 </div>
               ))}
-            </dl>
-          )}
+          </dl>
         </div>
         {inQuote.length > 0 && <p className="m-0">형광으로 칠한 부분은 위 지시에 적힌 것과 같습니다.</p>}
         {prompt && <p className="m-0">{`사용자는 “${short(prompt.text?.body ?? prompt.name)}”라고만 요청했습니다.`}</p>}
