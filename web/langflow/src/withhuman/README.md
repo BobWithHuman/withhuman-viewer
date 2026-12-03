@@ -4,7 +4,7 @@
 see `../../LICENSE`) copied as is, minus `tests/`, Dockerfiles, playwright
 configs and `.husky`. Everything added for withhuman lives in
 `src/withhuman/` plus `vite.single.config.mts`; the Langflow source files
-changed for it (18, each marked `withhuman:`) are listed further down.
+changed for it (21, each marked `withhuman:`) are listed further down.
 
 ## Build
 
@@ -32,9 +32,10 @@ It loads Langflow's own `vite.config.mts` and adds a plugin that:
 ## Pieces
 
 - `main.tsx` - imports the bridge, the mock, the local fonts, `i18n/`,
-  Langflow's `src/index.tsx`, then `flow/sync.ts` and `chrome/alerts.ts`
-  (they need Langflow's stores), then `launch.tsx` (onboarding, tour);
-  `onboard/demo.ts` right after the bridge.
+  Langflow's `src/index.tsx`, then `flow/sync.ts`, `live/follow.ts` and
+  `chrome/alerts.ts` (they need Langflow's stores), then `launch.tsx`
+  (onboarding, tour); `onboard/demo.ts` and `live/demo.ts` right after the
+  bridge.
 - `i18n/` - Korean from the first launch: Langflow's own `ko.json` plus
   `ko.ts` (overrides of Langflow's keys: short nouns, `""` for description
   lines, no "Langflow") registered on Langflow's i18next instance before its
@@ -165,29 +166,54 @@ The flow page's right-hand panel (mounted beside the canvas in
 
 `launch.tsx` mounts a React root of its own in `<body id="body">` (Langflow's
 theme class and tokens apply; its own `TooltipProvider`), over whatever route
-Langflow is on. No Langflow source file is changed for it.
+Langflow is on. Langflow's stepper modal got two small hooks for it (table
+below).
 
 - `onboard/` - the personal app's first launch, ported from web/console's
-  `pages/onboard.tsx`: shown full-window (z 60) while `shell.page` is
-  `"onboard"` (or before any `render` once `views.onboard` came). Data =
-  `views.onboard` (src/ui/onboard.rs `OnboardPage`, through
-  `__whRecordView('onboard', d)`); messages = `send({ page: "onboard", do })`
-  with the old page's `do`s and fields (`check_jev {key}`, `model {model}`,
-  `pick {agent}`, `python`, `start {jev,key,model,agents}`, `open {try}`,
-  `server_test` / `server_save` `{url,user,database,password,engine,key}`).
-  `Onboard.tsx` - step rail, the step, back / dots / next; steps 시작 (the
-  `WelcomeCanvas` picture, the name, 시작), 엔진 (이 기기 with the parts' dots
-  / 회사 엔진), 판정 (규칙 / Jev: key, 확인, state, model `Select`), 에이전트
-  (전부 / 따로 / 나중에, a card per agent with its logo, folder pick, checkbox,
-  install state; Python 없음 -> 설치), 준비 (`ReadyCanvas`: the engine as a
-  node with its parts, 판정, Python, a tie per agent flowing while it goes
-  in; then 기록 / 체험), 회사 엔진 (store form, 연결 확인 -> 세션 N, 열기).
-  `data.ts` the types, `parts.tsx` state icon / chip / choice card.
-  `demo.ts` - opened on its own, `#/onboard` shows it over the demo and
-  answers its messages as the app would; `?step=…&jev=…&agents=…&run=…&up=N&
-  done=1&role=developer&server=…&kept=1&python=0&folder=1&hooks=pick` set a
-  state; `?nokey` / `?nohook` (on any route) take the key / the hooks away
-  for the engine menu's dots.
+  `pages/onboard.tsx`, in Langflow's own multi-step modal
+  (`modals/stepperModal`) the way its `knowledgeBaseUploadModal` uses it:
+  `StepperModal` (header icon tile + title + `ProgressIndicator`, the step
+  in the bordered content box), `SidePanel` (the live status),
+  `StepperModalFooter` (이전 / 다음 / the primary; its left "help" button
+  for a second action), `useStepperState` for the steps. Shown while
+  `shell.page` is `"onboard"` (or before any `render` once `views.onboard`
+  came), always open: no close button, Escape and outside presses ignored,
+  the backdrop plain `bg-background` instead of the dimming; a press on the
+  header moves the window. Size: Langflow's dialog width 512 px
+  (`max-w-lg`) x the knowledge-base modal's `MODAL_HEIGHT_DEFAULT` 580 px,
+  plus the side panel (`SIDE_PANEL_WIDTH_PX` 300 + 1 px rule), so the app's
+  first-launch window is 813 x 582 logical px. Data = `views.onboard`
+  (src/ui/onboard.rs `OnboardPage`, through `__whRecordView('onboard', d)`);
+  messages = `send({ page: "onboard", do })` with the old page's `do`s and
+  fields (`check_jev {key}`, `model {model}`, `pick {agent}`, `python`,
+  `start {jev,key,model,agents}`, `open {try}`, `server_test` /
+  `server_save` `{url,user,database,password,engine,key}`).
+  - `Onboard.tsx` - the modal and the flow: 엔진 -> 판정 -> 에이전트 -> 준비
+    (this Mac), or 엔진 -> 회사 엔진 (the company's engine; `role:
+    "developer"` starts there). Footer: 다음 (판정 gated on the key), 시작
+    (`start`, spinning until done; again after a failed hook), then 체험
+    (`open {try:true}`) with 기록 (`open`) on the left; 회사 엔진: 연결 확인
+    on the left, 열기 (`server_save`) once the test is ok.
+  - `steps.tsx` - the steps' content: 엔진 and 판정 as Langflow's radio
+    option rows (`RadioGroup` in a bordered row, as the deploy dialog's
+    provider phase) with `Badge`s; Jev's key (`Label` + `Input` + 확인,
+    state as a `Badge`) and model (`Select` from `jev.models`), as
+    StepConfiguration's fields; 에이전트 as checkbox rows with the logo
+    (`chrome/agent-icon.tsx`), found or not, a folder button for per-folder
+    agents, a Python row with 설치 when it is missing; 준비 as StepReview's
+    summary (`SummaryItem` rows: engine, address, judging, model, agents'
+    logos, Python); 회사 엔진 the store and hook fields.
+  - `StatusPanel.tsx` - the side panel in FilesPanel's layout: 상태 with the
+    parts up, rows for the engine's parts, the judging, the agents picked
+    (each state as a Langflow icon: circle / `Loader2` / check / mark with
+    the app's text on hover), or the company's engine with its session
+    count.
+  - `data.ts` the types; `demo.ts` - opened on its own, `#/onboard` shows it
+    over the demo and answers its messages as the app would;
+    `?step=where|judge|agents|ready|store&judge=jev&jev=busy|ok|err&kept=1&
+    folder=1&python=0&agents=busy|done|err&run=busy|ok|err&up=N&done=1&
+    role=developer&server=busy|ok|err` set a state; `?nokey` / `?nohook`
+    (on any route) take the key / the hooks away for the engine menu's dots.
 - `tour/` - the first session's tour. `store.ts`: `wantTour()` (the
   onboarding finished; localStorage `withhuman.tour` = `want`), `startTour()`
   (engine menu 둘러보기), done once finished or skipped. `Tour.tsx`: waits
@@ -301,7 +327,7 @@ Langflow files changed for it (each marked `withhuman:` in place):
 | `hooks/use-document-title.ts` | tab title = the page's name alone (WithHuman when none), no "\| Langflow" |
 | `pages/SettingsPage/use-settings-sidebar-items.tsx` | settings menu = 훅, 엔진 only (Langflow's list kept as `useLangflowSettingsSidebarItems`, unused) |
 | `components/core/appHeaderComponent/index.tsx` | 80 px left for the traffic lights, drag / zoom on bare header, mounts `AppSync`, no logo button, no notifications / separator |
-| `components/core/appHeaderComponent/components/FlowMenu/index.tsx` | flow name opens no details editor (`WITHHUMAN_VIEW_ONLY`); the project crumb keeps Langflow's navigation to the flows list |
+| `components/core/appHeaderComponent/components/FlowMenu/index.tsx` | flow name opens no details editor (`WITHHUMAN_VIEW_ONLY`); the project crumb keeps Langflow's navigation to the flows list; the 실시간 chip (`live/LiveChip.tsx`) beside the name |
 | `pages/FlowPage/index.tsx` | `SessionSidebar` instead of `FlowSidebarComponent`; panel 20rem instead of 17.5rem; `RecordPanel` beside the canvas; `CanvasMark` (loading / empty mark) over the page |
 | `pages/FlowPage/components/flowSidebarComponent/components/sidebar-nav-items.ts` | rail (and the collapsed rail on the canvas) = 기록 only; Langflow's list kept as `LANGFLOW_NAV_ITEMS` |
 | `components/core/flowToolbarComponent/index.tsx` | no Playground / Share / run toolbar, its shortcuts off; the record panel's 경로 / 상세 buttons (`RecordToolbar`) in its box |
@@ -309,4 +335,62 @@ Langflow files changed for it (each marked `withhuman:` in place):
 | `components/core/canvasControlsComponent/CanvasControls.tsx` | no Langflow Assistant button, no "Try the new Langflow Assistant" banner, no help menu (Langflow links) |
 | `components/common/loadingComponent/index.tsx` | WithHuman's icon instead of Langflow's logo, no "Loading..." line |
 | `CustomNodes/GenericNode/components/NodeStatus/index.tsx` | no run (▶) button in node headers: the canvas is read-only (`WITHHUMAN_READ_ONLY`) |
+| `modals/stepperModal/StepperModal.tsx`, `modals/stepperModal/types.ts` | `hideCloseButton` and `overlayClassName` passed through to `DialogContent` (the first launch: not closable, no dimming) |
+| `modals/stepperModal/components/ProgressIndicator.tsx` | the "N/M completed" label through i18n (`stepper.completed`, Langflow's English as default; `ko.ts` gives `N/M`) |
 | `components/core/parameterRenderComponent/components/copyFieldAreaComponent/index.tsx` | copy toast "복사됨" instead of "Endpoint URL copied"; button label 복사 / 복사됨 instead of Copy / Copied |
+
+## Overview charts (`viz/`)
+
+Above the overview's list (`chrome/SessionsPage.tsx`), from `shell.sessions` only (each session's
+`calls` / `denied` / `review` / `outside`, counted on the day of its `at`):
+
+- `viz/OverviewCharts.tsx` - three panels in Langflow's border and type:
+  - 일별 호출: a bar per day from the oldest listed session to today (7 to 31 days), stacked
+    허용 / 확인 / 차단 (allowed = calls - denied - review), 2 px gaps, a legend;
+  - 폴더: a stacked bar per folder (the folder's last part), the five biggest, `+N` for the rest;
+  - 외부 지시: a ring of outside / calls, with the count, the calls and the sessions with any.
+  Hover on a bar or a row: Langflow's tooltip (`ShadTooltip`) with 세션, 차단, 확인, 허용, 호출.
+  A day or a folder pressed filters the list (pressed again lets it go; the others dim); the ring
+  toggles the 외부 지시 tab. Each chart counts what the other picks leave (the day range stays the
+  whole list's).
+- `viz/colors.ts` - the charts' colours from Langflow's tokens (it ships no chart palette and no
+  chart library; nothing was installed): emerald (quiet) / `--status-yellow` / destructive, indigo
+  for 외부 지시.
+- In `SessionsPage.tsx`: the search feeds the charts; the list = search, then day, folder and tab;
+  chips under the search field for the tab, the day and the folder (each `×` lets it go, `전체`
+  resets all when there are two or more).
+
+## A live session (`live/`)
+
+- `live/follow.ts` - on Langflow's flow store: when the open flow's nodes change (flow/sync.ts set
+  a newer graph of the same session), the nodes and the step rows (`step_*` template keys) that
+  were not there before play an entrance (Web Animations: fade and slide; a row flashes emerald),
+  and while the session is `live` nodes glide to their new places (a transform transition). The
+  view then centres the newest step's row at the current zoom, unless the person dragged or
+  wheeled on the canvas since the session opened (a click does not count). `useLive` = { live,
+  following }.
+- `live/LiveChip.tsx` - in the header beside the session's name while it is `live`: the live dot
+  and 실시간; once the view was moved, a crosshair too, and pressing it follows again.
+- `live/demo.ts` - opened on its own with `?live` in the hash (`#/flow/<demo id>?live`): the demo
+  session starts with two steps and gets one more every 1.8 s, then a third turn (Grep, Read,
+  Edit, Bash, a GitHub PR held for 확인, an answer), then `live` goes off. Its row's counts follow.
+
+## Compare two sessions (`compare/`)
+
+`/all?compare=<a>,<b>` (the overview's route; no Langflow route added). Opened from the overview
+(each row's checkbox, two at a time -> 선택 2 / 비교) or the session sidebar's row menu (`…` ->
+비교: with the session on the canvas; on the overview it picks, and the second pick opens it).
+
+- `compare/load.ts` - the app hands one open session at a time, so each is fetched the mock's way
+  (`flowFor`: `send({do:"open", id})`, awaiting the `render` that brings it), the open one first,
+  one after the other; both kept in memory with their `RecordData`, converted and `processFlows`ed.
+  Opened on its own, the other sessions get a record made up from their counts
+  (`compare/demo.ts`).
+- `compare/CompareView.tsx` - a strip on top as a butterfly chart (A's bar grows left, B's right)
+  for 호출, 차단, 확인 (from `shell.sessions`), 외부 지시, 단계, 턴 (from the records), with Δ; a row
+  pressed lights those steps on both canvases and dims the rest (a chip lets it go). Below, both
+  canvases: React Flow instances of their own with Langflow's `nodeTypes` (GenericNode), read-only,
+  flagged rows barred in their colour, each fitted once Langflow's nodes have laid out. Langflow's
+  `DefaultEdge` reads its ends from the main canvas' store, so the compare canvases draw their
+  edges with React Flow's bezier from the ends it gives. 동기 moves both views together.
+- `compare/store.ts` - the picks (zustand), `comparePath`.

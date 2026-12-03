@@ -60,10 +60,11 @@ pub fn head_extra() -> String {
     #[cfg(not(feature = "admin"))]
     {
         format!(
-            "{}{}{}",
+            "{}{}{}{}",
             font_script(),
             record::head_script(),
-            console::head_script()
+            console::head_script(),
+            onboard::head_script()
         )
     }
 }
@@ -243,9 +244,10 @@ pub const WORK_MIN: (f64, f64) = (1000.0, 620.0);
 /// The setup's small window.
 #[cfg(feature = "admin")]
 pub const SETUP_SIZE: (f64, f64) = (560.0, 760.0);
-/// The personal app's first launch is a page of the app itself (`web/langflow`), at its size.
+/// The personal app's first launch, a tutorial in the landing's look (`web/onboard`) filling a
+/// small window, the traffic lights over it.
 #[cfg(not(feature = "admin"))]
-pub const SETUP_SIZE: (f64, f64) = WORK_SIZE;
+pub const SETUP_SIZE: (f64, f64) = (960.0, 680.0);
 
 #[derive(Clone, Copy)]
 pub struct AppState {
@@ -445,9 +447,8 @@ pub fn App() -> Element {
             return rsx! {
                 div { class: "app",
                     div { class: "app-body",
-                        div { class: "app-main", record::RecordGraph {} }
+                        div { class: "app-main", onboard::OnboardPage { inline: true } }
                     }
-                    onboard::OnboardPage { inline: true }
                 }
             };
         }
