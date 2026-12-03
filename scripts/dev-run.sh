@@ -10,7 +10,7 @@ if [ "$(basename "$bin")" = withhuman-viewer ]; then
   id="${VIEWER_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null |
     sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -n 1)}"
   if [ -n "$id" ]; then
-    codesign --force --timestamp=none --identifier dev.withhuman.viewer --sign "$id" "$bin" 2>/dev/null ||
+    codesign --force --timestamp=none --identifier dev.withhuman.personal --sign "$id" "$bin" 2>/dev/null ||
       echo "dev-run: could not sign $bin with \"$id\"; it starts unsigned" >&2
   fi
 fi
