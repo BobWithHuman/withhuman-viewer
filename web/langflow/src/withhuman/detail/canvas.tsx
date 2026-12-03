@@ -8,7 +8,6 @@
 //   NodeInputField) picks that step; a click elsewhere on a node shows that node's steps.
 // - `frame`: brings nodes into view once React Flow has measured them.
 
-import { markOf, useMarks } from "./marks";
 import { useEffect, useMemo } from "react";
 import useFlowStore from "@/stores/flowStore";
 import useFlowsManagerStore from "@/stores/flowsManagerStore";
@@ -185,41 +184,4 @@ export function frame(nodes: string[], flowId: string, tries = 40) {
     return;
   }
   if (tries > 0) window.setTimeout(() => frame(nodes, flowId, tries - 1), 50);
-}
-
-/** The Calls the person marked (detail/marks.ts), drawn on the canvas: 괜찮음 a dashed plain frame
- * with its name top right instead of the engine's reason, 문제 a red frame with its name. */
-export function MarkLight({ conv, data }: { conv: Converted; data: RecordData }) {
-  const marks = useMarks((x) => x.marks);
-  const take = useMarks((x) => x.take);
-  // The app's marks are the ones kept: taken whenever it hands them over.
-  const kept = data.shell?.marks;
-  useEffect(() => {
-    if (kept) take(kept);
-  }, [kept, take]);
-  const css = useMemo(() => {
-    const out: string[] = [];
-    const kind = new Map(data.steps.map((x) => [x.id, x.kind]));
-    for (const s of data.steps) {
-      const m = markOf(marks, s);
-      const node = m ? conv.nodeOf.get(s.id) : undefined;
-      // Only a Call with a node of its own (one folded into its prompt's node is marked in the panel).
-      if (!m || !node || (conv.stepsOf.get(node) ?? []).some((id) => id !== s.id && kind.get(id) !== "result")) continue;
-      const sel = `${P} .react-flow__node.react-flow__node.react-flow__node[data-id=${q(node)}]`;
-      const [frame, colour, word] =
-        m === "ok" ? ["border-style: dashed !important; border-color: hsl(var(--muted-foreground)) !important;", "hsl(var(--accent-emerald-foreground))", "괜찮음"] : ["border-color: hsl(var(--destructive)) !important; border-width: 2px !important;", "hsl(var(--destructive))", "문제"];
-      out.push(`${sel} .generic-node-div { ${frame} }`);
-      out.push(`${sel} [data-withhuman-reason] { visibility: hidden; }`);
-      out.push(`${sel} .generic-node-div::after { content: ${q(word)}; position: absolute; right: 16px; top: 18px; font-size: 11px; line-height: 1; font-weight: 600; color: ${colour}; }`);
-    }
-    return out.join("\n");
-  }, [marks, conv, data]);
-  useEffect(() => {
-    const el = document.createElement("style");
-    el.dataset.withhuman = "marks";
-    el.textContent = css;
-    document.head.appendChild(el);
-    return () => el.remove();
-  }, [css]);
-  return null;
 }

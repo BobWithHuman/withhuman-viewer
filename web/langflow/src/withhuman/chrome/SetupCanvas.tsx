@@ -178,7 +178,7 @@ function JevPanel({ g }: { g: EngineData }) {
       <Separator />
       <Part label="보내는 것" right={<span className="text-xs text-muted-foreground">비밀값 가림</span>}>
         <div className="flex flex-wrap gap-1.5">
-          {["요청 프롬프트", "의도", "호출 인자", "도구 결과 문단", "파일 변경 줄", "실행할 코드"].map((x) => <Badge key={x} variant="secondaryStatic" size="tag">{x}</Badge>)}
+          {["요청 프롬프트", "의도", "호출 내용", "도구 결과 문단", "파일 변경 줄", "실행할 코드"].map((x) => <Badge key={x} variant="secondaryStatic" size="tag">{x}</Badge>)}
         </div>
       </Part>
       {changed && (

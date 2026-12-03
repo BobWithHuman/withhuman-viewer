@@ -1,11 +1,11 @@
-// Langflow's account menu as the engine's status: the toggle shows the engine up or down and the
-// agents it hears from; the menu, Langflow's own (HeaderMenu, its rows and its theme switch), lists
-// the engine, how Calls are judged, each agent, and the ways to the 훅 and 엔진 settings.
+// Langflow's account menu as how Calls are judged: the toggle shows the engine's mode (막기,
+// 지켜보기 or 기록만; the engine is the app's own, so not itself); the menu, Langflow's own
+// (HeaderMenu, its rows and its theme switch), has the ways to the 훅 and 엔진 settings.
 // After setup, what is still missing shows here: a dot on the toggle and a row on top of the
 // menu — 키 등록 (Jev picked, no key kept; amber) and 훅 연결 (no agent's hook set up; red).
 // 둘러보기 plays the first session's tour again (tour/).
 
-import { ChevronsUpDown } from "lucide-react";
+import { ChevronsUpDown, Eye, Hand, Inbox } from "lucide-react";
 import ThemeButtons from "@/components/core/appHeaderComponent/components/ThemeButtons";
 import {
   HeaderMenu,
@@ -17,18 +17,19 @@ import { useCustomNavigate } from "@/customization/hooks/use-custom-navigate";
 import { cn } from "@/utils/utils";
 import { send, useWithHuman } from "../bridge";
 import { startTour } from "../tour/store";
-import { AgentIcon } from "./agent-icon";
 import { PAGES } from "./app";
+import { MODES, modeOf } from "./mode";
 
-const Dot = ({ up, className }: { up: boolean; className?: string }) => (
-  <i className={cn("inline-block h-2 w-2 shrink-0 rounded-full", up ? "bg-accent-emerald-foreground" : "bg-destructive", className)} />
-);
+const MODE_ICON = { enforce: Hand, shadow: Eye, record: Inbox };
 
 export function EngineMenu() {
   const { record, views } = useWithHuman();
   const navigate = useCustomNavigate();
   const shell = record?.shell;
   const engine = shell?.engine ?? { label: "엔진", up: false, jev: false };
+  const mode = modeOf(engine.mode);
+  const ModeIcon = MODE_ICON[mode];
+  const modeLabel = MODES.find((m) => m.value === mode)!.label;
   const agents = shell?.agents ?? [];
   const openEngine = () => (shell?.own ? navigate(PAGES.engine) : send({ do: "settings" }));
   // Jev picked with no key: from the 엔진 page's data while it was open, else from the shell when
@@ -45,37 +46,19 @@ export function EngineMenu() {
         className="inline-flex items-center justify-center rounded-md pl-1 pr-1"
         data-testid="user_menu_button"
         id="user_menu_button"
-        aria-label={engine.label}
+        aria-label={modeLabel}
       >
         <div className="group relative flex h-7 items-center gap-2 rounded-md px-2 transition-colors hover:bg-muted">
           {nudge && (
             <i className={cn("absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-background", nudge)} data-testid="engine-menu-nudge" />
           )}
-          <Dot up={engine.up} className={engine.up ? "animate-pulse" : undefined} />
-          <span className="max-w-[10rem] truncate text-sm text-foreground">{engine.label}</span>
-          {engine.jev && <span className="rounded-sm bg-muted px-1.5 text-xs font-medium text-muted-foreground">Jev</span>}
-          {agents.length > 0 && (
-            <span className="flex items-center gap-1">
-              {agents.map((a) => (
-                <AgentIcon key={a.name} kind={a.logo} className={cn("h-4 w-4 rounded-[3px]", !a.up && "opacity-40 grayscale")} />
-              ))}
-            </span>
-          )}
+          <ModeIcon className="h-[15px] w-[15px] text-muted-foreground" />
+          <span className="text-sm text-foreground" data-testid="engine-mode">{modeLabel}</span>
           <ChevronsUpDown className="h-[14px] w-[14px] text-muted-foreground group-hover:text-primary" />
         </div>
       </DropdownMenuTrigger>
       <HeaderMenuItems position="right" classNameSize="w-[272px]">
         <div className="divide-y divide-foreground/10">
-          <header className="flex w-full items-center justify-between gap-2 px-4 py-3">
-            <span className="flex min-w-0 items-center gap-2">
-              <Dot up={engine.up} />
-              <span className="truncate text-base font-semibold">{engine.label}</span>
-            </span>
-            <span className={cn("shrink-0 text-xs", engine.up ? "text-accent-emerald-foreground" : "text-destructive")}>
-              {engine.up ? "실행 중" : "멈춤"}
-            </span>
-          </header>
-
           {(missingKey || noHook) && (
             <div>
               {noHook && (
@@ -94,25 +77,6 @@ export function EngineMenu() {
                   </span>
                 </HeaderMenuItemButton>
               )}
-            </div>
-          )}
-
-          <div className="flex h-[44px] items-center justify-between px-4 text-sm">
-            <span>판정</span>
-            <span className={cn("text-xs", missingKey ? "text-accent-amber-foreground" : "text-muted-foreground")}>
-              {engine.jev ? "Jev" : missingKey ? "Jev · 키 없음" : "로컬 규칙"}
-            </span>
-          </div>
-
-          {agents.length > 0 && (
-            <div className="py-1">
-              {agents.map((a) => (
-                <div key={a.name} className="flex h-9 items-center gap-2 px-4 text-sm">
-                  <AgentIcon kind={a.logo} />
-                  <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                  <Dot up={a.up} className="h-1.5 w-1.5" />
-                </div>
-              ))}
             </div>
           )}
 

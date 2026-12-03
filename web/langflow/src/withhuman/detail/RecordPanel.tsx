@@ -17,14 +17,13 @@ import useFlowsManagerStore from "@/stores/flowsManagerStore";
 import { cn } from "@/utils/utils";
 import { useWithHuman } from "../bridge";
 import type { RecordData, Step } from "../types";
-import { CanvasLight, MarkLight, type Converted, frame, useCanvasPicking, useConverted } from "./canvas";
+import { CanvasLight, type Converted, frame, useCanvasPicking, useConverted } from "./canvas";
 import { CallBody } from "./CallBody";
-import { DetailBody, KindTile, MarkButtons, VerdictBadge, engineCode } from "./DetailBody";
+import { DetailBody, KindTile, VerdictBadge, engineCode } from "./DetailBody";
 import { LOGO, actionOf } from "../flow/convert";
 import { type Hop, ONLY, type Only, TIE, TONE, type Way, clock, flagged, judgeLabel, opening, pct, toneOf, wayBack } from "./model";
 import { DEFAULT_W, type Tab, useRecordPanel } from "./store";
 import { Output } from "./text";
-import { WhyBody } from "./why";
 
 /** The open session's record, while its canvas is the one shown. */
 export function useOpenRecord() {
@@ -323,14 +322,12 @@ function WayList({ way, find, go }: { way: Way; find: (id: string) => Step | und
   );
 }
 
-function StepView({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string }) {
+function StepView({ s, way, find, go, mode, led }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string; led: string[] }) {
   const tab = useRecordPanel((x) => x.tab);
   const setTab = useRecordPanel((x) => x.setTab);
   const back = useRecordPanel((x) => x.back);
   const call = s.kind === "call" || s.kind === "group";
-  // 판정: a Call the engine kept its verdict's way for (`why`); else back to 상세.
-  const judged = !!s.why || !!s.secrets?.length;
-  const shownTab: Tab = tab === "why" && !judged ? "detail" : tab;
+  const shownTab: Tab = tab;
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { body.current?.scrollTo({ top: 0 }); }, [s.id, tab]);
   const logo = s.svc ? LOGO[s.svc] : undefined;
@@ -366,23 +363,15 @@ function StepView({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: st
           <TabsTrigger value="path" className="h-9 gap-1.5 px-2" data-testid="record-tab-path">
             경로<span className="text-xs tabular-nums text-muted-foreground">{way.ids.length}</span>
           </TabsTrigger>
-          {judged && <TabsTrigger value="why" className="h-9 px-2" data-testid="record-tab-why">판정</TabsTrigger>}
         </TabsList>
       </Tabs>
       <div ref={body} className="custom-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3" data-testid={`record-${shownTab}`}>
         {shownTab === "detail" ? (
-          call ? <CallBody s={s} way={way} find={find} go={go} mode={mode} toWhy={() => setTab("why")} /> : <DetailBody s={s} find={find} go={go} />
-        ) : shownTab === "why" ? (
-          <WhyBody key={s.id} s={s} find={find} go={go} />
+          call ? <CallBody s={s} way={way} find={find} go={go} mode={mode} led={led} /> : <DetailBody s={s} find={find} go={go} />
         ) : (
           <WayList way={way} find={find} go={go} />
         )}
       </div>
-      {call && s.verdict && (
-        <div className="shrink-0 border-t px-3 py-2.5">
-          <MarkButtons s={s} />
-        </div>
-      )}
     </>
   );
 }
@@ -444,11 +433,10 @@ export function RecordPanel() {
     >
       <ResizeHandle />
       <CanvasLight conv={conv} data={data} node={innerNode} row={row} way={onPath ? way : null} />
-      <MarkLight conv={conv} data={data} />
       {st.view === "node" && st.node ? (
         <NodeView data={data} conv={conv} find={find} go={go} />
       ) : picked ? (
-        <StepView s={picked} way={way} find={find} go={go} mode={data.session.mode} />
+        <StepView s={picked} way={way} find={find} go={go} mode={data.session.mode} led={data.causes.filter(([a]) => a === picked.id).map(([, b]) => b)} />
       ) : (
         <Timeline data={data} />
       )}

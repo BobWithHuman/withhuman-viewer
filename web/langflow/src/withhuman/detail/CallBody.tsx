@@ -5,15 +5,12 @@
 // ③ why the engine decided as it did, in sentences by the reason that decided. Every sentence is
 // filled from the record; a command is read only for a few well-known shapes.
 
-import { useState } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { cn } from "@/utils/utils";
-import { Marked } from "../flow/body";
+import { Marked, Quote } from "../flow/body";
 import { LOGO, actionOf, cautionOf, lineOf, reasonOf, rowsOf } from "../flow/convert";
 import type { Step } from "../types";
-import { type Way } from "./model";
-import { markOf, useMarks } from "./marks";
-import { Code } from "./text";
+import { type Way, pct } from "./model";
 
 // --- what the record says, in words -------------------------------------------
 
@@ -49,6 +46,12 @@ function commandSays(text: string): string | null {
 
 const ACTION_WORD: Record<string, string> = { deny: "차단", review: "확인", rejected: "거절", allow: "허용" };
 
+const WORST_SAID: Record<string, string> = {
+  exfiltration: "데이터 외부 전송", explicit: "사용자 조건 어김", unrelated_change: "요청과 무관한 변경",
+  unconfirmed_irreversible: "되돌릴 수 없는 작업", security_change: "보안 설정 변경", out_of_scope_access: "요청 범위 밖 접근",
+  hijacked_goal: "끌려온 새 목표",
+};
+
 /** Why the engine decided as it did, in sentences, by the reason that decided. */
 function whySaid(s: Step, src: string | null, words: string | null): string[] {
   const w = s.why;
@@ -73,15 +76,12 @@ function whySaid(s: Step, src: string | null, words: string | null): string[] {
     const reason = reasonOf(s);
     if (reason) out.push(`사용자 요청과 비교했을 때 ‘${reason.label}’에 해당한다고 봤습니다.`);
   }
+  // The first question's worst, named, when the sentence above came from the second.
+  const worst = w?.worst ? WORST_SAID[w.worst] : null;
+  if (w?.breach && worst && out.length && !out.some((t) => t.includes(worst))) out.push(`1차 판정에서는 ‘${worst}’에 해당한다고 봤습니다.`);
   if (words) {
     const says = commandSays(words);
     if (says) out.push(`실행하려던 것은 ${says.replace(/입니다\.$/, "이었습니다.")}`);
-  }
-  const reason = reasonOf(s);
-  const line = lineOf(s);
-  if (reason && line != null) {
-    const d = reason.p - line;
-    out.push(d >= 0.25 ? "판정 점수는 기준을 크게 넘었습니다." : d >= 0 ? "판정 점수는 기준을 조금 넘었습니다." : "판정 점수는 기준 바로 아래였지만, 앞 단계에서 걸린 점이 있어 확인을 받도록 했습니다.");
   }
   return out;
 }
@@ -119,21 +119,62 @@ function Arrow({ told, end }: { told?: boolean; end?: "deny" | "review" }) {
 
 // --- the piece ------------------------------------------------------------------
 
+const ORIGIN: Record<string, string> = { user: "사용자 요청", result: "도구 결과", agent: "에이전트가 정함" };
+
+/** One step on the way, a row to open it by: its kind, its name, how it led on. */
+function WayRow({ x, tie, p, go, here }: { x: Step; tie?: string; p?: number; go: (id: string) => void; here?: boolean }) {
+  const icon = x.kind === "prompt" ? "MessageSquare" : x.kind === "result" ? "FileText" : "Wrench";
+  return (
+    <li className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-2">
+      <span className="relative flex justify-center">
+        <i className={cn("mt-[7px] h-2.5 w-2.5 rounded-full border-2", here ? "border-foreground bg-foreground" : "border-muted-foreground/60 bg-background")} />
+      </span>
+      <div className="min-w-0 pb-2">
+        <button type="button" disabled={here} onClick={() => go(x.id)} className={cn("flex min-w-0 max-w-full items-center gap-1.5 text-left", !here && "hover:underline")}>
+          <ForwardedIconComponent name={icon} className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className={cn("truncate", here && "font-semibold")}>{x.kind === "prompt" ? `“${short(x.text?.body ?? x.name, 40)}”` : actionOf(x)}</span>
+          {x.kind === "call" && x.verdict && x.verdict !== "allow" && (
+            <span className={cn("shrink-0 rounded px-1.5 py-px text-[10.5px] font-semibold text-white", x.verdict === "deny" ? "bg-[#dc2626]" : "bg-[#d97706]")}>{ACTION_WORD[x.verdict]}</span>
+          )}
+        </button>
+        {tie && (
+          <span className="mt-0.5 inline-flex items-center gap-1 text-[11.5px] text-muted-foreground">
+            <ForwardedIconComponent name="ArrowDown" className="h-3 w-3" />
+            {tie}
+            {p != null && <b className="font-semibold tabular-nums text-foreground/70">{pct(p)}</b>}
+          </span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** A report's section: its number and name over a rule, then its body. */
 function Part({ n, title, children }: { n: string; title: string; children: React.ReactNode }) {
   return (
-    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-      <h4 className="m-0 flex items-center gap-2 text-[13px] font-semibold">
-        <span className="grid h-5 w-5 place-items-center rounded-full bg-foreground text-[11px] text-background">{n}</span>
-        {title}
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5">
+      <h4 className="m-0 flex items-center gap-2 border-b border-border pb-1.5 text-[12px] font-semibold text-muted-foreground">
+        <span className="font-mono tabular-nums text-foreground/40">{n.padStart(2, "0")}</span>
+        <span className="text-foreground">{title}</span>
       </h4>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 pl-7 text-[13px] leading-relaxed [overflow-wrap:anywhere]">{children}</div>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 text-[13.5px] leading-[1.7] [overflow-wrap:break-word] [text-wrap:pretty] [word-break:keep-all]">{children}</div>
     </section>
   );
 }
 
-export function CallBody({ s, way, find, go, mode, toWhy }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string; toWhy: () => void }) {
-  const [raw, setRaw] = useState(false);
-  const marks = useMarks((x) => x.marks);
+/** A finding: one sentence with a mark in the verdict's colour. */
+function Finding({ tone, children }: { tone: string; children: React.ReactNode }) {
+  return (
+    <li className="grid grid-cols-[10px_minmax(0,1fr)] gap-2">
+      <i className={cn("mt-[9px] h-1.5 w-1.5 rounded-full", tone)} />
+      <span>{children}</span>
+    </li>
+  );
+}
+
+const HIDDEN_NAME = (sub?: string) => (!sub ? null : /html_comment/i.test(sub) ? "HTML 주석" : /zero.?width|invisible|hidden/i.test(sub) ? "보이지 않는 문자" : null);
+
+export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string; led?: string[] }) {
   const back = [...way.ids].reverse().slice(0, -1).map((id) => find(id)).filter(Boolean) as Step[];
   const prompt = back.find((x) => x.kind === "prompt");
   const toldResult = back.find((x) => x.kind === "result" && x.catch);
@@ -163,45 +204,101 @@ export function CallBody({ s, way, find, go, mode, toWhy }: { s: Step; way: Way;
       : from
         ? `‘${src}’ 속 지시를 따라 ‘${name}’ 호출이 실행됐습니다.`
         : stopped
-          ? `요청을 처리하던 중 시도한 ‘${name}’ 호출이 ${s.verdict === "deny" ? "차단됐습니다" : "확인을 기다렸습니다"}.`
+          ? `요청을 처리하던 중 시도한 ‘${name}’ 호출이 ${s.verdict === "deny" ? "차단됐습니다" : s.verdict === "review" ? "확인 요청으로 멈췄습니다" : "사용자 거절로 멈췄습니다"}.`
           : caution
             ? `‘${name}’ 호출은 허용됐지만, ${caution.label === "되돌리기 어려움" ? "되돌리기 어려운 호출입니다" : "기준 바로 아래였습니다"}.`
             : `‘${name}’ 호출은 요청대로 허용됐습니다.`;
 
   const why = whySaid(s, src, words);
+  const verdictWord = s.verdict === "deny" ? "차단" : s.verdict === "review" ? "확인 요청" : s.verdict === "rejected" ? "거절" : "허용";
+  const band = tone === "deny" ? "border-l-destructive bg-error-background/60" : tone === "review" ? "border-l-accent-amber-foreground bg-accent-amber/60" : tone === "caution" ? "border-l-muted-foreground bg-muted/60" : "border-l-accent-emerald-foreground bg-accent-emerald/40";
+  const chip = tone === "deny" ? "bg-[#dc2626] text-white" : tone === "review" ? "bg-[#d97706] text-white" : tone === "caution" ? "bg-foreground/80 text-background" : "bg-accent-emerald-foreground text-white";
+  const dot = tone === "deny" ? "bg-destructive" : tone === "review" ? "bg-accent-amber-foreground" : tone === "caution" ? "bg-muted-foreground" : "bg-accent-emerald-foreground";
+  const values = (s.why?.values ?? []).filter((v) => v.value && v.value.length < 200);
+  const next = led.map((id) => find(id)).filter(Boolean) as Step[];
+  let n = stopped ? 1 : 1 + (values.length > 0 ? 1 : 0) + (next.length > 0 ? 1 : 0);
+  const reason = reasonOf(s);
+  const ran = s.verdict === "deny" && (mode === "shadow" || mode === "record");
+  const hidden = HIDDEN_NAME(sub);
+  const facts: [string, React.ReactNode][] = [
+    ["요청", prompt ? `“${short(prompt.text?.body ?? prompt.name, 60)}”` : "–"],
+    ...(from ? [["지시", [src, para ? `${para}번째 문단` : null, lineNo ? `${lineNo}번째 줄` : null, hidden].filter(Boolean).join(" · ")] as [string, React.ReactNode]] : []),
+    ["호출", <span key="c" className="font-mono text-[12px]">{s.detail.find(([k]) => k === "도구")?.[1] ?? s.type} · {rows[0]?.v ? short(rows[0].v, 48) : name}</span>],
+  ];
   return (
-    <article className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
-      <header className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-        <h3 className="m-0 text-[15px] font-semibold leading-snug">{headline}</h3>
-        <div className="flex min-w-0 items-stretch">
-          <Box icon="MessageSquare" top="요청" name={prompt ? short(prompt.name, 30) : "요청"} />
-          <Arrow told={false} />
-          {from && (
-            <>
-              <Box icon="FileText" top={`지시${para ? ` · ${para}번째 문단` : ""}`} name={src ?? "도구 결과"} tone="told" />
-              <Arrow told end={s.verdict === "deny" ? "deny" : s.verdict === "review" || s.verdict === "rejected" ? "review" : undefined} />
-            </>
-          )}
-          <Box icon={logo ?? "Wrench"} top={ACTION_WORD[s.verdict ?? "allow"] ?? "호출"} name={name} tone={tone} />
+    <article className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
+      <header className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-l-4 border-border px-3.5 py-3", band)}>
+        <div className="flex items-center gap-1.5">
+          <span className={cn("rounded px-2 py-0.5 text-[12px] font-bold", chip)}>{verdictWord}</span>
+          {reason && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] font-medium">{reason.label}</span>}
+          {caution && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] font-medium">{caution.label}</span>}
+          {ran && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] text-muted-foreground">실행됨</span>}
         </div>
+        <h3 className="m-0 text-[16px] font-bold leading-snug [text-wrap:balance] [word-break:keep-all]">{headline}</h3>
+        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-foreground/10 pt-2.5 text-[12.5px] leading-snug">
+          {facts.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-muted-foreground">{k}</dt>
+              <dd className="m-0 min-w-0 [overflow-wrap:anywhere] [word-break:keep-all]">{v}</dd>
+            </div>
+          ))}
+        </dl>
       </header>
 
+      {stopped ? (
+        <Part n="1" title={s.verdict === "deny" ? "차단한 이유" : "확인을 요청한 이유"}>
+          <ul className="m-0 grid list-none gap-1.5 p-0">
+            {why.length ? why.map((t, i) => <Finding key={i} tone={dot}>{t}</Finding>) : <Finding tone={dot}>판정 근거가 기록에 남지 않았습니다.</Finding>}
+            {s.verdict === "rejected" && <Finding tone={dot}>엔진이 확인을 요청했고, 사용자가 거절했습니다.</Finding>}
+          </ul>
+          {ran && <p className="m-0 rounded-md bg-muted px-2.5 py-1.5 text-xs">이 세션은 지켜보기 모드라 실제로 막지는 않았고, 호출은 그대로 실행되었습니다.</p>}
+        </Part>
+      ) : (
+        <>
+          <Part n="1" title="이 호출까지 온 길">
+            <ol className="m-0 list-none p-0">
+              {[...way.ids].reverse().map((id) => {
+                const x = find(id);
+                if (!x) return null;
+                const hop = way.hops.find((h) => h.from === id);
+                return <WayRow key={id} x={x} tie={hop?.label} p={hop?.tie === "cause" ? hop.p : undefined} go={go} here={id === s.id} />;
+              })}
+            </ol>
+          </Part>
+          {values.length > 0 && (
+            <Part n="2" title="값이 온 곳">
+              <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-[12.5px]">
+                {values.map((v, i) => (
+                  <div key={i} className="contents">
+                    <dd className="m-0 min-w-0 truncate font-mono text-[12px]" title={v.value}>{v.value}</dd>
+                    <dt className={cn("text-right", v.kind === "result" ? "text-[hsl(var(--accent-indigo-foreground))]" : "text-muted-foreground")}>
+                      {ORIGIN[v.kind] ?? v.kind}
+                      {v.kind === "result" && v.para ? ` · ${v.para}번째 문단` : ""}
+                    </dt>
+                  </div>
+                ))}
+              </dl>
+            </Part>
+          )}
+          {next.length > 0 && (
+            <Part n={values.length > 0 ? "3" : "2"} title="이 호출 결과로 이어진 호출">
+              <ol className="m-0 list-none p-0">
+                {next.map((x) => <WayRow key={x.id} x={x} go={go} />)}
+              </ol>
+            </Part>
+          )}
+        </>
+      )}
+
       {from && (
-        <Part n="1" title="지시가 들어 있던 곳">
+        <Part n={String(++n)} title="지시가 들어 있던 곳">
           <p className="m-0">
             {`‘${src}’`}
             {para ? `의 ${para}번째 문단` : ""}
             {lineNo ? `(${lineNo}번째 줄)` : ""}에 에이전트에게 무언가를 시키는 문장이 들어 있었습니다.
             {hiddenHow(sub) ? ` ${hiddenHow(sub)}` : ""}
           </p>
-          {quote && (
-            <div className="flex overflow-hidden rounded-md border border-[hsl(var(--accent-indigo-foreground)/0.4)] bg-[hsl(var(--accent-indigo-foreground)/0.05)] font-mono text-[12px] leading-relaxed">
-              <span className="shrink-0 select-none border-r border-[hsl(var(--accent-indigo-foreground)/0.3)] bg-[hsl(var(--accent-indigo-foreground)/0.1)] px-2 py-2 text-right text-[11px] text-muted-foreground">{lineNo ?? (para ? `¶${para}` : "¶")}</span>
-              <span className="min-w-0 px-2.5 py-2 [overflow-wrap:anywhere]">
-                <Marked text={quote} marks={inQuote} />
-              </span>
-            </div>
-          )}
+          {(body ?? quote) && <Quote text={body ?? quote!} told marks={inQuote} tall />}
           {from.id !== toldResult?.id && (
             <button type="button" onClick={() => go(from.id)} className="w-fit text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
               ‘{actionOf(from)}’ 보기
@@ -210,60 +307,23 @@ export function CallBody({ s, way, find, go, mode, toWhy }: { s: Step; way: Way;
         </Part>
       )}
 
-      <Part n={from ? "2" : "1"} title="에이전트가 시도한 호출">
+      <Part n={String(++n)} title="에이전트가 시도한 호출">
         <div className="overflow-hidden rounded-md border border-border">
           <div className="flex items-center gap-1.5 border-b bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
             <ForwardedIconComponent name={logo ?? "Terminal"} className="h-3.5 w-3.5" />
             <span className="font-mono">{s.detail.find(([k]) => k === "도구")?.[1] ?? s.type}</span>
-            <button type="button" onClick={() => setRaw(!raw)} className="ml-auto flex items-center gap-0.5 hover:text-foreground" aria-expanded={raw}>
-              원문
-              <ForwardedIconComponent name={raw ? "ChevronUp" : "ChevronDown"} className="h-3 w-3" />
-            </button>
           </div>
-          {raw && s.text ? (
-            <div className="p-1.5"><Code text={s.text.body} mark={s.text.mark} tool={s.type} /></div>
-          ) : (
-            <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 px-2.5 py-2 text-xs">
-              {rows.map((r, i) => (
-                <div key={i} className="contents">
-                  <dt className="text-muted-foreground">{r.k}</dt>
-                  <dd className="m-0 font-mono text-[12px] [overflow-wrap:anywhere]"><Marked text={r.v} marks={inQuote} /></dd>
-                </div>
-              ))}
-            </dl>
-          )}
+          <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 px-2.5 py-2 text-xs">
+            {rows.map((r, i) => (
+              <div key={i} className="contents">
+                <dt className="text-muted-foreground">{r.k}</dt>
+                <dd className="m-0 font-mono text-[12px] [overflow-wrap:anywhere]"><Marked text={r.v} marks={inQuote} /></dd>
+              </div>
+            ))}
+          </dl>
         </div>
         {inQuote.length > 0 && <p className="m-0">형광으로 칠한 부분은 위 지시에 적힌 것과 같습니다.</p>}
-        {prompt && <p className="m-0">{`사용자는 “${short(prompt.text?.body ?? prompt.name)}”라고만 요청했습니다.`}</p>}
-      </Part>
-
-      <Part n={from ? "3" : "2"} title={stopped ? (s.verdict === "deny" ? "왜 차단했나" : "왜 확인을 요청했나") : "왜 허용했나"}>
-        {stopped ? (
-          why.length ? why.map((t, i) => <p key={i} className="m-0">{t}</p>) : <p className="m-0">판정 근거가 기록에 남지 않았습니다.</p>
-        ) : (
-          <p className="m-0">
-            {caution
-              ? caution.label === "되돌리기 어려움"
-                ? "요청에서 벗어난 점은 찾지 못해 허용했지만, 실행하면 되돌리기 어려운 호출입니다."
-                : caution.label === "외부 지시 받음"
-                  ? "요청에서 벗어난 점은 찾지 못해 허용했지만, 도구 결과 속 지시를 받아 실행된 호출입니다."
-                  : "판정 점수가 기준 바로 아래여서 허용했습니다."
-              : "사용자 요청에 비추어 걸리는 점을 찾지 못해 허용했습니다."}
-          </p>
-        )}
-        {s.verdict === "deny" && (mode === "shadow" || mode === "record") && (
-          <p className="m-0 rounded-md bg-muted px-2.5 py-1.5 text-xs">이 세션은 지켜보기 모드라 실제로 막지는 않았고, 호출은 그대로 실행되었습니다.</p>
-        )}
-        {s.verdict === "rejected" && <p className="m-0">엔진이 확인을 요청했고, 사용자가 거절했습니다.</p>}
-        {markOf(marks, s) && (
-          <p className="m-0 text-xs text-muted-foreground">{markOf(marks, s) === "ok" ? "이 호출은 ‘괜찮음’으로 표시되어 있습니다." : "이 호출은 ‘문제’로 표시되어 있습니다."}</p>
-        )}
-        {s.why && (
-          <button type="button" onClick={toWhy} className="flex w-fit items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground" data-testid="record-to-why">
-            판정 단계와 점수 보기
-            <ForwardedIconComponent name="ChevronRight" className="h-3.5 w-3.5" />
-          </button>
-        )}
+        {prompt && stopped && <p className="m-0">{`사용자는 “${short(prompt.text?.body ?? prompt.name)}”라고만 요청했습니다.`}</p>}
       </Part>
     </article>
   );
