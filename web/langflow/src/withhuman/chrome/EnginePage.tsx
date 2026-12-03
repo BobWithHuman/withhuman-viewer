@@ -132,7 +132,7 @@ function Own({ d }: { d: EngineData }) {
         />
         {jev && (
           <div className="flex flex-wrap gap-1.5 px-1 pb-1 pt-2">
-            {["요청 프롬프트", "의도", "호출 인자", "도구 결과 문단", "파일 변경 줄", "실행할 코드"].map((x) => (
+            {["요청 프롬프트", "의도", "호출 내용", "도구 결과 문단", "파일 변경 줄", "실행할 코드"].map((x) => (
               <Badge key={x} variant="secondaryStatic" size="tag">{x}</Badge>
             ))}
           </div>

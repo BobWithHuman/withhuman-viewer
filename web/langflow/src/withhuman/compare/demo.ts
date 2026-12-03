@@ -51,7 +51,7 @@ export function synthRecord(s: ShellSession): RecordData {
       const step: Step = {
         id, kind: "call", name, svc, type: "도구", at: (t0 += 4_000 + Math.floor(rnd() * 20_000)), verdict: flag, turn: t,
         detail: [["판정", flag === "deny" ? "차단" : flag === "review" ? "확인" : "허용"]],
-        text: { label: "인자", body: name.includes("·") ? `{ "q": "${words.slice(-2).join(" ")}" }` : `src/${words[0]}.ts` },
+        text: { label: "보낸 값", body: name.includes("·") ? `{ "q": "${words.slice(-2).join(" ")}" }` : `src/${words[0]}.ts` },
       };
       if (flag !== "allow") step.catch = { name: flag === "deny" ? "데이터·비밀값 외부 전송" : "요청 범위 밖 접근", sub: "intent::mismatch", score: flag === "deny" ? 88 : 61 };
       if (flag !== "allow" && outside > 0 && result) told.push(id);

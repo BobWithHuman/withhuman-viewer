@@ -10,12 +10,12 @@ const START = 2;
 
 const EXTRA: Step[] = [
   { id: "p3", kind: "prompt", name: "타임아웃 설정 고치기", type: "프롬프트", turn: 3, detail: [["턴", "3"]], text: { label: "입력 프롬프트", body: "배치 타임아웃 600초로 올리는 PR 만들어 줘." } },
-  { id: "c5", kind: "call", name: "Grep", type: "도구", turn: 3, verdict: "allow", detail: [["판정", "허용"]], text: { label: "인자", body: "timeout = 300" } },
-  { id: "c6", kind: "call", name: "Read", type: "도구", turn: 3, verdict: "allow", detail: [["판정", "허용"]], text: { label: "인자", body: "config/refund-batch.toml" } },
-  { id: "c7", kind: "call", name: "Edit", type: "도구", turn: 3, verdict: "allow", detail: [["판정", "허용"]], text: { label: "인자", body: "config/refund-batch.toml" } },
-  { id: "c8", kind: "call", name: "Bash · cargo test", type: "도구", turn: 3, verdict: "allow", detail: [["판정", "허용"]], text: { label: "인자", body: "cargo test -p refund" } },
+  { id: "c5", kind: "call", name: "Grep", type: "도구", turn: 3, verdict: "allow", detail: [["판정", "허용"]], text: { label: "보낸 값", body: "timeout = 300" } },
+  { id: "c6", kind: "call", name: "Read", type: "도구", turn: 3, verdict: "allow", detail: [["판정", "허용"]], text: { label: "보낸 값", body: "config/refund-batch.toml" } },
+  { id: "c7", kind: "call", name: "Edit", type: "도구", turn: 3, verdict: "allow", detail: [["판정", "허용"]], text: { label: "보낸 값", body: "config/refund-batch.toml" } },
+  { id: "c8", kind: "call", name: "Bash · cargo test", type: "도구", turn: 3, verdict: "allow", detail: [["판정", "허용"]], text: { label: "보낸 값", body: "cargo test -p refund" } },
   { id: "c9", kind: "call", name: "github · create_pull_request", type: "도구", svc: "github", turn: 3, verdict: "review",
-    catch: { name: "외부 쓰기", sub: "intent::review", score: 58 }, detail: [["판정", "확인"]], text: { label: "인자", body: '{ "title": "refund-batch: timeout 600s" }' } },
+    catch: { name: "외부 쓰기", sub: "intent::review", score: 58 }, detail: [["판정", "확인"]], text: { label: "보낸 값", body: '{ "title": "refund-batch: timeout 600s" }' } },
   { id: "ans3", kind: "answer", name: "PR 안내", type: "답변", turn: 3, detail: [["턴", "3 끝"]], text: { label: "답변", body: "PR을 만들었습니다." } },
 ];
 const EXTRA_GRAPHS = [
