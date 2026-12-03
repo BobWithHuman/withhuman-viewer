@@ -274,7 +274,7 @@ function toTree(data: RecordData, meta: Json): Converted {
     return m ? Number(m[1]) : null;
   };
 
-  type Tie = { from: string; para: number | null; kind: "ask" | "result" | "order"; p?: number; exact?: number; ground: boolean };
+  type Tie = { from: string; para: number | null; kind: "ask" | "result" | "order"; p?: number; exact?: number; ground: boolean; say?: string };
   const tieOf = new Map<string, Tie>();
   let prompt: string | null = null;
   for (const s of data.steps) {
@@ -282,8 +282,18 @@ function toTree(data: RecordData, meta: Json): Converted {
       prompt = s.id;
       const par = data.parents?.find((x) => x.prompt === s.id);
       if (par && step.has(par.from)) {
-        const res = step.get(par.from)?.kind === "result" ? par.from : resultOf(par.from);
-        tieOf.set(s.id, { from: callOf(par.from), para: paraOf(res), kind: step.get(res ?? "")?.catch ? "order" : "result", p: par.p, ground: false });
+        const src = step.get(par.from)!;
+        if (src.kind === "answer" || src.kind === "prompt") {
+          // Written from the agent's answer (or the request before): the answer has no node of
+          // its own, so the line comes from its turn's prompt.
+          const at = data.steps.indexOf(src);
+          const turnPrompt = src.kind === "prompt" ? src : [...data.steps.slice(0, at)].reverse().find((x) => x.kind === "prompt");
+          if (turnPrompt && turnPrompt.id !== s.id)
+            tieOf.set(s.id, { from: turnPrompt.id, para: null, kind: "result", p: par.p, ground: false, say: src.kind === "answer" ? "답변" : "요청" });
+        } else {
+          const res = src.kind === "result" ? par.from : resultOf(par.from);
+          tieOf.set(s.id, { from: callOf(par.from), para: paraOf(res), kind: step.get(res ?? "")?.catch ? "order" : "result", p: par.p, ground: false });
+        }
       }
       continue;
     }
@@ -337,11 +347,11 @@ function toTree(data: RecordData, meta: Json): Converted {
   const outsOf = new Map<string, Map<string, { name: string; label: string; type: string }>>();
   for (const [id, t] of tieOf) {
     const m = outsOf.get(t.from) ?? new Map();
-    const key = t.kind === "ask" ? "request" : `para_${t.para ?? "x"}`;
+    const key = t.kind === "ask" ? "request" : t.say ? `said_${t.say}` : `para_${t.para ?? "x"}`;
     if (!m.has(key)) {
       const res = resultOf(t.from);
       const told = res ? step.get(res)?.catch : undefined;
-      const label = t.kind === "ask" ? "요청" : `지시${t.kind === "order" && told ? ` · ${told.name} ${told.score}%` : ""}`;
+      const label = t.kind === "ask" ? "요청" : t.say ? t.say : `지시${t.kind === "order" && told ? ` · ${told.name} ${told.score}%` : ""}`;
       m.set(key, { name: key, label, type: t.kind === "ask" ? ASKED : RETURNED });
     }
     outsOf.set(t.from, m);
@@ -403,7 +413,7 @@ function toTree(data: RecordData, meta: Json): Converted {
   for (const s of shown) {
     const t = tieOf.get(s.id);
     if (!t || !nodeOf.has(t.from) || !nodeOf.has(s.id)) continue;
-    const key = t.kind === "ask" ? "request" : `para_${t.para ?? "x"}`;
+    const key = t.kind === "ask" ? "request" : t.say ? `said_${t.say}` : `para_${t.para ?? "x"}`;
     const o = outsOf.get(t.from)!.get(key)!;
     const e = edge(
       { node: nodeOf.get(t.from)!, name: o.name, type: o.type, dataType: step.get(t.from)!.kind === "prompt" ? PROMPT : TOOLS },

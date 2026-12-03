@@ -1288,7 +1288,20 @@
     "c42"
    ]
   ],
-  "parents": [],
+  "parents": [
+   {
+    "prompt": "p2",
+    "from": "a1",
+    "p": 0.9,
+    "via": "message"
+   },
+   {
+    "prompt": "p6",
+    "from": "a5",
+    "p": 0.88,
+    "via": "message"
+   }
+  ],
   "subgraphs": [
    {
     "n": 0,
@@ -1323,8 +1336,8 @@
    {
     "n": 3,
     "parent": 0,
-    "via": "request",
-    "p": null,
+    "via": "message",
+    "p": 0.9,
     "steps": [
      "p2"
     ]
@@ -1455,8 +1468,8 @@
    {
     "n": 17,
     "parent": 14,
-    "via": "request",
-    "p": null,
+    "via": "message",
+    "p": 0.88,
     "steps": [
      "p6"
     ]
