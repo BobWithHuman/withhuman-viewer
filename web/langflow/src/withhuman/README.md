@@ -105,18 +105,13 @@ It loads Langflow's own `vite.config.mts` and adds a plugin that:
   refused Calls framed red, Calls put to the person amber, with the reason
   that decided it top right (`ReasonBar`). Edge looks and frames are a
   `<style id="wh-tree-edges">` by id (Langflow draws over an edge's own
-  `style`). Scores are in the 판정 tab only. A Call's 상세
+  `style`). Scores are in the right panel only. A Call's 상세
   (`detail/CallBody.tsx`) reads as one piece: a headline, a small picture
   (요청 → 지시 → the Call and its verdict), then ① where the instruction was
   (source, paragraph and line, how it was hidden, its words with what the
   Call took marked), ② what the agent tried, ③ why it was stopped or let
   through, in sentences filled from the record (scores as words against
-  the line; a command read only for a few known shapes). 판정
-  (`detail/why.tsx` `WhyBody`): the engine's steps, a sentence or two each
-  with its score on a bar against its line, then 민감정보: the sensitive
-  values the Call carried (`step.secrets`, from the store's mentions as the
-  security team's 민감 정보 reads them: kind, masked value, where it first
-  came in). 경로 as before. 상세 also has
+  the line; a command read only for a few known shapes). 경로 as before. 상세 also has
   괜찮음 / 문제 (`detail/marks.ts`): kept by the step's `mark` key in the
   app's prefs (`send({do:"mark"})`, back in `shell.marks`), a 괜찮음 key is
   not notified again, and `MarkLight` draws marked Calls (dashed plain /

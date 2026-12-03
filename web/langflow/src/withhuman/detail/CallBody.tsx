@@ -131,7 +131,7 @@ function Part({ n, title, children }: { n: string; title: string; children: Reac
   );
 }
 
-export function CallBody({ s, way, find, go, mode, toWhy }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string; toWhy: () => void }) {
+export function CallBody({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string }) {
   const [raw, setRaw] = useState(false);
   const marks = useMarks((x) => x.marks);
   const back = [...way.ids].reverse().slice(0, -1).map((id) => find(id)).filter(Boolean) as Step[];
@@ -257,12 +257,6 @@ export function CallBody({ s, way, find, go, mode, toWhy }: { s: Step; way: Way;
         {s.verdict === "rejected" && <p className="m-0">엔진이 확인을 요청했고, 사용자가 거절했습니다.</p>}
         {markOf(marks, s) && (
           <p className="m-0 text-xs text-muted-foreground">{markOf(marks, s) === "ok" ? "이 호출은 ‘괜찮음’으로 표시되어 있습니다." : "이 호출은 ‘문제’로 표시되어 있습니다."}</p>
-        )}
-        {s.why && (
-          <button type="button" onClick={toWhy} className="flex w-fit items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground" data-testid="record-to-why">
-            판정 단계와 점수 보기
-            <ForwardedIconComponent name="ChevronRight" className="h-3.5 w-3.5" />
-          </button>
         )}
       </Part>
     </article>

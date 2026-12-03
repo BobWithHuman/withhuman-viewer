@@ -24,7 +24,6 @@ import { LOGO, actionOf } from "../flow/convert";
 import { type Hop, ONLY, type Only, TIE, TONE, type Way, clock, flagged, judgeLabel, opening, pct, toneOf, wayBack } from "./model";
 import { DEFAULT_W, type Tab, useRecordPanel } from "./store";
 import { Output } from "./text";
-import { WhyBody } from "./why";
 
 /** The open session's record, while its canvas is the one shown. */
 export function useOpenRecord() {
@@ -328,9 +327,7 @@ function StepView({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: st
   const setTab = useRecordPanel((x) => x.setTab);
   const back = useRecordPanel((x) => x.back);
   const call = s.kind === "call" || s.kind === "group";
-  // 판정: a Call the engine kept its verdict's way for (`why`); else back to 상세.
-  const judged = !!s.why || !!s.secrets?.length;
-  const shownTab: Tab = tab === "why" && !judged ? "detail" : tab;
+  const shownTab: Tab = tab;
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { body.current?.scrollTo({ top: 0 }); }, [s.id, tab]);
   const logo = s.svc ? LOGO[s.svc] : undefined;
@@ -366,14 +363,11 @@ function StepView({ s, way, find, go, mode }: { s: Step; way: Way; find: (id: st
           <TabsTrigger value="path" className="h-9 gap-1.5 px-2" data-testid="record-tab-path">
             경로<span className="text-xs tabular-nums text-muted-foreground">{way.ids.length}</span>
           </TabsTrigger>
-          {judged && <TabsTrigger value="why" className="h-9 px-2" data-testid="record-tab-why">판정</TabsTrigger>}
         </TabsList>
       </Tabs>
       <div ref={body} className="custom-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3" data-testid={`record-${shownTab}`}>
         {shownTab === "detail" ? (
-          call ? <CallBody s={s} way={way} find={find} go={go} mode={mode} toWhy={() => setTab("why")} /> : <DetailBody s={s} find={find} go={go} />
-        ) : shownTab === "why" ? (
-          <WhyBody key={s.id} s={s} find={find} go={go} />
+          call ? <CallBody s={s} way={way} find={find} go={go} mode={mode} /> : <DetailBody s={s} find={find} go={go} />
         ) : (
           <WayList way={way} find={find} go={go} />
         )}
