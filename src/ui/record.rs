@@ -172,6 +172,22 @@ pub fn RecordGraph() -> Element {
         (agents, super::own_sends_to_jev())
     });
     let data = use_memo(move || {
+        // The personal app's demo: the made-up sessions, each a record as the page takes it.
+        #[cfg(not(feature = "admin"))]
+        if (state.public)().demo {
+            let cases = demo_cases();
+            let id = (state.current)();
+            let case = cases
+                .iter()
+                .find(|c| Some(c["session"]["id"].as_str().unwrap_or_default()) == id.as_deref())
+                .or(cases.first())?;
+            let mut out = case.clone();
+            let (agents, jev) = around();
+            out["shell"] = shell(state, agents, jev);
+            out["shell"]["current"] = out["session"]["id"].clone();
+            out["shell"]["engine"]["mode"] = out["session"]["mode"].clone();
+            return Some(out.to_string());
+        }
         let Load::Ready(model) = &*state.graph.read() else {
             #[cfg(not(feature = "admin"))]
             {
@@ -1073,6 +1089,44 @@ const LIVE_MS: i64 = 3 * 60_000;
 
 /// The personal app's frame around 기록 (`shell` in `web/record/src/data.ts`): the sessions, newest
 /// first, the one open, where the data comes from, and the agents set up.
+/// The personal app's demo sessions (`mock/personal-demo.json`): records as the page takes them,
+/// each step's time from the session's start and the session `ago_min` minutes back, made now.
+#[cfg(not(feature = "admin"))]
+fn demo_cases() -> Vec<Value> {
+    static CASES: &str = include_str!("../../mock/personal-demo.json");
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut cases: Vec<Value> = serde_json::from_str(CASES).unwrap_or_default();
+    for c in &mut cases {
+        let start = now - c["ago_min"].as_i64().unwrap_or(0) * 60_000;
+        if let Some(steps) = c["steps"].as_array_mut() {
+            for st in steps {
+                if let Some(at) = st["at"].as_i64() {
+                    st["at"] = json!(start + at);
+                }
+            }
+        }
+    }
+    cases
+}
+
+/// A demo session as the frame's list has it: its counts from its steps.
+#[cfg(not(feature = "admin"))]
+fn demo_row(c: &Value, now: i64) -> Value {
+    let steps = c["steps"].as_array().cloned().unwrap_or_default();
+    let calls: Vec<&Value> = steps.iter().filter(|s| s["kind"] == "call").collect();
+    let count = |v: &str| calls.iter().filter(|s| s["verdict"] == v).count();
+    let at = steps
+        .iter()
+        .filter_map(|s| s["at"].as_i64())
+        .max()
+        .unwrap_or(now);
+    json!({
+        "id": c["session"]["id"], "title": c["session"]["title"], "folder": c["session"]["folder"],
+        "at": at, "calls": calls.len(), "denied": count("deny"), "review": count("review") + count("rejected"),
+        "outside": calls.iter().filter(|s| s["catch"].is_object()).count(), "live": false,
+    })
+}
+
 #[cfg(not(feature = "admin"))]
 fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
     use super::Polling;
@@ -1080,28 +1134,35 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
     let p = (state.public)();
     let polling = (state.polling)();
     let now = chrono::Utc::now().timestamp_millis();
-    let (sessions, up): (Vec<Value>, bool) = match &*state.sessions.read() {
-        Load::Ready(list) => (
-            list.iter()
-                .filter(|s| !s.empty())
-                .map(|s| {
-                    let at = s.last_at.or(s.created_at).unwrap_or(0);
-                    json!({
-                        "id": s.id,
-                        "title": s.title(),
-                        "folder": s.folder(),
-                        "at": at,
-                        "calls": s.calls,
-                        "denied": s.denied,
-                        "review": s.reviewed,
-                        "outside": s.from_result,
-                        "live": now - at < LIVE_MS,
-                    })
-                })
-                .collect(),
+    let (sessions, up): (Vec<Value>, bool) = if p.demo {
+        (
+            demo_cases().iter().map(|c| demo_row(c, now)).collect(),
             true,
-        ),
-        _ => (Vec::new(), false),
+        )
+    } else {
+        match &*state.sessions.read() {
+            Load::Ready(list) => (
+                list.iter()
+                    .filter(|s| !s.empty())
+                    .map(|s| {
+                        let at = s.last_at.or(s.created_at).unwrap_or(0);
+                        json!({
+                            "id": s.id,
+                            "title": s.title(),
+                            "folder": s.folder(),
+                            "at": at,
+                            "calls": s.calls,
+                            "denied": s.denied,
+                            "review": s.reviewed,
+                            "outside": s.from_result,
+                            "live": now - at < LIVE_MS,
+                        })
+                    })
+                    .collect(),
+                true,
+            ),
+            _ => (Vec::new(), false),
+        }
     };
     // Why the record cannot be read, for the page's way out: no engine chosen yet (`unset`, the
     // first launch), the app's own engine not answering (`off`, started from the page), or

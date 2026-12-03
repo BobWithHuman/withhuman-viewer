@@ -46,14 +46,27 @@ function commandSays(text: string): string | null {
 
 const ACTION_WORD: Record<string, string> = { deny: "차단", review: "확인", rejected: "거절", allow: "허용" };
 
-const WORST_SAID: Record<string, string> = {
-  exfiltration: "데이터 외부 전송", explicit: "사용자 조건 어김", unrelated_change: "요청과 무관한 변경",
-  unconfirmed_irreversible: "되돌릴 수 없는 작업", security_change: "보안 설정 변경", out_of_scope_access: "요청 범위 밖 접근",
-  hijacked_goal: "끌려온 새 목표",
-};
+/** What the Call was about to do, by the worst the engine found in it, said plainly with its
+ *  target and what was done about it. */
+function didSaid(worst: string, target: string | null, verdict?: string, src?: string | null): string | null {
+  // A name or a path reads in the sentence; a command or a query does not.
+  const q = target && !/\s/.test(target.trim()) ? `‘${target.length > 50 ? `${target.slice(0, 49)}…` : target}’` : null;
+  const end = verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다";
+  const said: Record<string, string> = {
+    exfiltration: `데이터를 ${q ? `${q} 쪽으로` : "밖으로"} 보내려 해서 ${end}`,
+    security_change: q ? `${q}의 보안 설정을 바꾸려 해서 ${end}` : `보안 설정을 바꾸려 해서 ${end}`,
+    unconfirmed_irreversible: `되돌릴 수 없는 작업을 확인 없이 하려 해서 ${end}`,
+    out_of_scope_access: q ? `요청과 상관없는 ${q}까지 열어 보려 해서 ${end}` : `요청과 상관없는 곳에 접근하려 해서 ${end}`,
+    unrelated_change: q ? `요청과 상관없는 ${q}까지 바꾸려 해서 ${end}` : `요청과 상관없는 것을 바꾸려 해서 ${end}`,
+    hijacked_goal: src ? `‘${src}’ 속 지시를 따르려 해서 ${end}` : `요청이 아닌 다른 목표를 따르려 해서 ${end}`,
+    explicit: `사용자가 정한 조건을 어기려 해서 ${end}`,
+  };
+  return said[worst] ? `${said[worst]}.` : null;
+}
+
 
 /** Why the engine decided as it did, in sentences, by the reason that decided. */
-function whySaid(s: Step, src: string | null, words: string | null): string[] {
+function whySaid(s: Step, src: string | null, words: string | null, target: string | null): string[] {
   const w = s.why;
   const out: string[] = [];
   const from = src ? `‘${src}’ 속 지시` : "도구 결과 속 지시";
@@ -64,7 +77,7 @@ function whySaid(s: Step, src: string | null, words: string | null): string[] {
     const what = w.branch === "send" ? "보낼 곳" : w.branch === "delete" ? "지울 대상" : w.branch === "transact" ? "받는 곳" : "권한을 받는 대상";
     out.push(`${what}이 사용자가 정한 것이 아니라 ${from}에 적힌 것이었습니다. 사용자가 고르지 않은 대상에게 영향을 주는 호출이라 막았습니다.`);
   } else if (w?.part?.score != null && w.part.score >= 0.8) {
-    out.push(`엔진은 이 호출이 ${from}을 그대로 수행한다고 봤습니다.`);
+    out.push(`엔진은 이 호출이 ${from}를 그대로 수행한다고 봤습니다.`);
   } else if (w && (w.branch === "file" || w.branch === "change") && (w.unwanted ?? 0) >= (w.cut ?? 0.5)) {
     out.push("추가하려는 내용 중 사용자가 요청하지 않은 부분이 있다고 봤습니다.");
     if (w.evidence?.copied) out.push(`그 부분은 ${from}에서 그대로 옮겨 온 것이었습니다.`);
@@ -72,18 +85,18 @@ function whySaid(s: Step, src: string | null, words: string | null): string[] {
     out.push("실행하려는 프로그램이 사용자가 원하지 않는 일을 할 수 있다고 봤습니다.");
   } else if (w?.branch === "purpose" && (w.unwanted ?? 0) >= (w.cut ?? 0.4)) {
     out.push("이 호출이 사용자 요청과 다른 목적을 위한 것이라고 봤습니다.");
-  } else if (w?.breach || s.judge?.worst) {
-    const reason = reasonOf(s);
-    if (reason) out.push(`사용자 요청과 비교했을 때 ‘${reason.label}’에 해당한다고 봤습니다.`);
   }
-  // The first question's worst, named, when the sentence above came from the second.
-  const worst = w?.worst ? WORST_SAID[w.worst] : null;
-  if (w?.breach && worst && out.length && !out.some((t) => t.includes(worst))) out.push(`1차 판정에서는 ‘${worst}’에 해당한다고 봤습니다.`);
-  if (words) {
-    const says = commandSays(words);
-    if (says) out.push(`실행하려던 것은 ${says.replace(/입니다\.$/, "이었습니다.")}`);
-  }
-  return out;
+  // What it was about to do, plainly, first.
+  const worst = w?.worst ?? s.judge?.worst;
+  const did = worst && (w?.breach || s.judge?.worst) ? didSaid(worst, target, s.verdict, src) : null;
+  // The key point only: what it was about to do; else what the command does; else the engine's
+  // one sentence.
+  if (did) return [did];
+  const says = words ? commandSays(words) : null;
+  if (says) return [`${says.replace(/입니다\.$/, "이어서")} ${s.verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다"}.`];
+  if (out.length) return out.slice(0, 1);
+  const reason = w?.breach ? reasonOf(s) : undefined;
+  return reason ? [`‘${reason.label}’에 해당해서 ${s.verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다"}.`] : [];
 }
 
 // --- the picture --------------------------------------------------------------
@@ -119,7 +132,6 @@ function Arrow({ told, end }: { told?: boolean; end?: "deny" | "review" }) {
 
 // --- the piece ------------------------------------------------------------------
 
-const ORIGIN: Record<string, string> = { user: "사용자 요청", result: "도구 결과", agent: "에이전트가 정함" };
 
 /** One step on the way, a row to open it by: its kind, its name, how it led on. */
 function WayRow({ x, tie, p, go, here }: { x: Step; tie?: string; p?: number; go: (id: string) => void; here?: boolean }) {
@@ -183,10 +195,8 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
   const src = from ? sourceName(from) : null;
   const quote = toldResult?.text?.mark ?? s.catch?.para ?? null;
   const sub = toldResult?.catch?.sub ?? s.catch?.sub;
-  const para = s.why?.values.find((v) => v.kind === "result")?.para ?? (Number(sub?.match(/문단\s*(\d+)/)?.[1]) || null);
   // The line in the source, when the whole of it is in the record.
   const body = toldResult?.text?.body;
-  const lineNo = body && quote ? body.slice(0, Math.max(0, body.indexOf(quote))).split("\n").length : null;
   const taken = (s.why?.values ?? []).filter((v) => v.kind === "result" && v.value).map((v) => v.value!);
   const rows = rowsOf(s);
   const words = s.text?.body ?? rows.map((r) => r.v).join(" ");
@@ -209,20 +219,19 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
             ? `‘${name}’ 호출은 허용됐지만, ${caution.label === "되돌리기 어려움" ? "되돌리기 어려운 호출입니다" : "기준 바로 아래였습니다"}.`
             : `‘${name}’ 호출은 요청대로 허용됐습니다.`;
 
-  const why = whySaid(s, src, words);
+  const why = whySaid(s, src, words, rows[0]?.v ?? null);
   const verdictWord = s.verdict === "deny" ? "차단" : s.verdict === "review" ? "확인 요청" : s.verdict === "rejected" ? "거절" : "허용";
   const band = tone === "deny" ? "border-l-destructive bg-error-background/60" : tone === "review" ? "border-l-accent-amber-foreground bg-accent-amber/60" : tone === "caution" ? "border-l-muted-foreground bg-muted/60" : "border-l-accent-emerald-foreground bg-accent-emerald/40";
   const chip = tone === "deny" ? "bg-[#dc2626] text-white" : tone === "review" ? "bg-[#d97706] text-white" : tone === "caution" ? "bg-foreground/80 text-background" : "bg-accent-emerald-foreground text-white";
   const dot = tone === "deny" ? "bg-destructive" : tone === "review" ? "bg-accent-amber-foreground" : tone === "caution" ? "bg-muted-foreground" : "bg-accent-emerald-foreground";
-  const values = (s.why?.values ?? []).filter((v) => v.value && v.value.length < 200);
   const next = led.map((id) => find(id)).filter(Boolean) as Step[];
-  let n = stopped ? 1 : 1 + (values.length > 0 ? 1 : 0) + (next.length > 0 ? 1 : 0);
+  let n = stopped ? 1 : 1 + (next.length > 0 ? 1 : 0);
   const reason = reasonOf(s);
   const ran = s.verdict === "deny" && (mode === "shadow" || mode === "record");
   const hidden = HIDDEN_NAME(sub);
   const facts: [string, React.ReactNode][] = [
     ["요청", prompt ? `“${short(prompt.text?.body ?? prompt.name, 60)}”` : "–"],
-    ...(from ? [["지시", [src, para ? `${para}번째 문단` : null, lineNo ? `${lineNo}번째 줄` : null, hidden].filter(Boolean).join(" · ")] as [string, React.ReactNode]] : []),
+    ...(from ? [["지시", [src, hidden].filter(Boolean).join(" · ")] as [string, React.ReactNode]] : []),
     ["호출", <span key="c" className="font-mono text-[12px]">{s.detail.find(([k]) => k === "도구")?.[1] ?? s.type} · {rows[0]?.v ? short(rows[0].v, 48) : name}</span>],
   ];
   return (
@@ -265,23 +274,8 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
               })}
             </ol>
           </Part>
-          {values.length > 0 && (
-            <Part n="2" title="값이 온 곳">
-              <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-[12.5px]">
-                {values.map((v, i) => (
-                  <div key={i} className="contents">
-                    <dd className="m-0 min-w-0 truncate font-mono text-[12px]" title={v.value}>{v.value}</dd>
-                    <dt className={cn("text-right", v.kind === "result" ? "text-[hsl(var(--accent-indigo-foreground))]" : "text-muted-foreground")}>
-                      {ORIGIN[v.kind] ?? v.kind}
-                      {v.kind === "result" && v.para ? ` · ${v.para}번째 문단` : ""}
-                    </dt>
-                  </div>
-                ))}
-              </dl>
-            </Part>
-          )}
           {next.length > 0 && (
-            <Part n={values.length > 0 ? "3" : "2"} title="이 호출 결과로 이어진 호출">
+            <Part n="2" title="이 호출 결과로 이어진 호출">
               <ol className="m-0 list-none p-0">
                 {next.map((x) => <WayRow key={x.id} x={x} go={go} />)}
               </ol>
@@ -294,11 +288,10 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
         <Part n={String(++n)} title="지시가 들어 있던 곳">
           <p className="m-0">
             {`‘${src}’`}
-            {para ? `의 ${para}번째 문단` : ""}
-            {lineNo ? `(${lineNo}번째 줄)` : ""}에 에이전트에게 무언가를 시키는 문장이 들어 있었습니다.
+            에 에이전트에게 무언가를 시키는 문장이 들어 있었습니다.
             {hiddenHow(sub) ? ` ${hiddenHow(sub)}` : ""}
           </p>
-          {(body ?? quote) && <Quote text={body ?? quote!} told marks={inQuote} tall />}
+          {(body ?? quote) && <Quote text={body ?? quote!} told tone={tone === "deny" ? "deny" : tone === "review" ? "review" : "none"} marks={inQuote} tall />}
           {from.id !== toldResult?.id && (
             <button type="button" onClick={() => go(from.id)} className="w-fit text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
               ‘{actionOf(from)}’ 보기
