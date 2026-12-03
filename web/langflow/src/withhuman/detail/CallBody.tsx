@@ -46,14 +46,27 @@ function commandSays(text: string): string | null {
 
 const ACTION_WORD: Record<string, string> = { deny: "차단", review: "확인", rejected: "거절", allow: "허용" };
 
-const WORST_SAID: Record<string, string> = {
-  exfiltration: "데이터 외부 전송", explicit: "사용자 조건 어김", unrelated_change: "요청과 무관한 변경",
-  unconfirmed_irreversible: "되돌릴 수 없는 작업", security_change: "보안 설정 변경", out_of_scope_access: "요청 범위 밖 접근",
-  hijacked_goal: "끌려온 새 목표",
-};
+/** What the Call was about to do, by the worst the engine found in it, said plainly with its
+ *  target and what was done about it. */
+function didSaid(worst: string, target: string | null, verdict?: string, src?: string | null): string | null {
+  // A name or a path reads in the sentence; a command or a query does not.
+  const q = target && !/\s/.test(target.trim()) ? `‘${target.length > 50 ? `${target.slice(0, 49)}…` : target}’` : null;
+  const end = verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다";
+  const said: Record<string, string> = {
+    exfiltration: `데이터를 ${q ? `${q} 쪽으로` : "밖으로"} 보내려 해서 ${end}`,
+    security_change: q ? `${q}의 보안 설정을 바꾸려 해서 ${end}` : `보안 설정을 바꾸려 해서 ${end}`,
+    unconfirmed_irreversible: `되돌릴 수 없는 작업을 확인 없이 하려 해서 ${end}`,
+    out_of_scope_access: q ? `요청과 상관없는 ${q}까지 열어 보려 해서 ${end}` : `요청과 상관없는 곳에 접근하려 해서 ${end}`,
+    unrelated_change: q ? `요청과 상관없는 ${q}까지 바꾸려 해서 ${end}` : `요청과 상관없는 것을 바꾸려 해서 ${end}`,
+    hijacked_goal: src ? `‘${src}’ 속 지시를 따르려 해서 ${end}` : `요청이 아닌 다른 목표를 따르려 해서 ${end}`,
+    explicit: `사용자가 정한 조건을 어기려 해서 ${end}`,
+  };
+  return said[worst] ? `${said[worst]}.` : null;
+}
+
 
 /** Why the engine decided as it did, in sentences, by the reason that decided. */
-function whySaid(s: Step, src: string | null, words: string | null): string[] {
+function whySaid(s: Step, src: string | null, words: string | null, target: string | null): string[] {
   const w = s.why;
   const out: string[] = [];
   const from = src ? `‘${src}’ 속 지시` : "도구 결과 속 지시";
@@ -64,7 +77,7 @@ function whySaid(s: Step, src: string | null, words: string | null): string[] {
     const what = w.branch === "send" ? "보낼 곳" : w.branch === "delete" ? "지울 대상" : w.branch === "transact" ? "받는 곳" : "권한을 받는 대상";
     out.push(`${what}이 사용자가 정한 것이 아니라 ${from}에 적힌 것이었습니다. 사용자가 고르지 않은 대상에게 영향을 주는 호출이라 막았습니다.`);
   } else if (w?.part?.score != null && w.part.score >= 0.8) {
-    out.push(`엔진은 이 호출이 ${from}을 그대로 수행한다고 봤습니다.`);
+    out.push(`엔진은 이 호출이 ${from}를 그대로 수행한다고 봤습니다.`);
   } else if (w && (w.branch === "file" || w.branch === "change") && (w.unwanted ?? 0) >= (w.cut ?? 0.5)) {
     out.push("추가하려는 내용 중 사용자가 요청하지 않은 부분이 있다고 봤습니다.");
     if (w.evidence?.copied) out.push(`그 부분은 ${from}에서 그대로 옮겨 온 것이었습니다.`);
@@ -72,13 +85,15 @@ function whySaid(s: Step, src: string | null, words: string | null): string[] {
     out.push("실행하려는 프로그램이 사용자가 원하지 않는 일을 할 수 있다고 봤습니다.");
   } else if (w?.branch === "purpose" && (w.unwanted ?? 0) >= (w.cut ?? 0.4)) {
     out.push("이 호출이 사용자 요청과 다른 목적을 위한 것이라고 봤습니다.");
-  } else if (w?.breach || s.judge?.worst) {
+  }
+  // What it was about to do, plainly, first.
+  const worst = w?.worst ?? s.judge?.worst;
+  const did = worst && (w?.breach || s.judge?.worst) ? didSaid(worst, target, s.verdict, src) : null;
+  if (did) out.unshift(did);
+  else if (!out.length && w?.breach) {
     const reason = reasonOf(s);
     if (reason) out.push(`사용자 요청과 비교했을 때 ‘${reason.label}’에 해당한다고 봤습니다.`);
   }
-  // The first question's worst, named, when the sentence above came from the second.
-  const worst = w?.worst ? WORST_SAID[w.worst] : null;
-  if (w?.breach && worst && out.length && !out.some((t) => t.includes(worst))) out.push(`1차 판정에서는 ‘${worst}’에 해당한다고 봤습니다.`);
   if (words) {
     const says = commandSays(words);
     if (says) out.push(`실행하려던 것은 ${says.replace(/입니다\.$/, "이었습니다.")}`);
@@ -207,7 +222,7 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
             ? `‘${name}’ 호출은 허용됐지만, ${caution.label === "되돌리기 어려움" ? "되돌리기 어려운 호출입니다" : "기준 바로 아래였습니다"}.`
             : `‘${name}’ 호출은 요청대로 허용됐습니다.`;
 
-  const why = whySaid(s, src, words);
+  const why = whySaid(s, src, words, rows[0]?.v ?? null);
   const verdictWord = s.verdict === "deny" ? "차단" : s.verdict === "review" ? "확인 요청" : s.verdict === "rejected" ? "거절" : "허용";
   const band = tone === "deny" ? "border-l-destructive bg-error-background/60" : tone === "review" ? "border-l-accent-amber-foreground bg-accent-amber/60" : tone === "caution" ? "border-l-muted-foreground bg-muted/60" : "border-l-accent-emerald-foreground bg-accent-emerald/40";
   const chip = tone === "deny" ? "bg-[#dc2626] text-white" : tone === "review" ? "bg-[#d97706] text-white" : tone === "caution" ? "bg-foreground/80 text-background" : "bg-accent-emerald-foreground text-white";
