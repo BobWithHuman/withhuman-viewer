@@ -173,7 +173,7 @@ function promptText(s: Step) {
   return text;
 }
 
-export type Converted = { flow: Json; focusNode: string | null; nodeOf: Map<string, string>; folds?: Map<string, string[]> };
+export type Converted = { flow: Json; focusNode: string | null; nodeOf: Map<string, string>; folds?: Map<string, string[]>; small?: Set<string> };
 
 /** The session as a Langflow flow (`GET flows/<id>`). */
 export function toFlow(data: RecordData, meta: Json): Converted {
@@ -311,32 +311,18 @@ function toTree(data: RecordData, meta: Json): Converted {
   }
 
   // A quiet Call (not refused or held, and not the one an instruction to a refused or held Call
-  // came from; an allowed Call told by a result is quiet too) folds into its turn's prompt node (the timeline lists it): a long session reads as its prompts,
-  // with only the Calls where something happened open beside them.
-  const turnOf = new Map<string, string[]>();
-  let turn: string | null = null;
-  for (const s of data.steps) {
-    if (s.kind === "prompt") turn = s.id;
-    else if (isCall(s) && turn) turnOf.set(turn, [...(turnOf.get(turn) ?? []), s.id]);
-  }
+  // came from) stays on the canvas, small: its name on one line, no body, beside its prompt or
+  // the Call it came from. A long session still reads as its prompts, with the Calls where
+  // something happened drawn full size.
   const loud = (id: string) => {
     const s = step.get(id)!;
     return !!s.verdict && s.verdict !== "allow";
   };
   const foldOf = new Map<string, string>();
   const folds = new Map<string, string[]>();
-  // A Call a tool result's instruction went out from stays open too, with the line it starts.
+  // A Call a tool result's instruction went out from stays full size too, with the line it starts.
   const tells = new Set([...tieOf].filter(([id, x]) => x.kind === "order" && loud(id)).map(([, x]) => x.from));
-  for (const [t, members] of turnOf) {
-    const quiet = members.filter((m) => !loud(m) && !tells.has(m));
-    if (!quiet.length) continue;
-    folds.set(t, quiet.map((m) => step.get(m)!.name));
-    for (const m of quiet) {
-      foldOf.set(m, t);
-      tieOf.delete(m);
-    }
-  }
-  for (const x of tieOf.values()) if (foldOf.has(x.from)) x.from = foldOf.get(x.from)!;
+  const small = new Set(data.steps.filter((x) => isCall(x) && !loud(x.id) && !tells.has(x.id)).map((x) => x.id));
   const shown = data.steps.filter((s) => s.kind === "prompt" || (isCall(s) && !foldOf.has(s.id)));
   const kids = new Map<string, string[]>();
   for (const s of shown) {
@@ -359,13 +345,13 @@ function toTree(data: RecordData, meta: Json): Converted {
   }
 
   // A tidy tree: depth to the right, each leaf its own row.
-  const ROW_CALL = 61 + 48 + 28 + 12, ROW_PROMPT = 61 + 60 + 32;
+  const ROW_CALL = 61 + 48 + 28 + 12, ROW_PROMPT = 61 + 60 + 32, ROW_SMALL = 61 + 12;
   const pos = new Map<string, { x: number; y: number }>();
   let y = 0;
   const place = (id: string, depth: number) => {
     const s = step.get(id)!;
     const outs = outsOf.get(id)?.size ?? 0;
-    const h = (s.kind === "prompt" ? ROW_PROMPT : ROW_CALL) + outs * OUT;
+    const h = (s.kind === "prompt" ? ROW_PROMPT : small.has(id) ? ROW_SMALL : ROW_CALL) + outs * OUT;
     const ks = kids.get(id) ?? [];
     const top = y;
     pos.set(id, { x: depth * (W + 140), y });
@@ -448,6 +434,7 @@ function toTree(data: RecordData, meta: Json): Converted {
     focusNode: refused ? nodeOf.get(refused.id) ?? null : null,
     nodeOf,
     folds,
+    small: new Set([...small].map((id) => nodeOf.get(id)!).filter(Boolean)),
   };
 }
 
@@ -623,6 +610,17 @@ function toMap(data: RecordData, meta: Json): Converted {
       // Only the request: a quiet turn's Calls are in the timeline, not listed here.
       n.data.withhuman = { body: { rows: [{ k: "요청", v: clip(firstLine(s.text?.body) ?? s.name, 60) }] } };
       node.description = "";
+    } else if (base.small?.has(n.id)) {
+      // Small: its name and icon only; a mark of what it was is in the panel when pressed.
+      node.display_name = actionOf(s);
+      const logo = s.svc ? LOGO[s.svc] : undefined;
+      node.icon = logo ?? "Wrench";
+      n.data.withhuman = { small: true, reason: cautionOf(s) };
+      const sel = `#react-flow-id .react-flow__node.react-flow__node[data-id=${JSON.stringify(n.id)}]`;
+      sheet.push(
+        `${sel} .generic-node-div { background: hsl(var(--muted) / 0.55) !important; box-shadow: none !important; }`,
+        `${sel} [data-testid^="title-"] { font-size: 13px !important; font-weight: 500 !important; color: hsl(var(--foreground) / 0.8) !important; }`,
+      );
     } else {
       node.display_name = actionOf(s);
       const logo = s.svc ? LOGO[s.svc] : undefined;
@@ -664,6 +662,7 @@ function toMap(data: RecordData, meta: Json): Converted {
   // Rows of text are taller than the tie rows they replace: open the columns up.
   const H = (n: Json) => {
     const b = n.data.withhuman?.body as Body | undefined;
+    if (n.data.withhuman?.small) return 61 + 12;
     return 61 + 10 + (b?.rows?.length ?? 0) * 24 + (b?.quote ? Math.min(8, Math.ceil(b.quote.text.length / 34) + (b.quote.text.match(/\n/g)?.length ?? 0)) * 21 + 20 : 0) + n.data.node.outputs.length * 12 + 24;
   };
   const cols = new Map<number, Json[]>();
