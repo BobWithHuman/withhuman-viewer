@@ -76,7 +76,10 @@ fn menu(s: &Summary) -> Menu {
     let _ = menu.append_items(&[
         &line(
             if s.paused {
-                crate::lang::t("엔진 꺼둠 · 판정 없이 통과", "Engine off · calls pass unjudged")
+                crate::lang::t(
+                    "엔진 꺼둠 · 판정 없이 통과",
+                    "Engine off · calls pass unjudged",
+                )
             } else if s.up {
                 crate::lang::t("엔진 켜짐", "Engine on")
             } else {
@@ -118,7 +121,12 @@ fn menu(s: &Summary) -> Menu {
             None,
         ),
         &PredefinedMenuItem::separator(),
-        &MenuItem::with_id(SHOW, crate::lang::t("기록 열기", "Open the record"), true, None),
+        &MenuItem::with_id(
+            SHOW,
+            crate::lang::t("기록 열기", "Open the record"),
+            true,
+            None,
+        ),
         &MenuItem::with_id(SETTINGS, crate::lang::t("설정…", "Settings…"), true, None),
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::quit(Some(crate::lang::t("종료", "Quit"))),
