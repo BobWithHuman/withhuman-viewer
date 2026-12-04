@@ -20,12 +20,12 @@ fn item(id: &str, text: &str, shortcut: Option<&str>) -> MenuItem {
 pub fn build() -> Menu {
     let menu = Menu::new();
     let about = AboutMetadata {
-        name: Some("WithHuman Viewer".into()),
+        name: Some(crate::ui::APP_NAME.into()),
         version: Some(env!("CARGO_PKG_VERSION").into()),
         ..Default::default()
     };
     let app = Submenu::with_items(
-        "WithHuman Viewer",
+        crate::ui::APP_NAME,
         true,
         &[
             &PredefinedMenuItem::about(

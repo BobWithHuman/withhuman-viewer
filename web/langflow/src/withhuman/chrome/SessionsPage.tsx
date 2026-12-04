@@ -211,7 +211,8 @@ function Empty({ shell }: { shell?: Shell }) {
           </div>
         )}
       </div>
-      {up && shell?.own && <TryMark target={tryButton} />}
+      {/* Not under the first launch's setup, which the page draws over this list. */}
+      {up && shell?.own && shell.page !== "onboard" && <TryMark target={tryButton} />}
     </div>
   );
 }

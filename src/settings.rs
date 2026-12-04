@@ -130,6 +130,7 @@ pub struct Change {
 }
 
 /// The system keychain entry for one Neo4j account.
+#[cfg(any(target_os = "macos", windows))]
 mod keychain {
     use crate::api::APP_ID;
 
@@ -158,6 +159,69 @@ mod keychain {
         entry
             .set_password(password)
             .map_err(|e| format!("비밀번호를 키체인에 저장하지 못했습니다: {e}"))
+    }
+}
+
+/// Elsewhere (Linux) the secrets are a file only this user can read, `secrets.json` in the app's
+/// folder: a desktop's Secret Service is not there on every machine, nor to a systemd service,
+/// and the engine's passwords must outlive the app.
+#[cfg(not(any(target_os = "macos", windows)))]
+mod keychain {
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+
+    fn file() -> PathBuf {
+        crate::api::config_dir().join("secrets.json")
+    }
+
+    fn all() -> BTreeMap<String, String> {
+        std::fs::read_to_string(file())
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    fn keep(all: &BTreeMap<String, String>) -> Result<(), String> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = file();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let partial = path.with_extension("json.partial");
+        let mut out = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&partial)
+            .map_err(|e| format!("비밀값을 저장하지 못했습니다: {e}"))?;
+        out.write_all(
+            serde_json::to_string_pretty(all)
+                .unwrap_or_default()
+                .as_bytes(),
+        )
+        .map_err(|e| format!("비밀값을 저장하지 못했습니다: {e}"))?;
+        std::fs::rename(&partial, &path).map_err(|e| format!("비밀값을 저장하지 못했습니다: {e}"))
+    }
+
+    pub fn get(account: &str) -> Option<String> {
+        all().remove(account)
+    }
+
+    #[cfg_attr(feature = "admin", allow(dead_code))]
+    pub fn forget(account: &str) -> Result<(), String> {
+        let mut all = all();
+        if all.remove(account).is_some() {
+            keep(&all)?;
+        }
+        Ok(())
+    }
+
+    pub fn set(account: &str, password: &str) -> Result<(), String> {
+        let mut all = all();
+        all.insert(account.to_owned(), password.to_owned());
+        keep(&all)
     }
 }
 

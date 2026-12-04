@@ -180,7 +180,7 @@ const SCREEN_LABELS: (&str, &str, &str) = ("노선도", "기능 A", "기능 B");
 #[cfg(feature = "admin")]
 pub const APP_NAME: &str = "WithHuman Console";
 #[cfg(not(feature = "admin"))]
-pub const APP_NAME: &str = "WithHuman Viewer";
+pub const APP_NAME: &str = "WithHuman";
 /// The main page's name in the top bar.
 #[cfg(feature = "admin")]
 const HOME_LABEL: &str = "메인";
