@@ -87,7 +87,7 @@ function unused(): Plugin {
         .replace(/\s*<script\s+src="\/node_modules\/ace-builds\/[^"]*"[^>]*><\/script>/, "")
         // Served under demo/, its assets are found next to it, not at the site's root.
         .replace(/\s*<base href="\/" \/>/, "")
-        .replace("</head>", '  <link rel="icon" href="../favicon.svg?v=2" type="image/svg+xml" />\n  </head>');
+        .replace("</head>", '  <link rel="icon" href="../favicon.png?v=3" type="image/png" />\n  </head>');
     },
     load(id) {
       if (id !== STUB) return null;
