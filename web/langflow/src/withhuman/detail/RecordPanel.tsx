@@ -402,7 +402,9 @@ export function RecordPanel() {
   // Asked to bring steps into view: on 경로 the whole way, else the steps' nodes.
   useEffect(() => {
     if (!st.want || !data || !conv) return;
-    const steps = onPath && st.want.steps[0] === picked?.id ? way.ids : st.want.steps;
+    const alone = st.want.steps.length === 1 && st.want.steps[0] === picked?.id;
+    // One Call on 상세: with the step it came from beside it, so its cause line is not cut off.
+    const steps = onPath && alone ? way.ids : alone && way.ids.length > 1 ? way.ids.slice(0, 2) : st.want.steps;
     const nodes = [...new Set(steps.map((id) => conv.nodeOf.get(id)).filter(Boolean) as string[])];
     frame(nodes, data.session.id);
   }, [st.want?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
