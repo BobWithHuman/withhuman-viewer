@@ -94,7 +94,16 @@ SELECT s.session_id AS id, s.version, s.created_at,
        coalesce((SELECT client_id FROM nodes WHERE session_id = s.session_id AND client_id IS NOT NULL
         ORDER BY "order" LIMIT 1), s.client_id) AS client,
        (SELECT decision_mode FROM nodes WHERE session_id = s.session_id AND kind = 'Call'
-        AND decision_mode IS NOT NULL ORDER BY decided_at DESC NULLS LAST LIMIT 1) AS mode
+        AND decision_mode IS NOT NULL ORDER BY decided_at DESC NULLS LAST LIMIT 1) AS mode,
+       -- The agent the session ran in, as the Collector marked its events (`codex`, `cursor`,
+       -- ...; none for Claude Code, whose Hooks have routes of their own), and its model when an
+       -- event said it.
+       (SELECT e.event_json::jsonb #>> '{{meta,agent_kind}}' FROM event_commits e
+        WHERE e.session_id = s.session_id AND e.event_json LIKE '%"agent_kind"%'
+        ORDER BY e."order" LIMIT 1) AS agent,
+       (SELECT e.event_json::jsonb #>> '{{meta,model}}' FROM event_commits e
+        WHERE e.session_id = s.session_id AND e.event_json LIKE '%"model":"%'
+        ORDER BY e."order" DESC LIMIT 1) AS model
 FROM (SELECT * FROM sessions WHERE created_at IS NOT NULL
       -- Only those begun or with a Call seen since $2, when it is given.
       AND ($2::bigint IS NULL OR created_at >= $2 OR session_id IN (

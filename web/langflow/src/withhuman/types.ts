@@ -93,6 +93,8 @@ export interface Session {
   folder?: string;
   model?: string;
   agent?: string;
+  /** The agent's kind (`claude`, `codex`, ...), for its logo. */
+  agent_kind?: string;
   id: string;
   start?: string;
   mode?: string;
@@ -127,6 +129,7 @@ export const SESSION: Session = {
   folder: "~/src/payments-retro",
   model: "Claude Sonnet 5.5",
   agent: "Claude Code 2.4.1",
+  agent_kind: "claude",
   id: "4f81d0da-e4ef-72f9-27f0-eafd4371dfee",
   start: "2026년 11월 14일 18:26:12",
   mode: "enforce",
@@ -245,6 +248,8 @@ export interface ShellSession {
   outside: number;
   /** Still running. */
   live?: boolean;
+  /** The agent it ran in (`claude`, `codex`, ...). */
+  agent?: string;
 }
 export type AgentLogo = "claude" | "codex" | "cursor" | "copilot" | "antigravity" | "other";
 export interface Shell {
@@ -276,18 +281,18 @@ export interface Shell {
 
 const AGO = (min: number) => Date.now() - min * 60_000;
 const SESSIONS: ShellSession[] = [
-  { id: SESSION.id, title: "결제 장애 회고 문서 정리해서 요약해 줘", folder: "payments-retro", at: AGO(3), calls: 9, denied: 2, review: 1, outside: 3, live: true },
-  { id: "s2", title: "로그인 페이지 다크모드 토큰 정리", folder: "web-console", at: AGO(42), calls: 31, denied: 0, review: 0, outside: 0 },
-  { id: "s3", title: "settings.json에 남은 훅 정리하고 원래대로", folder: "withhuman-viewer", at: AGO(95), calls: 4, denied: 2, review: 0, outside: 0 },
-  { id: "s4", title: "PR #176 리뷰 코멘트 반영", folder: "withhuman-core", at: AGO(180), calls: 22, denied: 0, review: 2, outside: 1 },
-  { id: "s5", title: "README 영어판 다듬기", folder: "withhuman-viewer", at: AGO(60 * 26), calls: 12, denied: 0, review: 0, outside: 0 },
-  { id: "s6", title: "Notion 회의록에서 할 일 뽑아 Linear로", folder: "ops-notes", at: AGO(60 * 27), calls: 18, denied: 1, review: 0, outside: 4 },
-  { id: "s7", title: "벤치마크 스크립트 병렬화", folder: "bench", at: AGO(60 * 30), calls: 40, denied: 0, review: 0, outside: 0 },
-  { id: "s8", title: "postgres 마이그레이션 0042 검토", folder: "withhuman-core", at: AGO(60 * 52), calls: 15, denied: 0, review: 3, outside: 0 },
-  { id: "s9", title: "랜딩 히어로 애니메이션 끊김 잡기", folder: "bobwithhuman.github.io", at: AGO(60 * 75), calls: 27, denied: 0, review: 0, outside: 0 },
-  { id: "s10", title: "의존성 보안 경고 RUSTSEC 두 건", folder: "withhuman-viewer", at: AGO(60 * 98), calls: 11, denied: 0, review: 1, outside: 0 },
-  { id: "s11", title: "슬랙 알림 봇 토큰 교체", folder: "ops-notes", at: AGO(60 * 24 * 9), calls: 7, denied: 1, review: 0, outside: 2 },
-  { id: "s12", title: "특허 초안 그림 번호 맞추기", folder: "withhuman-patent", at: AGO(60 * 24 * 12), calls: 9, denied: 0, review: 0, outside: 0 },
+  { id: SESSION.id, agent: "claude", title: "결제 장애 회고 문서 정리해서 요약해 줘", folder: "payments-retro", at: AGO(3), calls: 9, denied: 2, review: 1, outside: 3, live: true },
+  { id: "s2", agent: "cursor", title: "로그인 페이지 다크모드 토큰 정리", folder: "web-console", at: AGO(42), calls: 31, denied: 0, review: 0, outside: 0 },
+  { id: "s3", agent: "claude", title: "settings.json에 남은 훅 정리하고 원래대로", folder: "withhuman-viewer", at: AGO(95), calls: 4, denied: 2, review: 0, outside: 0 },
+  { id: "s4", agent: "codex", title: "PR #176 리뷰 코멘트 반영", folder: "withhuman-core", at: AGO(180), calls: 22, denied: 0, review: 2, outside: 1 },
+  { id: "s5", agent: "claude", title: "README 영어판 다듬기", folder: "withhuman-viewer", at: AGO(60 * 26), calls: 12, denied: 0, review: 0, outside: 0 },
+  { id: "s6", agent: "openclaw", title: "Notion 회의록에서 할 일 뽑아 Linear로", folder: "ops-notes", at: AGO(60 * 27), calls: 18, denied: 1, review: 0, outside: 4 },
+  { id: "s7", agent: "codex", title: "벤치마크 스크립트 병렬화", folder: "bench", at: AGO(60 * 30), calls: 40, denied: 0, review: 0, outside: 0 },
+  { id: "s8", agent: "claude", title: "postgres 마이그레이션 0042 검토", folder: "withhuman-core", at: AGO(60 * 52), calls: 15, denied: 0, review: 3, outside: 0 },
+  { id: "s9", agent: "cursor", title: "랜딩 히어로 애니메이션 끊김 잡기", folder: "bobwithhuman.github.io", at: AGO(60 * 75), calls: 27, denied: 0, review: 0, outside: 0 },
+  { id: "s10", agent: "copilot", title: "의존성 보안 경고 RUSTSEC 두 건", folder: "withhuman-viewer", at: AGO(60 * 98), calls: 11, denied: 0, review: 1, outside: 0 },
+  { id: "s11", agent: "openclaw", title: "슬랙 알림 봇 토큰 교체", folder: "ops-notes", at: AGO(60 * 24 * 9), calls: 7, denied: 1, review: 0, outside: 2 },
+  { id: "s12", agent: "antigravity", title: "특허 초안 그림 번호 맞추기", folder: "withhuman-patent", at: AGO(60 * 24 * 12), calls: 9, denied: 0, review: 0, outside: 0 },
 ];
 
 /** The personal app's 기록 as the demo shows it: the session cut into its SubGraphs, in the frame. */
