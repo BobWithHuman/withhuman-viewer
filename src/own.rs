@@ -549,6 +549,9 @@ pub fn ensure_started() -> Result<(), String> {
         if engine_answers() {
             return Ok(());
         }
+        // The `--engine` process exits at once without withhuman-local, which the app would
+        // only learn by waiting out the health checks: said here, before it is started.
+        binaries()?;
         #[cfg(target_os = "linux")]
         let exe = launcher(exe);
         fs::create_dir_all(logs()).map_err(|e| e.to_string())?;
