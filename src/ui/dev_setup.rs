@@ -260,7 +260,14 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                         note_at.set("agents");
                         let server = state.public.peek().engine_api.clone();
                         let own = own_engine(&server);
-                        let at = folder();
+                        // Every folder when asked, else the folder named, else the one picked.
+                        let at = if m["every"].as_bool() == Some(true) {
+                            None
+                        } else if let Some(p) = m["path"].as_str().filter(|p| !p.is_empty()) {
+                            Some(std::path::PathBuf::from(p))
+                        } else {
+                            folder()
+                        };
                         let agents: Vec<hooks::Agent> = if what == "install_all" {
                             hooks::Agent::ALL
                                 .into_iter()
@@ -273,6 +280,9 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                                 .into_iter()
                                 .collect()
                         };
+                        // 전부 설치 keeps Claude Code for every folder; one agent's install goes
+                        // where it was asked.
+                        let claude_at = at.clone().filter(|_| what == "install_agent");
                         busy.set(Some(if what == "install_all" {
                             "all".into()
                         } else {
@@ -283,11 +293,17 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                             let mut failed = Vec::new();
                             for agent in agents {
                                 let (server, into) = (server.clone(), at.clone());
+                                let claude_into = claude_at.clone();
                                 let done = tokio::task::spawn_blocking(move || {
                                     if agent == hooks::Agent::Claude {
+                                        let scope = if claude_into.is_some() {
+                                            Scope::Folder
+                                        } else {
+                                            Scope::Everywhere
+                                        };
                                         hooks::run(
-                                            Scope::Everywhere,
-                                            None,
+                                            scope,
+                                            claude_into.as_deref(),
                                             &server,
                                             None,
                                             false,
@@ -308,8 +324,12 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                                 .and_then(|r| r);
                                 match done {
                                     Ok(_) => {
-                                        if let Some(f) = at.as_ref().filter(|_| agent.per_folder())
-                                        {
+                                        let kept = if agent == hooks::Agent::Claude {
+                                            claude_at.as_ref()
+                                        } else {
+                                            at.as_ref().filter(|_| agent.per_folder())
+                                        };
+                                        if let Some(f) = kept {
                                             let f = f.display().to_string();
                                             let mut prefs = state.prefs.write();
                                             if !prefs.hook_folders.contains(&f) {

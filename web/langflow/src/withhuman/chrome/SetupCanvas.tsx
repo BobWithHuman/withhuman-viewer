@@ -45,7 +45,7 @@ function picture(h: HooksData, g: EngineData) {
       const where = h.installs.filter((x) => x.agent === a.kind).map((x) => (x.at === "all" ? L("모든 폴더", "All folders") : x.at === "folder" ? base(x.place) : x.place));
       return node(
         `agent:${a.kind}`, a.name, AGENT_ICON[a.kind] ?? "Bot", X, i * GAP,
-        n ? [{ k: L("범위", "Scope"), v: where.join(" · ") }] : [{ k: L("범위", "Scope"), v: a.per_folder ? L("폴더별", "Per folder") : a.per_profile ? L("프로필", "Profile") : L("모든 폴더", "All folders") }],
+        n ? [{ k: L("범위", "Scope"), v: where.join(" · ") }] : [{ k: L("범위", "Scope"), v: a.per_profile ? L("프로필", "Profile") : L("모든 폴더 · 폴더", "All folders · folders") }],
         L("훅", "Hooks"), L("이벤트", "Events"), n ? undefined : { label: L("꺼짐", "Off"), tone: "caution" },
       );
     }),
@@ -92,32 +92,78 @@ function MacPanel({ h }: { h: HooksData }) {
   );
 }
 
+/** Where an agent's hooks are: every folder, a folder, or its profile, as rows. */
+function Where({ h, i }: { h: HooksData; i: HooksData["installs"][number] }) {
+  const icon = i.at === "all" ? "Globe" : i.at === "folder" ? "Folder" : i.at === "device" ? "Building2" : "UserRound";
+  const name = i.at === "all" ? L("모든 폴더", "All folders") : i.at === "folder" ? base(i.place) : i.at === "device" ? L("기기 전체", "Whole device") : L("프로필", "Profile");
+  const sub = (i.at === "folder" ? i.place : i.file).replace(/^\/Users\/[^/]+/, "~");
+  return (
+    <div className="flex items-center gap-2.5 rounded-md border border-border px-2.5 py-2" data-testid={`where-${i.agent}`}>
+      <ForwardedIconComponent name={icon} className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm font-medium">{name}</span>
+        <span className="truncate font-mono text-[11px] text-muted-foreground" title={sub}>
+          {sub}
+        </span>
+      </div>
+      {i.removable && (
+        h.busy === i.file ? <Spin /> : (
+          <Button variant="ghost" size="iconSm" className="h-6 w-6 shrink-0" aria-label={L("빼기", "Remove")} disabled={!!h.busy} onClick={() => hooks({ do: "remove", file: i.file })}>
+            <ForwardedIconComponent name="X" className="h-3.5 w-3.5" />
+          </Button>
+        )
+      )}
+    </div>
+  );
+}
+
 function AgentPanel({ h, a }: { h: HooksData; a: HookAgent }) {
   const mine = h.installs.filter((i) => i.agent === a.kind);
   const busy = h.busy === `agent:${a.kind}`;
+  // Claude Code and the per-folder agents: every folder, and folders added one by one.
+  const either = a.kind === "claude" || a.per_folder;
+  const everywhere = mine.some((i) => i.at === "all");
+  // 폴더 추가: the folder picker first, then this agent installed into what was picked.
+  const [adding, setAdding] = useState(false);
+  const [before, setBefore] = useState<string | null>(null);
+  useEffect(() => {
+    if (adding && h.folder && h.folder !== before) {
+      setAdding(false);
+      hooks({ do: "install_agent", agent: a.kind, path: h.folder });
+    }
+  }, [adding, h.folder, before, a.kind]);
   return (
     <>
       <Head icon={AGENT_ICON[a.kind] ?? "Bot"} name={a.name} chip={<On on={mine.length > 0} yes={`${L("설치", "Installed")} ${mine.length}`} no={L("꺼짐", "Off")} />} />
       <Separator />
-      {a.per_folder && (
-        <>
-          <Part label={L("폴더", "Folder")} right={<Button variant="outline" size="xs" disabled={!!h.busy} onClick={() => hooks({ do: "pick" })}>{L("선택", "Choose")}</Button>}>
-            <span className="truncate font-mono text-xs" title={h.folder ?? ""}>{h.folder ?? "–"}</span>
-          </Part>
-          <Separator />
-        </>
-      )}
       <Part
-        label={L("훅", "Hooks")}
+        label={`${L("적용된 곳", "Applied to")} ${mine.length}`}
         right={
-          busy ? <Spin /> : mine.length ? (
-            <Button variant="outline" size="xs" className="text-destructive" disabled={!!h.busy} onClick={() => hooks({ do: "remove_agent", agent: a.kind })}>{L("제거", "Remove")}</Button>
-          ) : (
-            <Button size="xs" disabled={!!h.busy || (a.per_folder && !h.folder)} onClick={() => hooks({ do: "install_agent", agent: a.kind })}>{L("설치", "Install")}</Button>
-          )
+          busy ? <Spin /> : either ? (
+            <>
+              {!everywhere && (
+                <Button variant="outline" size="xs" disabled={!!h.busy} onClick={() => hooks({ do: "install_agent", agent: a.kind, every: true })}>
+                  <ForwardedIconComponent name="Globe" className="h-3.5 w-3.5" />
+                  {L("모든 폴더", "All folders")}
+                </Button>
+              )}
+              <Button variant="outline" size="xs" disabled={!!h.busy} onClick={() => { setBefore(h.folder); setAdding(true); hooks({ do: "pick" }); }}>
+                <ForwardedIconComponent name="FolderPlus" className="h-3.5 w-3.5" />
+                {L("폴더 추가", "Add folder")}
+              </Button>
+            </>
+          ) : !mine.length ? (
+            <Button size="xs" disabled={!!h.busy} onClick={() => hooks({ do: "install_agent", agent: a.kind })}>{L("설치", "Install")}</Button>
+          ) : null
         }
       >
-        {mine.map((i) => <Line key={i.file} k={i.at === "all" ? L("모든 폴더", "All folders") : i.at === "folder" ? L("폴더", "Folder") : L("프로필", "Profile")} v={i.place} mono />)}
+        {mine.length ? (
+          <div className="flex flex-col gap-1.5">
+            {[...mine].sort((x, y) => (x.at === "all" ? -1 : 0) - (y.at === "all" ? -1 : 0)).map((i) => <Where key={i.file} h={h} i={i} />)}
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">–</span>
+        )}
       </Part>
     </>
   );
