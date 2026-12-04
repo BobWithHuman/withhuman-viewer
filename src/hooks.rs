@@ -964,11 +964,17 @@ fn found_agent(agent: Agent, folder: &Path) -> Option<Install> {
 
 /// The user's setup of an agent set up in its own profile.
 fn found_profile(agent: Agent) -> Option<Install> {
-    let dir = agent.profile_dir()?;
+    // OpenClaw installs the plugin into extensions/withhuman from the staged folder, which may
+    // be gone since: the plugin it runs is what counts.
+    let installed = (agent == Agent::OpenClaw)
+        .then(|| agent.profile_dir())
+        .flatten()
+        .and_then(|d| Some(d.parent()?.join("extensions/withhuman")));
+    let dir = installed
+        .into_iter()
+        .chain(agent.profile_dir())
+        .find(|d| d.join("withhuman-hook.py").is_file())?;
     let hook = dir.join("withhuman-hook.py");
-    if !hook.is_file() {
-        return None;
-    }
     let engine = std::fs::read_to_string(dir.join("server"))
         .ok()
         .and_then(|t| address_in(&t));
