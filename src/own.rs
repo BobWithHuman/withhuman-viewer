@@ -261,13 +261,24 @@ fn binaries() -> Result<PathBuf, String> {
     {
         candidates.push(d);
     }
+    // A build from this repository (`cargo personal`): the engine engine.ref names, checked out
+    // and built in target/withhuman-core (scripts/engine-checkout.sh, scripts/dev-engine.sh).
+    if cfg!(debug_assertions) {
+        candidates.push(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("target/withhuman-core/target/release"),
+        );
+    }
     if let Some(home) = dirs::home_dir() {
         candidates.push(home.join("withhuman-core/target/release"));
     }
-    candidates
-        .into_iter()
-        .find(|d| has_all(d))
-        .ok_or_else(|| "엔진 실행 파일(withhuman-local)을 찾지 못했습니다.".into())
+    candidates.into_iter().find(|d| has_all(d)).ok_or_else(|| {
+        if cfg!(debug_assertions) {
+            "엔진 실행 파일(withhuman-local)을 찾지 못했습니다. scripts/dev-engine.sh로 빌드하세요."
+                .into()
+        } else {
+            "엔진 실행 파일(withhuman-local)을 찾지 못했습니다.".into()
+        }
+    })
 }
 
 fn exe_name(name: &str) -> String {

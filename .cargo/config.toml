@@ -1,7 +1,8 @@
 # One app per kind of user. `cargo personal` (or `cargo run`): a person's own machine, with the
 # engine inside the app. `cargo developer`: a developer's machine at a company, the same app set up
 # on the company's engine. `cargo admin`: the security team's app. Add `--onboard` (after `--`)
-# to see the first launch's setup again, as `cargo personal -- --onboard`.
+# to see the first launch's setup again, as `cargo personal -- --onboard`. The engine it runs is
+# built once with scripts/dev-engine.sh (again after engine.ref moves).
 [alias]
 personal = "run"
 developer = "run -- --developer"
