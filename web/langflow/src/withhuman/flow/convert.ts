@@ -362,6 +362,9 @@ function toTree(data: RecordData, meta: Json): Converted {
     }
   };
   for (const s of shown) if (!tieOf.has(s.id) || !step.has(tieOf.get(s.id)!.from)) place(s.id, 0);
+  // Down the canvas is time: each step a row of its own, in the order it happened (the tree
+  // above only decides how far right, by its cause). A later Call is always below an earlier one.
+  shown.forEach((x, i) => { const p = pos.get(x.id); if (p) p.y = i; });
 
   const nodes: Json[] = [];
   const edges: Json[] = [];
@@ -646,19 +649,6 @@ function toMap(data: RecordData, meta: Json): Converted {
       sheet.push(`#react-flow-id .react-flow__node.react-flow__node[data-id=${JSON.stringify(n.id)}] .generic-node-div { border-color: ${tone} !important; border-width: 2px !important; }`);
   }
 
-  // Each Call's place in its turn (1, 2, …), in the order the agent made them: a number on the
-  // node, apart from the lines, which are causes.
-  {
-    let k = 0;
-    for (const x of data.steps) {
-      if (x.kind === "prompt") { k = 0; continue; }
-      if (x.kind !== "call" && x.kind !== "group") continue;
-      k += 1;
-      const n = nodes.find((m) => stepOfNode.get(m.id) === x.id);
-      if (n?.data.withhuman) n.data.withhuman.order = k;
-    }
-  }
-
   // The way in and out as thin rows: a handle, no name, no grey band.
   const ours = nodes.map((n) => `.react-flow__node[data-id=${JSON.stringify(n.id)}]`);
   sheet.push(
@@ -676,16 +666,14 @@ function toMap(data: RecordData, meta: Json): Converted {
   const H = (n: Json) => {
     const b = n.data.withhuman?.body as Body | undefined;
     if (n.data.withhuman?.small) return 61 + 12;
-    return 61 + 10 + (b?.rows?.length ?? 0) * 24 + (b?.quote ? Math.min(8, Math.ceil(b.quote.text.length / 34) + (b.quote.text.match(/\n/g)?.length ?? 0)) * 21 + 20 : 0) + n.data.node.outputs.length * 12 + 24;
+    return 61 + 10 + (b?.rows?.length ?? 0) * 24 + (b?.quote ? Math.min(280, (Math.ceil(b.quote.text.length / 34) + (b.quote.text.match(/\n/g)?.length ?? 0)) * 22) + 34 : 0) + n.data.node.outputs.length * 12 + 24;
   };
-  const cols = new Map<number, Json[]>();
-  for (const n of nodes) cols.set(n.position.x, [...(cols.get(n.position.x) ?? []), n]);
-  for (const list of cols.values()) {
-    list.sort((a, b) => a.position.y - b.position.y);
-    let y = -Infinity;
-    for (const n of list) {
-      n.position.y = Math.max(n.position.y * 1.15, y);
-      y = n.position.y + H(n) + 28;
+  // One row each, in the order they happened (toTree's y), as tall as each node is.
+  {
+    let y = 0;
+    for (const n of [...nodes].sort((a, b) => a.position.y - b.position.y)) {
+      n.position.y = y;
+      y += H(n) + 22;
     }
   }
   return base;
