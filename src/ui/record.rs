@@ -1078,7 +1078,7 @@ fn logo(agent: crate::hooks::Agent) -> &'static str {
         Agent::Codex => "codex",
         Agent::Cursor => "cursor",
         Agent::Copilot => "copilot",
-        Agent::Antigravity => "gemini",
+        Agent::Antigravity => "antigravity",
         Agent::Hermes | Agent::OpenClaw => "other",
     }
 }
