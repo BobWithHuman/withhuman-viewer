@@ -57,7 +57,9 @@ jobs:
           mkdir dist
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D dist \
             -p 'WithHuman-Personal*' -p 'SHA256SUMS-personal' -p 'latest-personal.json' \
-            -p '*Personal*_x64-setup.exe' -p 'WithHuman-Personal-Windows.exe' -p 'SHA256SUMS-windows-personal'
+            -p '*Personal*_x64-setup.exe' -p 'WithHuman-Personal-Windows.exe' -p 'SHA256SUMS-windows-personal' \
+            -p 'WithHuman-Personal_*.AppImage' -p 'WithHuman-Personal_*.deb' \
+            -p 'WithHuman-Personal-Linux-*.AppImage' -p 'SHA256SUMS-linux-*'
           ls -la dist
           test -f "dist/WithHuman-Personal_${VERSION}_aarch64.dmg"
           test -f "dist/WithHuman-Personal_${VERSION}_x86_64.dmg"
@@ -72,6 +74,7 @@ jobs:
 
           - macOS: \`brew install --cask bobwithhuman/tap/withhuman\`, or WithHuman-Personal.dmg below
           - Windows: the *_x64-setup.exe installer below (unsigned: SmartScreen warns the first time)
+          - Linux: the AppImage (chmod +x, then run it) or the .deb for Debian and Ubuntu, x86_64 or aarch64
 
           Built and signed in $GITHUB_REPOSITORY ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)."
           if gh release view "$TAG" -R "$CORE" >/dev/null 2>&1; then
