@@ -71,7 +71,6 @@ final class Setup {
                 Agent(kind: "openclaw", name: "OpenClaw", found: true, perFolder: false, perProfile: true),
                 Agent(kind: "copilot", name: "Copilot", found: false, perFolder: true),
                 Agent(kind: "antigravity", name: "Antigravity", found: false, perFolder: true),
-                Agent(kind: "gemini", name: "Gemini CLI", found: false, perFolder: false),
                 Agent(kind: "hermes", name: "Hermes", found: false, perFolder: false, perProfile: true),
             ]
             picked = Set(agents.filter(\.usable).map(\.kind))

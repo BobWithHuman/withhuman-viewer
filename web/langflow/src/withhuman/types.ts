@@ -246,7 +246,7 @@ export interface ShellSession {
   /** Still running. */
   live?: boolean;
 }
-export type AgentLogo = "claude" | "codex" | "cursor" | "copilot" | "gemini" | "other";
+export type AgentLogo = "claude" | "codex" | "cursor" | "copilot" | "antigravity" | "other";
 export interface Shell {
   /** The page open: 기록, the hooks, the app's own engine's settings, or the first launch's setup. */
   page?: "record" | "hooks" | "settings" | "onboard";
