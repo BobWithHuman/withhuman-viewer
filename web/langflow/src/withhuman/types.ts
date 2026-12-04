@@ -323,6 +323,7 @@ export const DEMO_VIEWS = {
     installs: [
       { agent: "claude", agent_name: "Claude Code", at: "all" as const, place: "~/.claude/settings.json", file: "/Users/me/.claude/settings.json", engine: "http://127.0.0.1:47380", installed_at: Date.now() - 3_600_000, removable: true },
       { agent: "codex", agent_name: "Codex", at: "folder" as const, place: "~/work/shop", file: "/Users/me/work/shop/.codex/hooks.json", engine: "http://127.0.0.1:47380", installed_at: Date.now() - 7_200_000, removable: true },
+      { agent: "claude", agent_name: "Claude Code", at: "folder" as const, place: "/Users/me/work/billing", file: "/Users/me/work/billing/.claude/settings.json", engine: "http://127.0.0.1:47380", installed_at: Date.now() - 5_400_000, removable: true },
     ],
     agents: [
       { kind: "claude", name: "Claude Code", found: true, per_folder: false, per_profile: false },
