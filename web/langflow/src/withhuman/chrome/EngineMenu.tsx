@@ -31,7 +31,7 @@ export function EngineMenu() {
   const mode = modeOf(engine.mode);
   const paused = engine.paused === true;
   const ModeIcon = paused ? PowerOff : MODE_ICON[mode];
-  const modeLabel = paused ? "엔진 꺼둠" : MODES.find((m) => m.value === mode)!.label;
+  const modeLabel = paused ? L("엔진 꺼둠", "Engine off") : MODES.find((m) => m.value === mode)!.label;
   const agents = shell?.agents ?? [];
   const openEngine = () => (shell?.own ? navigate(PAGES.engine) : send({ do: "settings" }));
   // Jev picked with no key: from the 엔진 page's data while it was open, else from the shell when
@@ -88,7 +88,7 @@ export function EngineMenu() {
             </HeaderMenuItemButton>
             {shell?.own && (
               <HeaderMenuItemButton onClick={() => send({ do: "engine_power", on: paused })} icon="Power">
-                <span data-testid="menu_engine_power">{paused ? "엔진 켜기" : "엔진 끄기"}</span>
+                <span data-testid="menu_engine_power">{paused ? L("엔진 켜기", "Turn engine on") : L("엔진 끄기", "Turn engine off")}</span>
               </HeaderMenuItemButton>
             )}
             <HeaderMenuItemButton onClick={openEngine} icon="Server">
