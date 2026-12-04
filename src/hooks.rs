@@ -197,6 +197,18 @@ impl Agent {
         })
     }
 
+    /// The file its setup for every folder is in, under the home (withhuman-core's
+    /// `configure.py --scope user`), for an agent that reads hooks there.
+    fn user_file(self) -> Option<&'static str> {
+        match self {
+            Agent::Codex => Some(".codex/hooks.json"),
+            Agent::Cursor => Some(".cursor/hooks.json"),
+            Agent::Copilot => Some(".copilot/hooks/withhuman-copilot.json"),
+            Agent::Antigravity => Some(".gemini/config/hooks.json"),
+            _ => None,
+        }
+    }
+
     /// Where the user's setup of an agent set up in its own profile is.
     fn profile_dir(self) -> Option<PathBuf> {
         let home = dirs::home_dir()?;
@@ -502,9 +514,17 @@ fn agent_arguments(
 ) -> Result<Vec<String>, String> {
     let mut args = vec!["--agent".to_owned(), agent.kind().to_owned()];
     if agent.per_folder() {
-        let folder = folder.ok_or("폴더를 골라 주세요.")?;
-        args.push("--project".into());
-        args.push(folder.display().to_string());
+        // The folder picked, else every folder (the agent's own settings in the home).
+        match folder {
+            Some(folder) => {
+                args.push("--project".into());
+                args.push(folder.display().to_string());
+            }
+            None => {
+                args.push("--scope".into());
+                args.push("user".into());
+            }
+        }
     }
     if uninstall {
         args.push("--uninstall".into());
@@ -925,6 +945,26 @@ fn found_profile(agent: Agent) -> Option<Install> {
     })
 }
 
+/// The user's setup of an agent for every folder, in its own settings in the home.
+fn found_user(agent: Agent) -> Option<Install> {
+    let file = dirs::home_dir()?.join(agent.user_file()?);
+    let text = std::fs::read_to_string(&file).ok()?;
+    if !text.contains("withhuman") {
+        return None;
+    }
+    let engine = address_in(&text).or_else(|| {
+        let beside = file.parent()?.join("hooks/server");
+        address_in(&std::fs::read_to_string(beside).ok()?)
+    });
+    Some(Install {
+        agent,
+        at: Where::Everywhere,
+        at_ms: modified(&file),
+        file,
+        engine,
+    })
+}
+
 /// Claude Code's managed settings file WithHuman's device-wide setup writes, by system.
 fn managed_file() -> PathBuf {
     let folder = if cfg!(target_os = "macos") {
@@ -948,6 +988,9 @@ pub fn installed(folders: &[String]) -> Vec<Install> {
     for agent in Agent::ALL.into_iter().filter(|a| a.per_profile()) {
         out.extend(found_profile(agent));
     }
+    for agent in Agent::ALL {
+        out.extend(found_user(agent));
+    }
     for folder in folders {
         let folder = PathBuf::from(folder);
         let file = folder.join(".claude/settings.json");
@@ -964,6 +1007,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_agent_with_no_folder_is_set_up_for_every_folder() {
+        let args = agent_arguments(Agent::Cursor, None, "http://e:3000", None, false).unwrap();
+        assert!(
+            args.windows(2).any(|w| w == ["--scope", "user"]),
+            "{args:?}"
+        );
+        assert!(!args.contains(&"--project".to_owned()));
+        let out = agent_arguments(Agent::Codex, None, "", None, true).unwrap();
+        assert_eq!(out, ["--agent", "codex", "--scope", "user", "--uninstall"]);
+    }
+
+    #[test]
     fn another_agent_is_set_up_as_the_setup_takes_it() {
         let folder = Path::new("/work/app");
         assert_eq!(
@@ -977,7 +1032,8 @@ mod tests {
                 "http://e:3000"
             ]
         );
-        assert!(agent_arguments(Agent::Cursor, None, "http://e", None, false).is_err());
+        // No folder: every folder (see `an_agent_with_no_folder_is_set_up_for_every_folder`).
+        assert!(agent_arguments(Agent::Cursor, None, "http://e", None, false).is_ok());
         assert_eq!(
             agent_arguments(Agent::Hermes, None, "http://e", Some("whk_x"), false).unwrap(),
             [

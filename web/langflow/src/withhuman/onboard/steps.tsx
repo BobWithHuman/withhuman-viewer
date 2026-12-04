@@ -125,7 +125,7 @@ function PythonRow() {
 /** 2. The agents, each a checkbox row with its logo; found or not; a folder picked for some. */
 export function StepAgents({ d, picked, onToggle, needPython, busy }: { d: OnboardData; picked: Set<string>; onToggle: (kind: string) => void; needPython: boolean; busy: boolean }) {
   const rows = [...d.agents].sort((a, b) => Number(b.found) - Number(a.found));
-  const usable = (a: OnboardAgent) => a.found && (!a.per_folder || !!a.folder);
+  const usable = (a: OnboardAgent) => a.found;
   return (
     <div className="flex flex-col gap-1.5">
       {needPython && <PythonRow />}
@@ -140,17 +140,11 @@ export function StepAgents({ d, picked, onToggle, needPython, busy }: { d: Onboa
             </div>
             <Label htmlFor={id + "-box"} className={cn("flex min-w-0 flex-1 flex-col gap-0.5", usable(a) && "cursor-pointer")}>
               <span className="truncate text-sm font-medium">{a.name}</span>
-              <span className={cn("truncate text-xs text-muted-foreground", a.folder && "font-mono")}>{!a.found ? L("없음", "None") : a.per_folder || a.folder ? (a.folder ?? L("폴더", "Folder")) : scope(a)}</span>
+              <span className={cn("truncate text-xs text-muted-foreground", a.folder && "font-mono")}>{!a.found ? L("없음", "None") : a.folder ?? (a.per_profile ? scope(a) : L("모든 폴더", "All folders"))}</span>
             </Label>
-            {a.found && a.per_folder && (
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => send({ do: "pick", agent: a.kind })} data-testid={`onboard-folder-${a.kind}`}>
-                <ForwardedIconComponent name="FolderOpen" className="h-4 w-4" />
-                {a.folder ? L("변경", "Change") : L("폴더", "Folder")}
-              </Button>
-            )}
-            {a.found && a.kind === "claude" && (
-              // Claude Code: every folder, or one folder picked for it.
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => send(a.folder ? { do: "folder", agent: a.kind, path: "" } : { do: "pick", agent: a.kind })} data-testid="onboard-folder-claude">
+            {a.found && (a.kind === "claude" || a.per_folder) && (
+              // Every folder, or one folder picked for it.
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => send(a.folder ? { do: "folder", agent: a.kind, path: "" } : { do: "pick", agent: a.kind })} data-testid={`onboard-folder-${a.kind}`}>
                 <ForwardedIconComponent name={a.folder ? "FolderTree" : "FolderOpen"} className="h-4 w-4" />
                 {a.folder ? L("모든 폴더", "All folders") : L("폴더 지정", "One folder")}
               </Button>

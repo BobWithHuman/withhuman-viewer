@@ -99,7 +99,7 @@ function Agents({ d }: { d: HooksData }) {
       {rows.filter((a) => a.found || a.kind === "claude").map((a) => {
         const n = count(a.kind);
         const here = a.found || a.kind === "claude";
-        const scope = a.kind === "claude" ? L("모든 폴더", "All folders") : a.per_folder ? (d.folder ? L(`폴더 · ${baseName(d.folder)}`, `Folder · ${baseName(d.folder)}`) : L("폴더별", "Per folder")) : L("프로필", "Profile");
+        const scope = a.kind === "claude" ? L("모든 폴더", "All folders") : a.per_folder ? (d.folder ? L(`폴더 · ${baseName(d.folder)}`, `Folder · ${baseName(d.folder)}`) : L("모든 폴더", "All folders")) : L("프로필", "Profile");
         return (
           <Row
             key={a.kind}
@@ -122,7 +122,7 @@ function Agents({ d }: { d: HooksData }) {
                   {L("제거", "Remove")}
                 </Button>
               ) : here ? (
-                <Button variant="outline" size="md" disabled={!!busy || (a.per_folder && !d.folder)} onClick={() => send({ do: "install_agent", agent: a.kind })}>
+                <Button variant="outline" size="md" disabled={!!busy} onClick={() => send({ do: "install_agent", agent: a.kind })}>
                   {L("설치", "Install")}
                 </Button>
               ) : undefined
@@ -235,7 +235,7 @@ function Pick({ value, onChange, options, label }: { value: string; onChange: (v
 function NewSetup({ d }: { d: HooksData }) {
   const [kind, setKind] = useState("claude");
   const agent = d.agents.find((a) => a.kind === kind);
-  const scopes: Scope[] = !agent || kind === "claude" ? ["device", "all", "folder"] : agent.per_folder ? ["folder"] : ["profile"];
+  const scopes: Scope[] = !agent || kind === "claude" ? ["device", "all", "folder"] : agent.per_folder ? ["all", "folder"] : ["profile"];
   const [scope, setScope] = useState<Scope>("all");
   const [server, setServer] = useState(d.engine);
   const [key, setKey] = useState("");

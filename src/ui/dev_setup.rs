@@ -158,7 +158,8 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                         busy.set(Some("install".into()));
                         note.set(None);
                         spawn(async move {
-                            let into = at.clone();
+                            // The folder only for a folder's setup: every folder takes none.
+                            let into = at.clone().filter(|_| scope == Scope::Folder);
                             let done = tokio::task::spawn_blocking(move || {
                                 if agent == hooks::Agent::Claude {
                                     hooks::run(
@@ -183,9 +184,7 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                             .map_err(|e| e.to_string())
                             .and_then(|r| r);
                             let added = at
-                                .filter(|_| {
-                                    done.is_ok() && (scope == Scope::Folder || agent.per_folder())
-                                })
+                                .filter(|_| done.is_ok() && scope == Scope::Folder)
                                 .map(|f| f.display().to_string());
                             if let Some(at) = added {
                                 let mut prefs = state.prefs.write();
@@ -256,7 +255,7 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                     }
                     // One agent's hooks, or every agent's found here: Claude Code for every
                     // folder, Hermes and OpenClaw in their profile, the others in the folder
-                    // picked (left out without one).
+                    // picked, else for every folder too.
                     Some(what @ ("install_agent" | "install_all")) => {
                         note_at.set("agents");
                         let server = state.public.peek().engine_api.clone();
@@ -265,10 +264,7 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                         let agents: Vec<hooks::Agent> = if what == "install_all" {
                             hooks::Agent::ALL
                                 .into_iter()
-                                .filter(|a| {
-                                    (*a == hooks::Agent::Claude || a.found())
-                                        && (!a.per_folder() || at.is_some())
-                                })
+                                .filter(|a| *a == hooks::Agent::Claude || a.found())
                                 .collect()
                         } else {
                             m["agent"]
@@ -277,10 +273,6 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                                 .into_iter()
                                 .collect()
                         };
-                        if agents.iter().any(|a| a.per_folder()) && at.is_none() {
-                            note.set(Some((false, "폴더를 골라 주세요.".into())));
-                            continue;
-                        }
                         busy.set(Some(if what == "install_all" {
                             "all".into()
                         } else {
