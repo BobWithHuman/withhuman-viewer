@@ -17,8 +17,13 @@ else
   if [ ! -d "$core/.git" ]; then
     git clone --quiet https://github.com/BobWithHuman/withhuman-core.git "$core"
   fi
-  git -C "$core" fetch --quiet --tags origin
-  git -C "$core" checkout --quiet --force --detach "$ref"
+  # A checkout left from an earlier run (a cache) that cannot give this version is made again.
+  if ! { git -C "$core" fetch --quiet --tags origin && git -C "$core" fetch --quiet origin "$ref" 2>/dev/null; \
+         git -C "$core" checkout --quiet --force --detach "$ref"; }; then
+    rm -rf "$core"
+    git clone --quiet https://github.com/BobWithHuman/withhuman-core.git "$core"
+    git -C "$core" checkout --quiet --force --detach "$ref"
+  fi
   git -C "$core" clean --quiet -fdx -e target
   echo "engine: withhuman-core $ref ($(git -C "$core" rev-parse --short HEAD))" >&2
 fi
