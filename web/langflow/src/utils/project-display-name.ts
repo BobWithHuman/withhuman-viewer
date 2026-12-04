@@ -1,3 +1,5 @@
+import { PROJECT_NAME } from "@/withhuman/flow/sessions";
+import { L } from "@/withhuman/i18n/lang";
 import type { FolderType, ProjectListType } from "@/pages/MainPage/entities";
 
 type ProjectNameTranslator = (
@@ -10,7 +12,8 @@ export const getProjectDisplayName = (
   t: ProjectNameTranslator,
 ): string => {
   if (project.is_owner !== false || !project.owner_username) {
-    return project.name;
+    // WithHuman's one project is its record: named in the language picked.
+    return project.name === PROJECT_NAME ? L("기록", "Record") : project.name;
   }
 
   return t("project.ownedBy", {
