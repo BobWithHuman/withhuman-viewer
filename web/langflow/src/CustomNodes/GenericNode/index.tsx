@@ -35,7 +35,7 @@ import { classNames, cn } from "../../utils/utils";
 import { processNodeAdvancedFields } from "../helpers/process-node-advanced-fields";
 import useUpdateNodeCode from "../hooks/use-update-node-code";
 import NodeDescription from "./components/NodeDescription";
-import { OrderBadge, ReasonBar, StepBody } from "@/withhuman/flow/body";
+import { ReasonBar, StepBody } from "@/withhuman/flow/body";
 import NodeLegacyComponent from "./components/NodeLegacyComponent";
 import NodeName from "./components/NodeName";
 import NodeOutputs from "./components/NodeOutputParameter/NodeOutputs";
@@ -751,7 +751,6 @@ function GenericNode({
         </div>
         {/* withhuman: the reason that decided a refused or held recorded Call (withhuman/flow/body.tsx). */}
         {showNode && (data as any).withhuman?.reason && <ReasonBar reason={(data as any).withhuman.reason} />}
-        {showNode && (data as any).withhuman?.order && <OrderBadge n={(data as any).withhuman.order} />}
         {showNode && data.node?.template && (
           <div
             className="nopan nodelete nodrag noflow relative cursor-auto"

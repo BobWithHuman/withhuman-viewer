@@ -152,15 +152,6 @@ export function StepBody({ body }: { body: Body }) {
   );
 }
 
-/** Top left of a Call's node: its place in its turn, the order the agent made the Calls in. */
-export function OrderBadge({ n }: { n: number }) {
-  return (
-    <div className="absolute -top-[10px] left-3 z-10 grid h-5 min-w-5 place-items-center rounded-full border border-border bg-background px-1.5 font-mono text-[11px] font-semibold tabular-nums text-muted-foreground shadow-sm">
-      {n}
-    </div>
-  );
-}
-
 /** Top right of the node: the reason's name, in the verdict's colour (its scores are in the
  * record panel). */
 export function ReasonBar({ reason }: { reason: Reason }) {
