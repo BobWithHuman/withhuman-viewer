@@ -646,6 +646,19 @@ function toMap(data: RecordData, meta: Json): Converted {
       sheet.push(`#react-flow-id .react-flow__node.react-flow__node[data-id=${JSON.stringify(n.id)}] .generic-node-div { border-color: ${tone} !important; border-width: 2px !important; }`);
   }
 
+  // Each Call's place in its turn (1, 2, …), in the order the agent made them: a number on the
+  // node, apart from the lines, which are causes.
+  {
+    let k = 0;
+    for (const x of data.steps) {
+      if (x.kind === "prompt") { k = 0; continue; }
+      if (x.kind !== "call" && x.kind !== "group") continue;
+      k += 1;
+      const n = nodes.find((m) => stepOfNode.get(m.id) === x.id);
+      if (n?.data.withhuman) n.data.withhuman.order = k;
+    }
+  }
+
   // The way in and out as thin rows: a handle, no name, no grey band.
   const ours = nodes.map((n) => `.react-flow__node[data-id=${JSON.stringify(n.id)}]`);
   sheet.push(
