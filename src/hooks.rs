@@ -175,7 +175,15 @@ impl Agent {
         dirs.extend(python_dirs());
         if let Some(home) = &home {
             dirs.extend(
-                [".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin"].map(|d| home.join(d)),
+                [
+                    ".local/bin",
+                    ".npm-global/bin",
+                    ".bun/bin",
+                    ".cargo/bin",
+                    ".openclaw/bin",
+                    ".hermes/bin",
+                ]
+                .map(|d| home.join(d)),
             );
         }
         // A per-user Windows install (`%LOCALAPPDATA%\Programs\<name>\<Name>.exe`), which
@@ -284,6 +292,31 @@ fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command
+}
+
+/// `PATH` for the setup, which runs agents' own commands (`openclaw plugins install`, `hermes
+/// plugins enable`): an app opened from the Finder gets a short one, without the folders those
+/// commands are installed in, so they are added after it.
+fn agent_path() -> std::ffi::OsString {
+    let mut dirs: Vec<PathBuf> =
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
+    if let Some(home) = dirs::home_dir() {
+        dirs.extend(
+            [
+                ".openclaw/bin",
+                ".hermes/bin",
+                ".local/bin",
+                ".npm-global/bin",
+                ".bun/bin",
+                ".cargo/bin",
+            ]
+            .map(|d| home.join(d)),
+        );
+    }
+    dirs.extend(python_dirs());
+    let mut seen = std::collections::HashSet::new();
+    dirs.retain(|d| seen.insert(d.clone()));
+    std::env::join_paths(dirs).unwrap_or_default()
 }
 
 /// The places Python is looked for after `PATH`: an app opened from the Finder gets a short one;
@@ -582,6 +615,7 @@ fn setup(args: &[String], admin: bool) -> Result<String, String> {
             .arg(dir.join("configure.py"))
             .args(args)
             .env("PYTHONIOENCODING", "utf-8")
+            .env("PATH", agent_path())
             .output()
             .map(Ran::from)
             .map_err(|e| format!("설치를 실행하지 못했습니다: {e}"))?

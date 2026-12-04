@@ -386,6 +386,7 @@ pub fn App() -> Element {
     crate::admin::use_facts_loader(backend.clone(), state);
     use_menu(backend.clone(), state);
     use_window_place(state);
+    use_work_size(state);
     #[cfg(not(feature = "admin"))]
     live::use_live(backend.clone(), state);
     #[cfg(all(not(feature = "admin"), target_os = "macos"))]
@@ -631,6 +632,23 @@ fn use_reopen() {
         } = event
         {
             live::bring_up();
+        }
+    });
+}
+
+/// The record in a window of the record's size: whenever the work shows (the setup ended, 체험,
+/// a reopen) in a window still the setup's small one, it grows to where it was last time or the
+/// app's size. A window the person made large stays as it is.
+fn use_work_size(state: AppState) {
+    use_effect(move || {
+        if (state.screen)() == Screen::Setup {
+            return;
+        }
+        let window = dioxus::desktop::window();
+        let least = setup::work_min();
+        let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+        if size.width + 1.0 < least.width || size.height + 1.0 < least.height {
+            setup::grow(state);
         }
     });
 }

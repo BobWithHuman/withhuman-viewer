@@ -13,11 +13,11 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import useFlowStore from "@/stores/flowStore";
 import { cn } from "@/utils/utils";
-import { current } from "../bridge";
+import { current, useWithHuman } from "../bridge";
 import { useRecordPanel } from "../detail/store";
 import { fieldKey } from "../flow/convert";
 import { router } from "../router";
-import { useTour } from "./store";
+import { startTour, useTour } from "./store";
 
 type Side = "top" | "right" | "bottom" | "left";
 type Mark = {
@@ -225,6 +225,15 @@ const ready = () =>
 export function Tour() {
   const { waiting, active, step, begin, go, end } = useTour();
   const [rect, setRect] = useState<DOMRect | null>(null);
+
+  // The first launch's setup just finished (the app's shell leaves "onboard"): the tour again,
+  // whatever an earlier install of the app left of it in this web view's storage.
+  const page = useWithHuman().record?.shell?.page;
+  const [before, setBefore] = useState(page);
+  useEffect(() => {
+    if (before === "onboard" && page && page !== "onboard") startTour();
+    setBefore(page);
+  }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Wanted: wait for the canvas (and a moment for Langflow's fit and the panel's framing).
   useEffect(() => {
