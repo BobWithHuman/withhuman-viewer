@@ -4,6 +4,7 @@
 // EngineView: `send({ page: "engine", do: ... })`, handled by the app (src/ui/settings.rs). When the
 // engine is not the app's own, the app's own settings sheet holds it: one row asks for it.
 
+import { L } from "../i18n/lang";
 import { useEffect, useState } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { Badge } from "@/components/ui/badge";
@@ -19,7 +20,7 @@ import { Dot, Loading, Row, Section, Spin, useAppPage } from "./settings-parts";
 const send = (m: Record<string, unknown>) => sendUp({ page: "engine", ...m });
 
 /** The engine's parts as a person names them (the service's own name on hover). */
-const PART: Record<string, string> = { PostgreSQL: "기록 저장소", Decision: "판정", Generator: "원인 추적", Collector: "수집" };
+const PART: Record<string, string> = { get PostgreSQL() { return L("기록 저장소", "Record store"); }, get Decision() { return L("판정", "Verdict"); }, get Generator() { return L("원인 추적", "Cause tracing"); }, get Collector() { return L("수집", "Collector"); } };
 
 function Own({ d }: { d: EngineData }) {
   const [jev, setJev] = useState(d.jev);
@@ -41,16 +42,16 @@ function Own({ d }: { d: EngineData }) {
       <Section
         title={
           <>
-            이 기기 엔진
+            {L("이 기기 엔진", "This Mac's engine")}
             <Badge variant={all ? "successStatic" : "errorStatic"} size="tag" className="tabular-nums">
-              {all ? "켜짐" : `${up}/${d.parts.length}`}
+              {all ? L("켜짐", "On") : `${up}/${d.parts.length}`}
             </Badge>
           </>
         }
         action={
           <Button variant="outline" size="md" onClick={() => send({ do: "logs" })}>
             <ForwardedIconComponent name="ScrollText" className="h-4 w-4" />
-            로그
+            {L("로그", "Logs")}
           </Button>
         }
       >
@@ -62,13 +63,13 @@ function Own({ d }: { d: EngineData }) {
                 key={p.name}
                 icon={<Dot tone="err" className="mx-[5px]" />}
                 label={<span title={p.name}>{PART[p.name] ?? p.name}</span>}
-                control={busy ? <Spin /> : <span className="text-xs text-destructive">멈춤</span>}
+                control={busy ? <Spin /> : <span className="text-xs text-destructive">{L("멈춤", "Stopped")}</span>}
               />
             ))}
       </Section>
 
       <Section
-        title="판정"
+        title={L("판정", "Verdict")}
         action={
           <>
             {d.status.text && (
@@ -77,35 +78,35 @@ function Own({ d }: { d: EngineData }) {
               </span>
             )}
             <Button size="md" disabled={!ready} loading={busy} onClick={() => send({ do: "apply", jev, key: key.trim(), model, mode })}>
-              적용 · 다시 시작
+              {L("적용 · 다시 시작", "Apply · restart")}
             </Button>
           </>
         }
       >
         <Row
-          label="동작"
+          label={L("동작", "Mode")}
           sub={modeSub(mode)}
           control={<ModeSelect value={mode} onChange={setMode} disabled={busy} />}
         />
         <Row
           label="Jev"
-          sub={jev ? "호출 → api.typesafe.ai · 원인 추적" : "이 기기 규칙"}
+          sub={jev ? L("호출 → api.typesafe.ai · 원인 추적", "Calls → api.typesafe.ai · cause tracing") : L("이 기기 규칙", "This device's rules")}
           control={<Switch checked={jev} onCheckedChange={setJev} disabled={busy} aria-label="Jev" />}
         />
         {jev && (
           <>
             <Row
-              label="API 키"
-              chip={d.has_key ? <Badge variant="successStatic" size="tag">저장됨</Badge> : undefined}
+              label={L("API 키", "API key")}
+              chip={d.has_key ? <Badge variant="successStatic" size="tag">{L("저장됨", "Saved")}</Badge> : undefined}
               control={
-                <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={d.has_key ? "저장된 키 유지" : "jev_…"} disabled={busy} className="w-[260px]" />
+                <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={d.has_key ? L("저장된 키 유지", "Keep the saved key") : "jev_…"} disabled={busy} className="w-[260px]" />
               }
             />
             <Row
-              label="모델"
+              label={L("모델", "Model")}
               control={
                 <Select value={model} onValueChange={setModel} disabled={busy}>
-                  <SelectTrigger className="w-[260px]" aria-label="모델">
+                  <SelectTrigger className="w-[260px]" aria-label={L("모델", "Model")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -124,42 +125,42 @@ function Own({ d }: { d: EngineData }) {
 
       {/* What leaves this machine for the judge (withhuman-core decision's Jev request `state`),
           as the store keeps it: what the token detector finds is masked before it is stored. */}
-      <Section title="외부 전송">
+      <Section title={L("외부 전송", "Sent out")}>
         <Row
           icon={<ForwardedIconComponent name={jev ? "Globe" : "Laptop"} className="h-4 w-4 shrink-0 text-muted-foreground" />}
-          label={jev ? "api.typesafe.ai" : "없음"}
-          chip={jev ? <Badge variant="secondaryStatic" size="tag">비밀값 가림</Badge> : <Badge variant="successStatic" size="tag">이 기기 안</Badge>}
+          label={jev ? "api.typesafe.ai" : L("없음", "None")}
+          chip={jev ? <Badge variant="secondaryStatic" size="tag">{L("비밀값 가림", "Secrets masked")}</Badge> : <Badge variant="successStatic" size="tag">{L("이 기기 안", "On this device")}</Badge>}
         />
         {jev && (
           <div className="flex flex-wrap gap-1.5 px-1 pb-1 pt-2">
-            {["요청 프롬프트", "의도", "호출 내용", "도구 결과 문단", "파일 변경 줄", "실행할 코드"].map((x) => (
+            {[L("요청 프롬프트", "Request prompt"), L("의도", "Intent"), L("호출 내용", "Call contents"), L("도구 결과 문단", "Tool result paragraphs"), L("파일 변경 줄", "Changed file lines"), L("실행할 코드", "Code to run")].map((x) => (
               <Badge key={x} variant="secondaryStatic" size="tag">{x}</Badge>
             ))}
           </div>
         )}
       </Section>
 
-      <Section title="체험">
+      <Section title={L("체험", "Try it")}>
         <Row
           icon={<ForwardedIconComponent name="FlaskConical" className="h-4 w-4 shrink-0 text-muted-foreground" />}
-          label="체험 세션"
-          sub="외부 문서 → 숨은 지시 → curl | sh"
+          label={L("체험 세션", "Trial session")}
+          sub={L("외부 문서 → 숨은 지시 → curl | sh", "Outside text → hidden instruction → curl | sh")}
           control={
             <Button variant="outline" size="md" disabled={busy} onClick={() => send({ do: "try" })}>
-              실행
+              {L("실행", "Run")}
             </Button>
           }
         />
       </Section>
 
-      <Section title="위험" danger>
+      <Section title={L("위험", "Risk")} danger>
         <Row
           icon={<ForwardedIconComponent name="Trash2" className="h-4 w-4 shrink-0 text-destructive" />}
-          label="모두 제거"
-          sub="훅 · 엔진 · 기록 · 키체인 · 설정"
+          label={L("모두 제거", "Remove everything")}
+          sub={L("훅 · 엔진 · 기록 · 키체인 · 설정", "Hooks · engine · record · keychain · settings")}
           control={
             <Button variant="destructive" size="md" disabled={busy} onClick={() => (armed ? send({ do: "remove" }) : setArmed(true))}>
-              {armed ? "제거 확인" : "제거"}
+              {armed ? L("제거 확인", "Confirm remove") : L("제거", "Remove")}
             </Button>
           }
         />
@@ -172,13 +173,13 @@ function Own({ d }: { d: EngineData }) {
 function Elsewhere({ label, up }: { label: string; up: boolean }) {
   return (
     <div className="flex w-full flex-col gap-6 pb-8">
-      <Section title="엔진">
+      <Section title={L("엔진", "Engine")}>
         <Row
           icon={<Dot tone={up ? "ok" : "err"} className="mx-[5px]" />}
           label={label}
           control={
             <Button variant="outline" size="md" onClick={() => sendUp({ do: "settings" })}>
-              앱 설정
+              {L("앱 설정", "App settings")}
             </Button>
           }
         />
@@ -193,7 +194,7 @@ export default function EnginePage() {
   const own = !!shell?.own;
   return (
     <div className="flex w-full flex-col gap-6">
-      <SettingsPageHeader title="엔진" description="" />
+      <SettingsPageHeader title={L("엔진", "Engine")} description="" />
       {!shell ? <Loading /> : own ? <OwnPage d={views.engine ?? null} /> : <Elsewhere label={shell.engine.label} up={shell.engine.up} />}
     </div>
   );

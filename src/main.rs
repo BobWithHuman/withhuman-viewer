@@ -54,7 +54,17 @@ fn main() {
         std::process::exit(own::serve());
     }
     api::set_launch(std::env::args().skip(1));
-    lang::set(&prefs::Prefs::load().lang);
+    // The language picked, else the system's. The security team's app is in Korean alone.
+    let picked = prefs::Prefs::load().lang;
+    if cfg!(feature = "admin") {
+        lang::set("ko");
+    } else {
+        lang::set(if picked.is_empty() {
+            lang::from_system()
+        } else {
+            &picked
+        });
+    }
     let backend = Arc::new(api::Backend::load());
     // The developer's own engine runs whenever the app is open, and after it on a Mac.
     #[cfg(not(feature = "admin"))]

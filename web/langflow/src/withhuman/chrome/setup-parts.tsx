@@ -3,6 +3,7 @@
 // rows and top-right word) wired Mac -> agent -> engine -> Jev on a canvas, a node pressed opening
 // its controls in the panel on the right; and that panel's parts.
 
+import { L } from "../i18n/lang";
 import { Background, BaseEdge, type Edge, type EdgeProps, getBezierPath, type Node, ReactFlow, ReactFlowProvider, useReactFlow, useUpdateNodeInternals } from "@xyflow/react";
 import { type ReactNode, useEffect, useMemo } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
@@ -164,14 +165,14 @@ export function PartState({ up, idle }: { up: boolean; idle?: boolean }) {
   return (
     <span className={cn("inline-flex items-center gap-1.5", up || idle ? "text-muted-foreground" : "text-destructive")}>
       <i className={cn("h-1.5 w-1.5 rounded-full", up ? "bg-accent-emerald-foreground" : idle ? "bg-muted-foreground/40" : "bg-destructive")} />
-      {up ? "켜짐" : idle ? "대기" : "멈춤"}
+      {up ? L("켜짐", "On") : idle ? L("대기", "Waiting") : L("멈춤", "Stopped")}
     </span>
   );
 }
 /** 막기 / 지켜보기 / 기록만 as three pressed-in tabs. */
 export function ModeTabs({ value, onChange, disabled }: { value: Mode; onChange: (m: Mode) => void; disabled?: boolean }) {
   return (
-    <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1" role="radiogroup" aria-label="동작">
+    <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1" role="radiogroup" aria-label={L("동작", "Mode")}>
       {MODES.map((m) => (
         <button
           key={m.value}
@@ -189,4 +190,4 @@ export function ModeTabs({ value, onChange, disabled }: { value: Mode; onChange:
     </div>
   );
 }
-export const PART: Record<string, string> = { PostgreSQL: "기록 저장소", Decision: "판정", Generator: "원인 추적", Collector: "수집" };
+export const PART: Record<string, string> = { get PostgreSQL() { return L("기록 저장소", "Record store"); }, get Decision() { return L("판정", "Verdict"); }, get Generator() { return L("원인 추적", "Cause tracing"); }, get Collector() { return L("수집", "Collector"); } };

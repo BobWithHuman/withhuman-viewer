@@ -3,6 +3,7 @@
 // a choice as Langflow's radio option rows (`RadioGroup` in a bordered row, as the deploy dialog's
 // provider phase), and the last step as StepReview's summary (`SummaryItem` rows under a header).
 
+import { L } from "../i18n/lang";
 import type { ReactNode } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +50,7 @@ export function StepJev({ d, keyText, onKey, busy }: { d: OnboardData; keyText: 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <Label htmlFor="onboard-jev-key" className="text-sm font-medium">
-            API 키
+            {L("API 키", "API key")}
           </Label>
           <span className="font-mono text-xs text-muted-foreground">api.typesafe.ai</span>
         </div>
@@ -60,7 +61,7 @@ export function StepJev({ d, keyText, onKey, busy }: { d: OnboardData; keyText: 
             value={keyText}
             onChange={(e) => onKey(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && check()}
-            placeholder={d.kept_key ? "저장된 키" : "jev_…"}
+            placeholder={d.kept_key ? L("저장된 키", "Saved key") : "jev_…"}
             disabled={busy}
             autoFocus
             className="font-mono"
@@ -68,25 +69,25 @@ export function StepJev({ d, keyText, onKey, busy }: { d: OnboardData; keyText: 
           />
           <Button variant="outline" disabled={busy || !keyText.trim()} onClick={check} data-testid="onboard-jev-check">
             {d.jev.state === "busy" && <ForwardedIconComponent name="Loader2" className="h-4 w-4 animate-spin" />}
-            확인
+            {L("확인", "Asked")}
           </Button>
         </div>
         <div className="flex min-h-[18px] items-center gap-1.5">
-          {d.jev.state === "ok" && <Badge variant="successStatic" size="tag">{d.jev.text ?? "확인됨"}</Badge>}
+          {d.jev.state === "ok" && <Badge variant="successStatic" size="tag">{d.jev.text ?? L("확인됨", "Checked")}</Badge>}
           {d.jev.state === "err" && (
             <Badge variant="errorStatic" size="tag" className="max-w-full truncate font-mono">
-              {d.jev.text ?? "실패"}
+              {d.jev.text ?? L("실패", "Failed")}
             </Badge>
           )}
           {d.kept_key && d.jev.state === "idle" && (
             <Badge variant="secondaryStatic" size="tag" className="gap-1">
-              <ForwardedIconComponent name="KeyRound" className="h-3 w-3" />키 저장됨
+              <ForwardedIconComponent name="KeyRound" className="h-3 w-3" />{L("키 저장됨", "Key saved")}
             </Badge>
           )}
         </div>
       </div>
       <div className="flex flex-col gap-2">
-        <Label className="text-sm font-medium">모델</Label>
+        <Label className="text-sm font-medium">{L("모델", "Model")}</Label>
         <Select value={d.model} disabled={d.jev.models.length === 0} onValueChange={(m) => send({ do: "model", model: m })}>
           <SelectTrigger className="font-mono" data-testid="onboard-jev-model">
             <SelectValue />
@@ -111,11 +112,11 @@ function PythonRow() {
       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted">{tile("Terminal")}</div>
       <span className="flex-1 text-sm font-medium">Python</span>
       <Badge variant="secondaryStatic" size="tag">
-        없음
+        {L("없음", "None")}
       </Badge>
       <Button variant="outline" size="sm" onClick={() => send({ do: "python" })} data-testid="onboard-python-get">
         <ForwardedIconComponent name="Download" className="h-4 w-4" />
-        설치
+        {L("설치", "Install")}
       </Button>
     </div>
   );
@@ -139,12 +140,12 @@ export function StepAgents({ d, picked, onToggle, needPython, busy }: { d: Onboa
             </div>
             <Label htmlFor={id + "-box"} className={cn("flex min-w-0 flex-1 flex-col gap-0.5", usable(a) && "cursor-pointer")}>
               <span className="truncate text-sm font-medium">{a.name}</span>
-              <span className={cn("truncate text-xs text-muted-foreground", a.folder && "font-mono")}>{!a.found ? "없음" : a.per_folder ? (a.folder ?? "폴더") : scope(a)}</span>
+              <span className={cn("truncate text-xs text-muted-foreground", a.folder && "font-mono")}>{!a.found ? L("없음", "None") : a.per_folder ? (a.folder ?? L("폴더", "Folder")) : scope(a)}</span>
             </Label>
             {a.found && a.per_folder && (
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => send({ do: "pick", agent: a.kind })} data-testid={`onboard-folder-${a.kind}`}>
                 <ForwardedIconComponent name="FolderOpen" className="h-4 w-4" />
-                {a.folder ? "변경" : "폴더"}
+                {a.folder ? L("변경", "Change") : L("폴더", "Folder")}
               </Button>
             )}
             {a.state !== "idle" && <StateIcon state={a.state} text={a.text} />}
@@ -166,7 +167,7 @@ export function StepMode({ mode, onMode }: { mode: Mode; onMode: (m: Mode) => vo
           icon={tile(MODE_ICON[m.value])}
           name={m.label}
           sub={m.sub}
-          badge={m.value === "shadow" ? <Badge variant="secondaryStatic" size="tag">권장</Badge> : undefined}
+          badge={m.value === "shadow" ? <Badge variant="secondaryStatic" size="tag">{L("권장", "Recommended")}</Badge> : undefined}
           testid={`onboard-mode-${m.value}`}
         />
       ))}
@@ -180,26 +181,26 @@ export function StepReady({ d, mode, agents, needPython }: { d: OnboardData; mod
     <div className="flex flex-col gap-3" data-testid="onboard-ready">
       <div className="flex items-center gap-2">
         <ForwardedIconComponent name="FileStack" className="h-4 w-4 text-muted-foreground" />
-        <span className="text-sm font-medium">요약</span>
+        <span className="text-sm font-medium">{L("요약", "Summary")}</span>
       </div>
       <div>
-        <SummaryItem icon="Server" label="엔진" value="이 기기" />
-        <SummaryItem icon="Network" label="주소" value={ENGINE} />
-        <SummaryItem icon={MODE_ICON[mode]} label="동작" value={MODES.find((m) => m.value === mode)!.label} />
+        <SummaryItem icon="Server" label={L("엔진", "Engine")} value={L("이 기기", "This device")} />
+        <SummaryItem icon="Network" label={L("주소", "Address")} value={ENGINE} />
+        <SummaryItem icon={MODE_ICON[mode]} label={L("동작", "Mode")} value={MODES.find((m) => m.value === mode)!.label} />
         <SummaryItem icon="Sparkles" label="Jev" value={d.model} />
         <div className="flex items-center justify-between py-1.5">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <ForwardedIconComponent name="Bot" className="h-4 w-4" />
-            <span>에이전트</span>
+            <span>{L("에이전트", "Agents")}</span>
           </div>
           <div className="flex items-center gap-1.5">
             {agents.map((a) => (
               <AgentIcon key={a.kind} kind={a.kind} className="h-3.5 w-3.5" />
             ))}
-            <span className="text-sm font-medium tabular-nums">{agents.length || "없음"}</span>
+            <span className="text-sm font-medium tabular-nums">{agents.length || L("없음", "None")}</span>
           </div>
         </div>
-        <SummaryItem icon="Terminal" label="Python" value={d.python ? d.python : "없음"} />
+        <SummaryItem icon="Terminal" label="Python" value={d.python ? d.python : L("없음", "None")} />
       </div>
       {needPython && <PythonRow />}
     </div>

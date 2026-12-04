@@ -3,6 +3,7 @@
 // list of rows (icon, name, a state on the right). Rows: the engine's parts, Jev and its model,
 // the agents picked and Python; each with its state from `views.onboard`.
 
+import { L } from "../i18n/lang";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import ShadTooltip from "@/components/common/shadTooltipComponent";
 import { Badge } from "@/components/ui/badge";
@@ -73,20 +74,20 @@ export function StatusPanel({ d, agents, needPython, started }: {
         <div className="flex h-8 w-8 items-center justify-center rounded-md bg-muted">
           <ForwardedIconComponent name="Activity" className="h-4 w-4" />
         </div>
-        상태
+        {L("상태", "Status")}
       </div>
       <div className="flex-1 overflow-y-auto px-3 pb-3">
         <Group label="Jev" />
-        <Row icon={icon("KeyRound")} name="키" state={jev} text={d.jev.text} />
+        <Row icon={icon("KeyRound")} name={L("키", "Key")} state={jev} text={d.jev.text} />
         <Row icon={icon("Sparkles")} name={d.model} mono />
-        <Group label="에이전트" />
+        <Group label={L("에이전트", "Agents")} />
         {agents.length === 0 ? (
-          <Row icon={icon("Bot")} name="없음" />
+          <Row icon={icon("Bot")} name={L("없음", "None")} />
         ) : (
           agents.map((a) => <Row key={a.kind} icon={<AgentIcon kind={a.kind} />} name={a.name} state={a.state} text={a.text} />)
         )}
-        {needPython && <Row icon={icon("Terminal")} name="Python" aside={<Badge variant="secondaryStatic" size="tag">없음</Badge>} />}
-        <Group label={d.parts.length ? `엔진 ${up}/${d.parts.length}` : "엔진"} />
+        {needPython && <Row icon={icon("Terminal")} name="Python" aside={<Badge variant="secondaryStatic" size="tag">{L("없음", "None")}</Badge>} />}
+        <Group label={d.parts.length ? L(`엔진 ${up}/${d.parts.length}`, `Engine ${up}/${d.parts.length}`) : L("엔진", "Engine")} />
         {d.parts.map((p) => (
           <Row key={p.name} icon={icon("Box")} name={PART[p.name] ?? p.name} state={part(p.up)} text={d.run.state === "err" ? d.run.text : null} />
         ))}

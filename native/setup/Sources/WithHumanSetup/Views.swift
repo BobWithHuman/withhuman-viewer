@@ -37,10 +37,10 @@ struct SetupView: View {
 extension Step {
     var title: String {
         switch self {
-        case .welcome, .jev: "Jev 키"
-        case .agents: "에이전트"
-        case .mode: "동작"
-        case .install: "설치"
+        case .welcome, .jev: T("Jev 키", "Jev key")
+        case .agents: T("에이전트", "Agents")
+        case .mode: T("동작", "Mode")
+        case .install: T("설치", "Install")
         }
     }
     var symbol: String {
@@ -82,7 +82,7 @@ struct StateMark: View {
     var text: String? = nil
     var body: some View {
         switch phase {
-        case .idle: Text("대기").foregroundStyle(.tertiary)
+        case .idle: Text(T("대기", "Waiting")).foregroundStyle(.tertiary)
         case .busy: ProgressView().controlSize(.small)
         case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .err:
@@ -103,34 +103,34 @@ struct JevStep: View {
         @Bindable var s = s
         Form {
             Section {
-                LabeledContent("API 키") {
+                LabeledContent(T("API 키", "API key")) {
                     HStack(spacing: 8) {
-                        SecureField("", text: $s.key, prompt: Text(s.keptKey ? "저장된 키" : "jev_…"))
+                        SecureField("", text: $s.key, prompt: Text(s.keptKey ? T("저장된 키", "Saved key") : "jev_…"))
                             .textFieldStyle(.roundedBorder)
                             .font(.system(.body, design: .monospaced))
                             .focused($focused)
                             .onSubmit { s.checkKey() }
                             .onChange(of: s.key) { if s.jev != .busy { s.jev = .idle } }
                             .frame(width: 250)
-                        Button("확인") { s.checkKey() }
+                        Button(T("확인", "Check")) { s.checkKey() }
                             .disabled(s.key.isEmpty || s.jev == .busy)
                     }
                 }
-                LabeledContent("상태") {
+                LabeledContent(T("상태", "Status")) {
                     switch s.jev {
-                    case .idle: Text(s.keptKey ? "저장됨" : "–").foregroundStyle(.secondary)
+                    case .idle: Text(s.keptKey ? T("저장됨", "Saved") : "–").foregroundStyle(.secondary)
                     case .busy: ProgressView().controlSize(.small)
-                    case .ok: Label(s.jevText ?? "확인됨", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    case .err: Label(s.jevText ?? "실패", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                    case .ok: Label(s.jevText ?? T("확인됨", "Checked"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    case .err: Label(s.jevText ?? T("실패", "Failed"), systemImage: "xmark.octagon.fill").foregroundStyle(.red)
                     }
                 }
-                Picker("모델", selection: Binding(get: { s.model }, set: { s.pickModel($0) })) {
+                Picker(T("모델", "Model"), selection: Binding(get: { s.model }, set: { s.pickModel($0) })) {
                     ForEach(s.models.isEmpty ? [s.model] : s.models, id: \.self) { Text($0).tag($0) }
                 }
                 .disabled(s.models.isEmpty)
             } footer: {
                 HStack(spacing: 4) {
-                    Text("키 발급:")
+                    Text(T("키 발급:", "Get a key:"))
                     Link("api.typesafe.ai", destination: URL(string: "https://api.typesafe.ai")!)
                 }
                 .font(.caption)
@@ -150,13 +150,13 @@ struct AgentsStep: View {
         let found = s.agents.filter(\.found)
         let missing = s.agents.filter { !$0.found }
         Form {
-            Section("이 Mac") {
-                if found.isEmpty { Text("없음").foregroundStyle(.secondary) }
+            Section(T("이 Mac", "This Mac")) {
+                if found.isEmpty { Text(T("없음", "None")).foregroundStyle(.secondary) }
                 ForEach(found) { a in AgentRow(a: a) }
             }
             if !missing.isEmpty {
                 Section {
-                    DisclosureGroup("설치되지 않음 \(missing.count)", isExpanded: $showMissing) {
+                    DisclosureGroup(T("설치되지 않음 \(missing.count)", "Not installed \(missing.count)"), isExpanded: $showMissing) {
                         ForEach(missing) { a in
                             HStack(spacing: 10) {
                                 AgentMark(kind: a.kind, found: false)
@@ -170,9 +170,9 @@ struct AgentsStep: View {
             if s.python == nil && !s.chosen.isEmpty {
                 Section {
                     LabeledContent {
-                        Button("설치…") { s.send(["do": "python"]) }
+                        Button(T("설치…", "Install…")) { s.send(["do": "python"]) }
                     } label: {
-                        Label("Python 3.8 이상", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Label(T("Python 3.8 이상", "Python 3.8 or later"), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
                 }
             }
@@ -188,7 +188,7 @@ struct AgentRow: View {
             AgentMark(kind: a.kind, found: true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(a.name)
-                Text(a.perFolder ? (a.folder ?? "폴더 없음") : a.perProfile ? "프로필" : "모든 폴더")
+                Text(a.perFolder ? (a.folder ?? T("폴더 없음", "No folder")) : a.perProfile ? T("프로필", "Profile") : T("모든 폴더", "All folders"))
                     .font(.system(.caption, design: a.folder != nil ? .monospaced : .default))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -196,7 +196,7 @@ struct AgentRow: View {
             }
             Spacer()
             if a.perFolder {
-                Button(a.folder == nil ? "폴더 선택…" : "변경…") { s.pickFolder(a.kind) }
+                Button(a.folder == nil ? T("폴더 선택…", "Choose folder…") : T("변경…", "Change…")) { s.pickFolder(a.kind) }
                     .controlSize(.small)
                     .disabled(s.started)
             }
@@ -262,7 +262,7 @@ struct ModeStep: View {
                 .labelsHidden()
                 .disabled(s.started)
             } footer: {
-                Text("설정에서 바꿀 수 있음").font(.caption).foregroundStyle(.secondary)
+                Text(T("설정에서 바꿀 수 있음", "Can be changed in Settings")).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -275,11 +275,11 @@ struct InstallStep: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("엔진") {
+                LabeledContent(T("엔진", "Engine")) {
                     StateMark(phase: s.run == .err ? .err : s.run == .idle ? .idle : s.parts.allSatisfy(\.up) && s.run == .ok ? .ok : .busy, text: s.runText)
                 }
             }
-            Section("훅") {
+            Section(T("훅", "Hooks")) {
                 ForEach(s.chosen) { a in
                     LabeledContent {
                         StateMark(phase: a.phase, text: a.text)
@@ -292,8 +292,8 @@ struct InstallStep: View {
                 }
             }
             Section {
-                LabeledContent("동작", value: s.mode.label)
-                LabeledContent("Jev 모델", value: s.model)
+                LabeledContent(T("동작", "Mode"), value: s.mode.label)
+                LabeledContent(T("Jev 모델", "Jev model"), value: s.model)
             }
         }
     }
@@ -306,9 +306,9 @@ struct Foot: View {
     var body: some View {
         HStack {
             if s.step == .install && s.done {
-                Button("체험 실행") { s.open(trying: true) }
+                Button(T("체험 실행", "Try it")) { s.open(trying: true) }
             } else if s.step > .jev && !(s.step == .install && !s.failed) {
-                Button("뒤로") { s.go(Step(rawValue: s.step.rawValue - 1)!) }
+                Button(T("뒤로", "Back")) { s.go(Step(rawValue: s.step.rawValue - 1)!) }
                     .keyboardShortcut(.cancelAction)
             }
             Spacer()
@@ -324,15 +324,15 @@ struct Foot: View {
     @ViewBuilder var primary: some View {
         switch s.step {
         case .welcome, .jev:
-            Button("계속") { s.go(.agents) }.disabled(!s.jevReady)
+            Button(T("계속", "Continue")) { s.go(.agents) }.disabled(!s.jevReady)
         case .agents:
-            Button("계속") { s.go(.mode) }.disabled(s.chosen.isEmpty || s.python == nil)
+            Button(T("계속", "Continue")) { s.go(.mode) }.disabled(s.chosen.isEmpty || s.python == nil)
         case .mode:
-            Button("설치") { s.go(.install); s.start() }
+            Button(T("설치", "Install")) { s.go(.install); s.start() }
         case .install:
-            if s.done { Button("기록 열기") { s.open(trying: false) } }
-            else if s.failed { Button("다시 시도") { s.start() } }
-            else { Button("설치 중…") {}.disabled(true) }
+            if s.done { Button(T("기록 열기", "Open the record")) { s.open(trying: false) } }
+            else if s.failed { Button(T("다시 시도", "Try again")) { s.start() } }
+            else { Button(T("설치 중…", "Installing…")) {}.disabled(true) }
         }
     }
 }

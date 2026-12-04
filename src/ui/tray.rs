@@ -10,7 +10,7 @@ use dioxus::desktop::muda::{Menu, MenuItem, PredefinedMenuItem};
 use dioxus::desktop::trayicon::{Icon, TrayIcon, TrayIconBuilder};
 use dioxus::prelude::*;
 
-use super::live::{DENIED, REVIEWED, bring_up, clip};
+use super::live::{bring_up, clip, denied, reviewed};
 use super::{AppState, Load, Mode, Screen};
 use crate::model::Session;
 
@@ -50,7 +50,7 @@ pub fn summary(list: &[Session], up: bool, since: i64) -> Summary {
             .map(|s| {
                 let title = Some(s.title())
                     .filter(|t| !t.trim().is_empty())
-                    .unwrap_or("세션");
+                    .unwrap_or(crate::lang::t("세션", "Session"));
                 (s.id.clone(), clip(title, 40))
             })
             .collect(),
@@ -72,15 +72,20 @@ fn menu(s: &Summary) -> Menu {
     let _ = menu.append_items(&[
         &line(
             if s.up {
-                "엔진 켜짐"
+                crate::lang::t("엔진 켜짐", "Engine on")
             } else {
-                "엔진 꺼짐"
+                crate::lang::t("엔진 꺼짐", "Engine down")
             }
             .into(),
         ),
         &line(format!(
-            "오늘 호출 {} · {DENIED} {} · {REVIEWED} {}",
-            s.calls, s.denied, s.reviewed
+            "{} {} · {} {} · {} {}",
+            crate::lang::t("오늘 호출", "Calls today"),
+            s.calls,
+            denied(),
+            s.denied,
+            reviewed(),
+            s.reviewed
         )),
         &PredefinedMenuItem::separator(),
     ]);
@@ -96,10 +101,15 @@ fn menu(s: &Summary) -> Menu {
         let _ = menu.append(&PredefinedMenuItem::separator());
     }
     let _ = menu.append_items(&[
-        &MenuItem::with_id(SHOW, "기록 열기", true, None),
-        &MenuItem::with_id(SETTINGS, "설정…", true, None),
+        &MenuItem::with_id(
+            SHOW,
+            crate::lang::t("기록 열기", "Open the record"),
+            true,
+            None,
+        ),
+        &MenuItem::with_id(SETTINGS, crate::lang::t("설정…", "Settings…"), true, None),
         &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::quit(Some("종료")),
+        &PredefinedMenuItem::quit(Some(crate::lang::t("종료", "Quit"))),
     ]);
     menu
 }
@@ -185,9 +195,9 @@ pub fn use_tray(state: AppState) {
         }
         let mut tray = tray.borrow_mut();
         let tooltip = if now.up {
-            "WithHuman · 엔진 켜짐"
+            crate::lang::t("WithHuman · 엔진 켜짐", "WithHuman · engine on")
         } else {
-            "WithHuman · 엔진 꺼짐"
+            crate::lang::t("WithHuman · 엔진 꺼짐", "WithHuman · engine down")
         };
         match tray.as_ref() {
             Some(t) => {

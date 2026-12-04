@@ -28,57 +28,93 @@ pub fn build() -> Menu {
         "WithHuman Viewer",
         true,
         &[
-            &PredefinedMenuItem::about(Some("WithHuman Viewer에 관하여"), Some(about)),
+            &PredefinedMenuItem::about(
+                Some(crate::lang::t(
+                    "WithHuman Viewer에 관하여",
+                    "About WithHuman",
+                )),
+                Some(about),
+            ),
             &PredefinedMenuItem::separator(),
-            &item(CHECK_UPDATES, "업데이트 확인…", None),
-            &item(SETTINGS, "설정…", Some("CmdOrCtrl+Comma")),
+            &item(
+                CHECK_UPDATES,
+                crate::lang::t("업데이트 확인…", "Check for Updates…"),
+                None,
+            ),
+            &item(
+                SETTINGS,
+                crate::lang::t("설정…", "Settings…"),
+                Some("CmdOrCtrl+Comma"),
+            ),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::hide(Some("WithHuman Viewer 가리기")),
-            &PredefinedMenuItem::hide_others(Some("기타 가리기")),
-            &PredefinedMenuItem::show_all(Some("모두 보기")),
+            &PredefinedMenuItem::hide(Some(crate::lang::t(
+                "WithHuman Viewer 가리기",
+                "Hide WithHuman",
+            ))),
+            &PredefinedMenuItem::hide_others(Some(crate::lang::t("기타 가리기", "Hide Others"))),
+            &PredefinedMenuItem::show_all(Some(crate::lang::t("모두 보기", "Show All"))),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::quit(Some("WithHuman Viewer 종료")),
+            &PredefinedMenuItem::quit(Some(crate::lang::t(
+                "WithHuman Viewer 종료",
+                "Quit WithHuman",
+            ))),
         ],
     )
     .expect("app menu");
     let edit = Submenu::with_items(
-        "편집",
+        crate::lang::t("편집", "Edit"),
         true,
         &[
-            &PredefinedMenuItem::undo(Some("실행 취소")),
-            &PredefinedMenuItem::redo(Some("실행 복귀")),
+            &PredefinedMenuItem::undo(Some(crate::lang::t("실행 취소", "Undo"))),
+            &PredefinedMenuItem::redo(Some(crate::lang::t("실행 복귀", "Redo"))),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::cut(Some("오려두기")),
-            &PredefinedMenuItem::copy(Some("복사하기")),
-            &PredefinedMenuItem::paste(Some("붙여넣기")),
-            &PredefinedMenuItem::select_all(Some("모두 선택")),
+            &PredefinedMenuItem::cut(Some(crate::lang::t("오려두기", "Cut"))),
+            &PredefinedMenuItem::copy(Some(crate::lang::t("복사하기", "Copy"))),
+            &PredefinedMenuItem::paste(Some(crate::lang::t("붙여넣기", "Paste"))),
+            &PredefinedMenuItem::select_all(Some(crate::lang::t("모두 선택", "Select All"))),
             &PredefinedMenuItem::separator(),
-            &item(SEARCH, "세션 검색", Some("CmdOrCtrl+F")),
+            &item(
+                SEARCH,
+                crate::lang::t("세션 검색", "Search Sessions"),
+                Some("CmdOrCtrl+F"),
+            ),
         ],
     )
     .expect("edit menu");
     let view = Submenu::with_items(
-        "보기",
+        crate::lang::t("보기", "View"),
         true,
         &[
             &PredefinedMenuItem::separator(),
-            &item(FIT, "전체 보기", Some("CmdOrCtrl+0")),
-            &item(RELOAD, "새로고침", Some("CmdOrCtrl+R")),
+            &item(
+                FIT,
+                crate::lang::t("전체 보기", "Fit All"),
+                Some("CmdOrCtrl+0"),
+            ),
+            &item(
+                RELOAD,
+                crate::lang::t("새로고침", "Reload"),
+                Some("CmdOrCtrl+R"),
+            ),
             &PredefinedMenuItem::separator(),
-            &item(DEMO, "데모 데이터 보기/끄기", None),
+            &item(
+                DEMO,
+                crate::lang::t("데모 데이터 보기/끄기", "Demo Data On/Off"),
+                None,
+            ),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::fullscreen(Some("전체 화면")),
+            &PredefinedMenuItem::fullscreen(Some(crate::lang::t("전체 화면", "Full Screen"))),
         ],
     )
     .expect("view menu");
     let window = Submenu::with_items(
-        "윈도우",
+        crate::lang::t("윈도우", "Window"),
         true,
         &[
-            &PredefinedMenuItem::minimize(Some("최소화")),
-            &PredefinedMenuItem::maximize(Some("확대/축소")),
+            &PredefinedMenuItem::minimize(Some(crate::lang::t("최소화", "Minimize"))),
+            &PredefinedMenuItem::maximize(Some(crate::lang::t("확대/축소", "Zoom"))),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::close_window(Some("닫기")),
+            &PredefinedMenuItem::close_window(Some(crate::lang::t("닫기", "Close"))),
         ],
     )
     .expect("window menu");
