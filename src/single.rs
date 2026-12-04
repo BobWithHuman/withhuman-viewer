@@ -4,6 +4,7 @@
 //! it writes in the app's folder, checked to be this same program before it is acted on.
 
 use std::path::PathBuf;
+#[cfg(target_os = "macos")]
 use std::process::Command;
 use std::time::Duration;
 
@@ -22,7 +23,7 @@ fn same_program(pid: u32) -> bool {
     let Some(name) = own_name() else {
         return false;
     };
-    Command::new("ps")
+    crate::hooks::system_command("ps")
         .args(["-p", &pid.to_string(), "-o", "comm="])
         .output()
         .ok()
@@ -40,7 +41,9 @@ pub fn take(replace: bool) {
         .filter(|&pid| pid != me && same_program(pid));
     if let Some(pid) = running {
         if replace {
-            let _ = Command::new("kill").arg(pid.to_string()).status();
+            let _ = crate::hooks::system_command("kill")
+                .arg(pid.to_string())
+                .status();
             for _ in 0..30 {
                 if !same_program(pid) {
                     break;

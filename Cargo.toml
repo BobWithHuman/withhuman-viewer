@@ -1,6 +1,6 @@
 [package]
 name = "withhuman-viewer"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2024"
 license = "MIT"
 rust-version = "1.88"
@@ -28,7 +28,6 @@ dioxus = { version = "0.7.10", features = ["desktop"] }
 tokio = { version = "1", features = ["time", "rt", "macros", "sync"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 rfd = "0.17.2"
-keyring = { version = "3.6.3", features = ["apple-native", "windows-native"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -74,3 +73,7 @@ icons = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/
 
 [package.metadata.packager.macos]
 minimumSystemVersion = "11.0"
+
+# The system keychain on a Mac and on Windows; on Linux the secrets are a file (src/settings.rs).
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native", "windows-native"] }

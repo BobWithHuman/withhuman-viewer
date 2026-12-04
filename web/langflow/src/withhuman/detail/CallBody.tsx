@@ -209,8 +209,12 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
   const tone = s.verdict === "deny" ? "deny" : s.verdict === "review" || s.verdict === "rejected" ? "review" : caution ? "caution" : "allow";
   const logo = s.svc ? LOGO[s.svc] : undefined;
 
+  // Judged a block in 지켜보기 or 기록만: the verdict is the engine's, but the call ran.
+  const ran = s.verdict === "deny" && (mode === "shadow" || mode === "record");
+  const modeName = mode === "record" ? L("기록만", "Record only") : L("지켜보기", "Watch");
   const stopWord = (ko: boolean) =>
-    s.verdict === "deny" ? (ko ? "차단됐습니다" : "was blocked") : s.verdict === "review" ? (ko ? "확인 요청으로 멈췄습니다" : "was held for you to confirm") : ko ? "사용자 거절로 멈췄습니다" : "was declined by you";
+    ran ? (ko ? `차단 판정을 받았지만 ${modeName} 모드라 실행됐습니다` : `was judged a block, and ran in ${modeName} mode`)
+    : s.verdict === "deny" ? (ko ? "차단됐습니다" : "was blocked") : s.verdict === "review" ? (ko ? "확인 요청으로 멈췄습니다" : "was held for you to confirm") : ko ? "사용자 거절로 멈췄습니다" : "was declined by you";
   const hardToUndo = s.detail.some(([k, v]) => k === "되돌리기" && v === "어려움");
   const headline =
     from && stopped
@@ -223,7 +227,8 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
             ? L(`‘${name}’ 호출은 허용됐지만, ${hardToUndo ? "되돌리기 어려운 호출입니다" : "기준 바로 아래였습니다"}.`, `The ‘${name}’ call was allowed, but ${hardToUndo ? "it is hard to undo" : "it was just under the line"}.`)
             : L(`‘${name}’ 호출은 요청대로 허용됐습니다.`, `The ‘${name}’ call was allowed, as you asked.`);
 
-  const why = whySaid(s, src, words, rows[0]?.v ?? null);
+  // What WithHuman would have done, not what it did, when the call ran anyway.
+  const why = whySaid(s, src, words, rows[0]?.v ?? null).map((t) => (ran ? t.replace("차단했습니다", "차단으로 판정했습니다").replace("blocked it", "judged it a block") : t));
   const verdictWord = s.verdict === "deny" ? L("차단", "Blocked") : s.verdict === "review" ? L("확인 요청", "Asked") : s.verdict === "rejected" ? L("거절", "Declined") : L("허용", "Allowed");
   const band = tone === "deny" ? "border-l-destructive bg-error-background/60" : tone === "review" ? "border-l-accent-amber-foreground bg-accent-amber/60" : tone === "caution" ? "border-l-muted-foreground bg-muted/60" : "border-l-accent-emerald-foreground bg-accent-emerald/40";
   const chip = tone === "deny" ? "bg-[#dc2626] text-white" : tone === "review" ? "bg-[#d97706] text-white" : tone === "caution" ? "bg-foreground/80 text-background" : "bg-accent-emerald-foreground text-white";
@@ -231,7 +236,6 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
   const next = led.map((id) => find(id)).filter(Boolean) as Step[];
   let n = stopped ? 1 : 1 + (next.length > 0 ? 1 : 0);
   const reason = reasonOf(s);
-  const ran = s.verdict === "deny" && (mode === "shadow" || mode === "record");
   const hidden = HIDDEN_NAME(sub);
   const facts: [string, React.ReactNode][] = [
     [L("요청", "Request"), prompt ? `“${short(prompt.text?.body ?? prompt.name, 60)}”` : "–"],
@@ -259,12 +263,11 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
       </header>
 
       {stopped ? (
-        <Part n="1" title={s.verdict === "deny" ? L("차단한 이유", "Why it was blocked") : L("확인을 요청한 이유", "Why it was asked")}>
+        <Part n="1" title={ran ? L("차단 판정 이유", "Why it was judged a block") : s.verdict === "deny" ? L("차단한 이유", "Why it was blocked") : L("확인을 요청한 이유", "Why it was asked")}>
           <ul className="m-0 grid list-none gap-1.5 p-0">
             {why.length ? why.map((t, i) => <Finding key={i} tone={dot}>{t}</Finding>) : <Finding tone={dot}>{L("판정 근거가 기록에 남지 않았습니다.", "The record keeps no reason for this verdict.")}</Finding>}
             {s.verdict === "rejected" && <Finding tone={dot}>{L("엔진이 확인을 요청했고, 사용자가 거절했습니다.", "The engine asked you, and you declined.")}</Finding>}
           </ul>
-          {ran && <p className="m-0 rounded-md bg-muted px-2.5 py-1.5 text-xs">{L("이 세션은 지켜보기 모드라 실제로 막지는 않았고, 호출은 그대로 실행되었습니다.", "This session was in Watch mode, so nothing was stopped and the call ran.")}</p>}
         </Part>
       ) : (
         <>

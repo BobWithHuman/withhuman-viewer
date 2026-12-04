@@ -414,3 +414,82 @@ jobs:
         run: |
           gh release upload "$GITHUB_REF_NAME" "dist/$INSTALLER" ${STABLE:+"dist/$STABLE"} \
             "dist/SHA256SUMS-windows-${{ matrix.app }}"
+
+  # The personal app for Linux, each architecture on its own runner: an AppImage and a .deb, with
+  # copies under names that stay the same from one release to the next (for the download links).
+  linux:
+    name: Linux personal app (${{ matrix.arch }})
+    needs: personal-release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install WebKitGTK and GTK
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev \
+            libayatana-appindicator3-dev libssl-dev librsvg2-dev patchelf file
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-${{ matrix.arch }}
+
+      - name: Install cargo-packager
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-packager@0.11.8
+
+      - name: Package the AppImage and the .deb
+        env:
+          # PostgreSQL is fetched from GitHub's releases while the engine builds (put inside it).
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          scripts/package-linux.sh
+          cd dist
+          appimage=$(ls WithHuman-Personal_*.AppImage)
+          deb=$(ls WithHuman-Personal_*.deb)
+          cp "$appimage" "WithHuman-Personal-Linux-${{ matrix.arch }}.AppImage"
+          sha256sum "$appimage" "$deb" "WithHuman-Personal-Linux-${{ matrix.arch }}.AppImage" \
+            > "SHA256SUMS-linux-${{ matrix.arch }}"
+          echo "APPIMAGE=$appimage" >> "$GITHUB_ENV"
+          echo "DEB=$deb" >> "$GITHUB_ENV"
+
+      - name: Attest the build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.AppImage
+            dist/*.deb
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: withhuman-linux-${{ matrix.arch }}
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/SHA256SUMS-linux-*
+          retention-days: 14
+
+      - name: Add them to the draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" "dist/$APPIMAGE" "dist/$DEB" \
+            "dist/WithHuman-Personal-Linux-${{ matrix.arch }}.AppImage" \
+            "dist/SHA256SUMS-linux-${{ matrix.arch }}"

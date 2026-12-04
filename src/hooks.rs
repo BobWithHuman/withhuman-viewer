@@ -175,7 +175,15 @@ impl Agent {
         dirs.extend(python_dirs());
         if let Some(home) = &home {
             dirs.extend(
-                [".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin"].map(|d| home.join(d)),
+                [
+                    ".local/bin",
+                    ".npm-global/bin",
+                    ".bun/bin",
+                    ".cargo/bin",
+                    ".openclaw/bin",
+                    ".hermes/bin",
+                ]
+                .map(|d| home.join(d)),
             );
         }
         // A per-user Windows install (`%LOCALAPPDATA%\Programs\<name>\<Name>.exe`), which
@@ -283,13 +291,87 @@ fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+    outside_appimage(&mut command);
     command
+}
+
+/// A program of the system's, run as from a terminal (see `outside_appimage`).
+#[cfg_attr(any(feature = "admin", windows), allow(dead_code))]
+pub fn system_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    outside_appimage(&mut command);
+    command
+}
+
+/// Run from an AppImage, the app's own libraries and programs come first in `LD_LIBRARY_PATH`
+/// and `PATH`; a program of the system's (Python, an agent's command, systemctl) is run without
+/// them, as it would be from a terminal, so it loads its own libraries.
+pub fn outside_appimage(command: &mut Command) {
+    let Some(appdir) = std::env::var_os("APPDIR").filter(|_| cfg!(target_os = "linux")) else {
+        return;
+    };
+    let inside = |p: &Path| p.starts_with(&appdir);
+    for name in [
+        "LD_LIBRARY_PATH",
+        "PATH",
+        "XDG_DATA_DIRS",
+        "GSETTINGS_SCHEMA_DIR",
+    ] {
+        let Some(value) = std::env::var_os(name) else {
+            continue;
+        };
+        let kept: Vec<PathBuf> = std::env::split_paths(&value)
+            .filter(|p| !inside(p))
+            .collect();
+        if kept.is_empty() {
+            command.env_remove(name);
+        } else if let Ok(joined) = std::env::join_paths(kept) {
+            command.env(name, joined);
+        }
+    }
+    for name in [
+        "PYTHONHOME",
+        "PYTHONPATH",
+        "GTK_PATH",
+        "GIO_MODULE_DIR",
+        "GDK_PIXBUF_MODULE_FILE",
+    ] {
+        command.env_remove(name);
+    }
+}
+
+/// `PATH` for the setup, which runs agents' own commands (`openclaw plugins install`, `hermes
+/// plugins enable`): an app opened from the Finder gets a short one, without the folders those
+/// commands are installed in, so they are added after it.
+fn agent_path() -> std::ffi::OsString {
+    let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
+    let mut dirs: Vec<PathBuf> =
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .filter(|d| !appdir.as_ref().is_some_and(|a| d.starts_with(a)))
+            .collect();
+    if let Some(home) = dirs::home_dir() {
+        dirs.extend(
+            [
+                ".openclaw/bin",
+                ".hermes/bin",
+                ".local/bin",
+                ".npm-global/bin",
+                ".bun/bin",
+                ".cargo/bin",
+            ]
+            .map(|d| home.join(d)),
+        );
+    }
+    dirs.extend(python_dirs());
+    let mut seen = std::collections::HashSet::new();
+    dirs.retain(|d| seen.insert(d.clone()));
+    std::env::join_paths(dirs).unwrap_or_default()
 }
 
 /// The places Python is looked for after `PATH`: an app opened from the Finder gets a short one;
 /// on Windows, where python.org's installer puts it, for the user and for everyone.
 fn python_dirs() -> Vec<PathBuf> {
-    if !cfg!(windows) {
+    if cfg!(target_os = "macos") {
         return [
             "/opt/homebrew/bin",
             "/usr/local/bin",
@@ -298,6 +380,12 @@ fn python_dirs() -> Vec<PathBuf> {
         ]
         .map(PathBuf::from)
         .to_vec();
+    }
+    // Linux: where the distribution and a local build put it; a Mac's folders are not looked in
+    // (a Linux machine that shows the Mac's files, as a virtual machine on one does, would run
+    // the Mac's Python on the Mac).
+    if !cfg!(windows) {
+        return ["/usr/local/bin", "/usr/bin"].map(PathBuf::from).to_vec();
     }
     let bases = [
         std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs/Python")),
@@ -582,6 +670,7 @@ fn setup(args: &[String], admin: bool) -> Result<String, String> {
             .arg(dir.join("configure.py"))
             .args(args)
             .env("PYTHONIOENCODING", "utf-8")
+            .env("PATH", agent_path())
             .output()
             .map(Ran::from)
             .map_err(|e| format!("설치를 실행하지 못했습니다: {e}"))?
@@ -964,11 +1053,17 @@ fn found_agent(agent: Agent, folder: &Path) -> Option<Install> {
 
 /// The user's setup of an agent set up in its own profile.
 fn found_profile(agent: Agent) -> Option<Install> {
-    let dir = agent.profile_dir()?;
+    // OpenClaw installs the plugin into extensions/withhuman from the staged folder, which may
+    // be gone since: the plugin it runs is what counts.
+    let installed = (agent == Agent::OpenClaw)
+        .then(|| agent.profile_dir())
+        .flatten()
+        .and_then(|d| Some(d.parent()?.join("extensions/withhuman")));
+    let dir = installed
+        .into_iter()
+        .chain(agent.profile_dir())
+        .find(|d| d.join("withhuman-hook.py").is_file())?;
     let hook = dir.join("withhuman-hook.py");
-    if !hook.is_file() {
-        return None;
-    }
     let engine = std::fs::read_to_string(dir.join("server"))
         .ok()
         .and_then(|t| address_in(&t));
