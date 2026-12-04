@@ -12,7 +12,13 @@ changed for it (21, each marked `withhuman:`) are listed further down.
 npm ci --ignore-scripts
 npm run build:single      # -> dist/index.html (one file, everything inlined)
 npm run dev:single        # same setup on the Vite dev server
+npm run build:site        # the same, English by default: withhuman.org/demo
 ```
+
+Opened on its own the page shows a demo session (`types.ts`; in English `demo-en.ts`, its first
+turn only). `?lang=en|ko` in the address picks the language. `?embed` shows no session until the
+host page renders one (the landing's demo), keeps the record panel closed until a node is pressed
+and fits the canvas each time the session grows.
 
 `npm run build` / `npm start` still build and serve plain Langflow (browser
 router, real backend through the Vite proxy).
