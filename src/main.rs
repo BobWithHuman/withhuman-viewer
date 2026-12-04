@@ -68,7 +68,8 @@ fn main() {
     let backend = Arc::new(api::Backend::load());
     // The developer's own engine runs whenever the app is open, and after it on a Mac.
     #[cfg(not(feature = "admin"))]
-    if backend.settings().engine == settings::Engine::Own {
+    // Unless the person turned it off (menu bar or 엔진 menu): then it waits for them.
+    if backend.settings().engine == settings::Engine::Own && !own::paused() {
         std::thread::spawn(|| {
             if let Err(e) = own::ensure_started() {
                 eprintln!("withhuman engine: {e}");

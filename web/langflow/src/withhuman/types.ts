@@ -259,6 +259,8 @@ export interface Shell {
     label: string; up: boolean; jev: boolean; jev_on?: boolean; has_key?: boolean;
     /** What the engine does with its verdicts: `enforce`, `shadow` or `record`. */
     mode?: string;
+    /** Turned off by the person: not running, the hooks letting calls through. */
+    paused?: boolean;
     /** Why the record cannot be read: no engine chosen, the app's own off, another out of reach. */
     reason?: "unset" | "off" | "down" | null;
   };

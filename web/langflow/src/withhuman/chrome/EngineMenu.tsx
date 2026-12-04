@@ -5,7 +5,7 @@
 // menu — 키 등록 (Jev picked, no key kept; amber) and 훅 연결 (no agent's hook set up; red).
 // 둘러보기 plays the first session's tour again (tour/).
 
-import { ChevronsUpDown, Eye, Hand, Inbox } from "lucide-react";
+import { ChevronsUpDown, Eye, Hand, Inbox, PowerOff } from "lucide-react";
 import ThemeButtons from "@/components/core/appHeaderComponent/components/ThemeButtons";
 import {
   HeaderMenu,
@@ -29,8 +29,9 @@ export function EngineMenu() {
   const shell = record?.shell;
   const engine = shell?.engine ?? { label: L("엔진", "Engine"), up: false, jev: false };
   const mode = modeOf(engine.mode);
-  const ModeIcon = MODE_ICON[mode];
-  const modeLabel = MODES.find((m) => m.value === mode)!.label;
+  const paused = engine.paused === true;
+  const ModeIcon = paused ? PowerOff : MODE_ICON[mode];
+  const modeLabel = paused ? "엔진 꺼둠" : MODES.find((m) => m.value === mode)!.label;
   const agents = shell?.agents ?? [];
   const openEngine = () => (shell?.own ? navigate(PAGES.engine) : send({ do: "settings" }));
   // Jev picked with no key: from the 엔진 page's data while it was open, else from the shell when
@@ -53,7 +54,7 @@ export function EngineMenu() {
           {nudge && (
             <i className={cn("absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-background", nudge)} data-testid="engine-menu-nudge" />
           )}
-          <ModeIcon className="h-[15px] w-[15px] text-muted-foreground" />
+          <ModeIcon className={cn("h-[15px] w-[15px]", paused ? "text-destructive" : "text-muted-foreground")} />
           <span className="text-sm text-foreground" data-testid="engine-mode">{modeLabel}</span>
           <ChevronsUpDown className="h-[14px] w-[14px] text-muted-foreground group-hover:text-primary" />
         </div>
@@ -85,6 +86,11 @@ export function EngineMenu() {
             <HeaderMenuItemButton onClick={() => navigate(PAGES.hooks)} icon="Webhook">
               <span data-testid="menu_hooks_button">{L("훅", "Hooks")}</span>
             </HeaderMenuItemButton>
+            {shell?.own && (
+              <HeaderMenuItemButton onClick={() => send({ do: "engine_power", on: paused })} icon="Power">
+                <span data-testid="menu_engine_power">{paused ? "엔진 켜기" : "엔진 끄기"}</span>
+              </HeaderMenuItemButton>
+            )}
             <HeaderMenuItemButton onClick={openEngine} icon="Server">
               <span data-testid="menu_settings_button" id="menu_settings_button">
                 {L("엔진", "Engine")}

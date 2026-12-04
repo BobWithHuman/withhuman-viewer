@@ -17,6 +17,7 @@ use crate::model::Session;
 /// The menu's own items, by id: the app's menu bar handles them with its own.
 pub const SHOW: &str = "tray-show";
 pub const SETTINGS: &str = "tray-settings";
+pub const ENGINE: &str = "tray-engine";
 const SESSION: &str = "tray-session:";
 
 /// Sessions listed in the menu.
@@ -26,6 +27,8 @@ const RECENT: usize = 5;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Summary {
     pub up: bool,
+    /// Turned off by the person (`own::pause`): not running, the hooks letting calls through.
+    pub paused: bool,
     pub calls: i64,
     pub denied: i64,
     pub reviewed: i64,
@@ -41,6 +44,7 @@ pub fn summary(list: &[Session], up: bool, since: i64) -> Summary {
     recent.sort_by_key(|s| std::cmp::Reverse(at(s)));
     Summary {
         up,
+        paused: crate::own::paused(),
         calls: today.iter().map(|s| s.calls).sum(),
         denied: today.iter().map(|s| s.denied).sum(),
         reviewed: today.iter().map(|s| s.reviewed).sum(),
@@ -71,7 +75,9 @@ fn menu(s: &Summary) -> Menu {
     let line = |text: String| MenuItem::new(text, false, None);
     let _ = menu.append_items(&[
         &line(
-            if s.up {
+            if s.paused {
+                crate::lang::t("엔진 꺼둠 · 판정 없이 통과", "Engine off · calls pass unjudged")
+            } else if s.up {
                 crate::lang::t("엔진 켜짐", "Engine on")
             } else {
                 crate::lang::t("엔진 꺼짐", "Engine down")
@@ -102,11 +108,17 @@ fn menu(s: &Summary) -> Menu {
     }
     let _ = menu.append_items(&[
         &MenuItem::with_id(
-            SHOW,
-            crate::lang::t("기록 열기", "Open the record"),
+            ENGINE,
+            if s.paused {
+                crate::lang::t("엔진 켜기", "Turn engine on")
+            } else {
+                crate::lang::t("엔진 끄기", "Turn engine off")
+            },
             true,
             None,
         ),
+        &PredefinedMenuItem::separator(),
+        &MenuItem::with_id(SHOW, crate::lang::t("기록 열기", "Open the record"), true, None),
         &MenuItem::with_id(SETTINGS, crate::lang::t("설정…", "Settings…"), true, None),
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::quit(Some(crate::lang::t("종료", "Quit"))),
@@ -243,6 +255,24 @@ pub fn on_menu(id: &str, mut state: AppState) -> bool {
                 state.web.set("record");
                 state.screen.set(Screen::Work);
             }
+        }
+        ENGINE => {
+            let on = crate::own::paused();
+            spawn(async move {
+                let done = tokio::task::spawn_blocking(move || {
+                    if on {
+                        crate::own::resume()
+                    } else {
+                        crate::own::pause()
+                    }
+                })
+                .await;
+                if let Ok(Err(e)) | Err(e) = done.map_err(|e| e.to_string()) {
+                    eprintln!("engine switch: {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(if on { 3 } else { 1 })).await;
+                state.reload += 1;
+            });
         }
         SETTINGS => {
             bring_up();
