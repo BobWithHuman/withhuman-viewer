@@ -371,7 +371,14 @@ fn provide_postgresql() -> Result<(), String> {
     }
     let Some(from) = std::env::current_exe()
         .ok()
-        .and_then(|e| Some(e.parent()?.parent()?.join("Resources/postgresql").join(PG_VERSION)))
+        .and_then(|e| {
+            Some(
+                e.parent()?
+                    .parent()?
+                    .join("Resources/postgresql")
+                    .join(PG_VERSION),
+            )
+        })
         .filter(|d| d.join("bin").is_dir())
     else {
         return Ok(());
@@ -397,7 +404,8 @@ fn copy_into(from: &Path, into: &Path, name: &str) -> Result<(), String> {
         let _ = fs::remove_dir_all(&partial);
         return Err("PostgreSQL을 복사하지 못했습니다.".into());
     }
-    fs::rename(&partial, into.join(name)).map_err(|e| format!("PostgreSQL을 옮기지 못했습니다: {e}"))
+    fs::rename(&partial, into.join(name))
+        .map_err(|e| format!("PostgreSQL을 옮기지 못했습니다: {e}"))
 }
 
 /// On Unix the engine takes this process's place; elsewhere it runs as a child, waited for.
