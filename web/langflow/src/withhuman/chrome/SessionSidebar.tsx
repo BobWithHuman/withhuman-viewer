@@ -4,6 +4,7 @@
 // in stand above as 차단; the rest go by day. A row opens that session's canvas (flow id = session
 // id); loading that flow asks the app for the session (src/withhuman/flow/sessions.ts).
 
+import { L } from "../i18n/lang";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
@@ -35,6 +36,8 @@ import { comparePath, useComparePicks } from "../compare/store";
 import { flowPath } from "./app";
 
 export const DAYS = ["오늘", "어제", "이번 주", "이전"] as const;
+/** A day group's name, said in the language now (the groups are keyed in Korean). */
+export const dayName = (d: string) => (({ 오늘: L("오늘", "Today"), 어제: L("어제", "Yesterday"), "이번 주": L("이번 주", "This week"), 이전: L("이전", "Earlier") }) as Record<string, string>)[d] ?? d;
 
 /** The day a session falls in, for the list's groups. */
 export function dayOf(at: number) {
@@ -46,10 +49,10 @@ export function dayOf(at: number) {
 /** How long ago, as a list says it. */
 function ago(at: number) {
   const min = Math.max(0, Math.round((Date.now() - at) / 60_000));
-  if (min < 1) return "방금";
-  if (min < 60) return `${min}분 전`;
-  if (min < 60 * 24) return `${Math.round(min / 60)}시간 전`;
-  return `${Math.round(min / 60 / 24)}일 전`;
+  if (min < 1) return L("방금", "just now");
+  if (min < 60) return L(`${min}분 전`, `${min} min ago`);
+  if (min < 60 * 24) return L(`${Math.round(min / 60)}시간 전`, `${Math.round(min / 60)} h ago`);
+  return L(`${Math.round(min / 60 / 24)}일 전`, `${Math.round(min / 60 / 24)} d ago`);
 }
 
 /** The session opened from the list: the canvas moves to its flow the way Langflow's own
@@ -77,18 +80,18 @@ function RowMenu({ s, here }: { s: ShellSession; here: string }) {
   return (
     <DropdownMenu onOpenChange={(o) => !o && setArmed(false)}>
       <DropdownMenuTrigger asChild>
-        <SidebarMenuAction showOnHover aria-label="메뉴" data-testid={`session-menu-${s.id}`}>
+        <SidebarMenuAction showOnHover aria-label={L("메뉴", "Menu")} data-testid={`session-menu-${s.id}`}>
           <ForwardedIconComponent name="Ellipsis" className="h-4 w-4" />
         </SidebarMenuAction>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="start" className="min-w-[8rem]">
         <DropdownMenuItem onSelect={() => navigate(flowPath(s.id))} className="gap-2">
           <ForwardedIconComponent name="SquareArrowOutUpRight" className="h-4 w-4" />
-          열기
+          {L("열기", "Open")}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={compare} disabled={here === s.id} className="gap-2" data-testid={`session-compare-${s.id}`}>
           <ForwardedIconComponent name="Columns2" className="h-4 w-4" />
-          {here ? "비교" : picked ? "비교 해제" : "비교 선택"}
+          {here ? L("비교", "Compare") : picked ? L("비교 해제", "Unpick") : L("비교 선택", "Pick to compare")}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {/* Deleted from the engine's store on the second press; not while it runs. */}
@@ -104,7 +107,7 @@ function RowMenu({ s, here }: { s: ShellSession; here: string }) {
           data-testid={`session-delete-${s.id}`}
         >
           <ForwardedIconComponent name="Trash2" className="h-4 w-4" />
-          {armed ? "지우기 확인" : "지우기"}
+          {armed ? L("지우기 확인", "Confirm delete") : L("지우기", "Delete")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -117,7 +120,7 @@ function SessionRow({ s, active, open, here }: { s: ShellSession; active: boolea
   const tip = (
     <span className="flex flex-col gap-0.5">
       {s.folder && <span className="font-medium">{s.folder}</span>}
-      <span className="tabular-nums">호출 {s.calls} · 외부 {s.outside} · {ago(s.at)}</span>
+      <span className="tabular-nums">{L("호출", "Calls")} {s.calls} · {L("외부", "outside")} {s.outside} · {ago(s.at)}</span>
     </span>
   );
   return (
@@ -133,15 +136,15 @@ function SessionRow({ s, active, open, here }: { s: ShellSession; active: boolea
           <span className="min-w-0 flex-1 truncate">{s.title}</span>
           {s.denied > 0 && (
             <Badge variant="errorStatic" size="tag" className="shrink-0 tabular-nums">
-              차단 {s.denied}
+              {L("차단", "Blocked")} {s.denied}
             </Badge>
           )}
           {s.review > 0 && (
             <Badge variant="secondaryStatic" size="tag" className="shrink-0 bg-accent-amber tabular-nums text-accent-amber-foreground">
-              확인 {s.review}
+              {L("확인", "Asked")} {s.review}
             </Badge>
           )}
-          {s.live && <i aria-label="실행 중" className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent-emerald-foreground" />}
+          {s.live && <i aria-label={L("실행 중", "Running")} className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent-emerald-foreground" />}
         </SidebarMenuButton>
       </ShadTooltip>
       <RowMenu s={s} here={here} />
@@ -194,13 +197,13 @@ export function SessionSidebar() {
   );
   const groups = useMemo(() => {
     const stopped = list.filter((s) => s.denied > 0);
-    const days = DAYS.map((d) => [d, list.filter((s) => s.denied === 0 && dayOf(s.at) === d)] as const);
-    return [["차단", stopped] as const, ...days].filter(([, l]) => l.length > 0);
+    const days = DAYS.map((d) => [dayName(d), list.filter((s) => s.denied === 0 && dayOf(s.at) === d)] as const);
+    return [[L("차단", "Blocked"), stopped] as const, ...days].filter(([, l]) => l.length > 0);
   }, [list]);
   const hidden = !sidebarOpen;
 
   return (
-    <Sidebar collapsible="offcanvas" data-testid="shad-sidebar" className="noflow select-none" role="navigation" aria-label="세션">
+    <Sidebar collapsible="offcanvas" data-testid="shad-sidebar" className="noflow select-none" role="navigation" aria-label={L("세션", "Sessions")}>
       <div className="flex h-full">
         <SidebarSegmentedNav hiddenFromTabOrder={hidden} />
         <div inert={hidden} aria-hidden={hidden} className="sidebar-segmented flex h-full w-full flex-col group-data-[collapsible=icon]:hidden">
@@ -212,8 +215,8 @@ export function SessionSidebar() {
                 icon="Search"
                 data-testid="sidebar-search-input"
                 inputClassName="w-full rounded-lg bg-background text-sm"
-                placeholder="검색"
-                aria-label="세션 검색"
+                placeholder={L("검색", "Search")}
+                aria-label={L("세션 검색", "Search sessions")}
                 onFocus={() => setFocused(true)}
                 onBlur={() => setFocused(false)}
                 onChange={(e) => setSearch(e.target.value)}
@@ -236,9 +239,9 @@ export function SessionSidebar() {
               groups.map(([label, l]) => <Group key={label} label={label} list={l} active={active} open={open} here={active} />)
             ) : (
               <NoResultsMessage
-                message={k ? "결과 없음" : "세션 없음"}
+                message={k ? L("결과 없음", "No results") : L("세션 없음", "No sessions")}
                 showClearSearch={!!k}
-                clearSearchText="지우기"
+                clearSearchText={L("지우기", "Delete")}
                 additionalText=""
                 onClearSearch={() => setSearch("")}
               />

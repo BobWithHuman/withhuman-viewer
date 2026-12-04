@@ -6,6 +6,7 @@
 //   way back to the request it came from (경로), which also lights the canvas.
 // Resizable at its left edge, closable; the canvas toolbar (RecordToolbar) opens it again.
 
+import { L, term } from "../i18n/lang";
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import ShadTooltip from "@/components/common/shadTooltipComponent";
@@ -32,7 +33,7 @@ export function useOpenRecord() {
   return record && record.session.id === flowId ? record : null;
 }
 
-const nameOf = (s: Step) => (s.quote ? `"${s.name}"` : s.name);
+const nameOf = (s: Step) => (s.quote ? `"${s.name}"` : term(s.name));
 /** A text's first lines as one reading line: markdown's marks off, spaces folded. */
 const plain = (text: string) =>
   text
@@ -50,15 +51,15 @@ function Header({ children, onBack }: { children: React.ReactNode; onBack?: () =
   return (
     <div className="flex h-12 shrink-0 items-center gap-2 px-3">
       {onBack && (
-        <ShadTooltip content="타임라인">
-          <Button variant="ghost" size="iconSm" className="h-7 w-7 shrink-0" onClick={onBack} aria-label="타임라인" data-testid="record-panel-back">
+        <ShadTooltip content={L("타임라인", "Timeline")}>
+          <Button variant="ghost" size="iconSm" className="h-7 w-7 shrink-0" onClick={onBack} aria-label={L("타임라인", "Timeline")} data-testid="record-panel-back">
             <ForwardedIconComponent name="ArrowLeft" className="h-4 w-4" />
           </Button>
         </ShadTooltip>
       )}
       <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
-      <ShadTooltip content="닫기">
-        <Button variant="ghost" size="iconSm" className="h-7 w-7 shrink-0" onClick={() => setOpen(false)} aria-label="닫기" data-testid="record-panel-close">
+      <ShadTooltip content={L("닫기", "Close")}>
+        <Button variant="ghost" size="iconSm" className="h-7 w-7 shrink-0" onClick={() => setOpen(false)} aria-label={L("닫기", "Close")} data-testid="record-panel-close">
           <ForwardedIconComponent name="PanelRightClose" className="h-4 w-4" />
         </Button>
       </ShadTooltip>
@@ -154,7 +155,7 @@ function Timeline({ data }: { data: RecordData }) {
     <>
       <Header>
         <ForwardedIconComponent name="ListTree" className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span className="truncate text-sm font-semibold">{only ? ONLY[only].label : "타임라인"}</span>
+        <span className="truncate text-sm font-semibold">{only ? ONLY[only].label : L("타임라인", "Timeline")}</span>
         <Badge variant="secondaryStatic" size="tag" className="tabular-nums">{shown.length}</Badge>
       </Header>
       <div className="flex shrink-0 flex-wrap gap-1.5 px-3 pb-3">
@@ -170,7 +171,7 @@ function Timeline({ data }: { data: RecordData }) {
             <StepRow s={s} indent={!only && s.kind !== "prompt"} onClick={() => pickStep(s.id)} />
           </div>
         ))}
-        {!shown.length && <div className="py-10 text-center text-sm text-muted-foreground">없음</div>}
+        {!shown.length && <div className="py-10 text-center text-sm text-muted-foreground">{L("없음", "None")}</div>}
       </div>
     </>
   );
@@ -185,10 +186,10 @@ function StepActions({ s }: { s: Step }) {
   return (
     <div className="flex gap-1.5">
       <Button variant="primary" size="xs" className="h-7 gap-1.5 text-xs" onClick={() => go("path")}>
-        <ForwardedIconComponent name="Route" className="h-3.5 w-3.5" />경로
+        <ForwardedIconComponent name="Route" className="h-3.5 w-3.5" />{L("경로", "Path")}
       </Button>
       <Button variant="ghost" size="xs" className="h-7 gap-1.5 text-xs" onClick={() => go("detail")}>
-        <ForwardedIconComponent name="Maximize2" className="h-3.5 w-3.5" />상세
+        <ForwardedIconComponent name="Maximize2" className="h-3.5 w-3.5" />{L("상세", "Detail")}
       </Button>
     </div>
   );
@@ -207,7 +208,7 @@ function NodeView({ data, conv, find, go }: { data: RecordData; conv: Converted;
         <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-muted">
           <ForwardedIconComponent name={meta?.icon ?? "Box"} className="h-3.5 w-3.5" />
         </span>
-        <span className="truncate text-sm font-semibold">{meta?.name ?? "노드"}</span>
+        <span className="truncate text-sm font-semibold">{meta?.name ?? L("노드", "Node")}</span>
         <Badge variant="secondaryStatic" size="tag" className="tabular-nums">{steps.length}</Badge>
       </Header>
       <Separator />
@@ -265,7 +266,7 @@ function WayItem({ s, end, open, onClick, find, go }: { s: Step; end: boolean; o
             <VerdictBadge s={s} quiet />
           </span>
           <span className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
-            {s.type}<span className="text-border">|</span>{clock(s.at)}
+            {term(s.type)}<span className="text-border">|</span>{clock(s.at)}
             {s.judge && judgeLabel(s.judge) && <><span className="text-border">|</span><span className={TONE[toneOf(s)].text}>{judgeLabel(s.judge)}</span></>}
           </span>
           {said && <span className="mt-1 line-clamp-2 text-xs leading-relaxed text-secondary-foreground">"{said}"</span>}
@@ -301,9 +302,9 @@ function WayList({ way, find, go }: { way: Way; find: (id: string) => Step | und
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-1.5">
-        <Badge variant="secondaryStatic" size="tag" className="tabular-nums">{order.length}단계</Badge>
-        <Badge variant="secondaryStatic" size="tag" className="tabular-nums">턴 {turns}</Badge>
-        {outside > 0 && <Badge variant="secondaryStatic" size="tag" className={cn("tabular-nums", TONE.catch.chip)}>외부 지시 {outside}</Badge>}
+        <Badge variant="secondaryStatic" size="tag" className="tabular-nums">{L(`${order.length}단계`, `${order.length} steps`)}</Badge>
+        <Badge variant="secondaryStatic" size="tag" className="tabular-nums">{L("턴", "Turns")} {turns}</Badge>
+        {outside > 0 && <Badge variant="secondaryStatic" size="tag" className={cn("tabular-nums", TONE.catch.chip)}>{L("외부 지시", "Outside instructions")} {outside}</Badge>}
       </div>
       <div>
         {order.map((id, i) => {
@@ -347,7 +348,7 @@ function StepView({ s, way, find, go, mode, led }: { s: Step; way: Way; find: (i
         <VerdictBadge s={s} quiet />
       </Header>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-3 pb-2 text-xs tabular-nums text-muted-foreground">
-        <span className="font-mono">{call ? tool : s.type}</span>
+        <span className="font-mono">{call ? tool : term(s.type)}</span>
         {agent && (
           <>
             <span className="text-border">|</span>
@@ -359,9 +360,9 @@ function StepView({ s, way, find, go, mode, led }: { s: Step; way: Way; find: (i
       </div>
       <Tabs value={shownTab} onValueChange={(v) => setTab(v as Tab)} className="shrink-0">
         <TabsList className="h-9 justify-start gap-1 border-b px-2">
-          <TabsTrigger value="detail" className="h-9 px-2" data-testid="record-tab-detail">상세</TabsTrigger>
+          <TabsTrigger value="detail" className="h-9 px-2" data-testid="record-tab-detail">{L("상세", "Detail")}</TabsTrigger>
           <TabsTrigger value="path" className="h-9 gap-1.5 px-2" data-testid="record-tab-path">
-            경로<span className="text-xs tabular-nums text-muted-foreground">{way.ids.length}</span>
+            {L("경로", "Path")}<span className="text-xs tabular-nums text-muted-foreground">{way.ids.length}</span>
           </TabsTrigger>
         </TabsList>
       </Tabs>
@@ -460,16 +461,16 @@ export function RecordToolbar() {
   };
   return (
     <div className="flex items-center gap-1">
-      <ShadTooltip content="경로">
+      <ShadTooltip content={L("경로", "Path")}>
         <Button variant={onPath ? "ghostActive" : "ghost"} size="md" className="!gap-1.5 !px-2 !font-normal" onClick={togglePath} aria-pressed={onPath} data-testid="record-toolbar-path">
           <ForwardedIconComponent name="Route" className="h-4 w-4" />
-          <span className="text-mmd">경로</span>
+          <span className="text-mmd">{L("경로", "Path")}</span>
         </Button>
       </ShadTooltip>
-      <ShadTooltip content={st.open ? "패널 닫기" : "패널 열기"}>
+      <ShadTooltip content={st.open ? L("패널 닫기", "Close panel") : L("패널 열기", "Open panel")}>
         <Button variant={st.open ? "ghostActive" : "ghost"} size="md" className="!gap-1.5 !px-2 !font-normal" onClick={() => st.setOpen(!st.open)} aria-pressed={st.open} data-testid="record-toolbar-panel">
           <ForwardedIconComponent name={st.open ? "PanelRightClose" : "PanelRightOpen"} className="h-4 w-4" />
-          <span className="text-mmd">상세</span>
+          <span className="text-mmd">{L("상세", "Detail")}</span>
         </Button>
       </ShadTooltip>
     </div>

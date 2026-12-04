@@ -4,12 +4,13 @@
 
 import { current, send, subscribe, type RecordData, type ShellSession } from "../bridge";
 import { toFlow } from "./convert";
+import { L } from "../i18n/lang";
 
 type Json = any;
 
 export const USER_ID = "7a1d9c2e-0b6f-4c8e-9d3a-5f2e1b4c6a01";
 export const PROJECT_ID = "3c9e1f7a-2d4b-4e6a-8f1c-0a5b7d9e2c11";
-export const PROJECT_NAME = "기록";
+export const PROJECT_NAME = "기록"; // Langflow's project name, an ID as much as a label
 /** How long the app has to bring a session asked for. */
 const OPEN_TIMEOUT = 15_000;
 
@@ -21,13 +22,13 @@ const iso = (ms: number) => new Date(ms).toISOString();
 /** How long ago, in Korean, as the list says it. */
 export function ago(ms: number, now = Date.now()) {
   const min = Math.max(0, Math.round((now - ms) / 60_000));
-  if (min < 1) return "방금";
-  if (min < 60) return `${min}분 전`;
+  if (min < 1) return L("방금", "just now");
+  if (min < 60) return L(`${min}분 전`, `${min} min ago`);
   const h = Math.round(min / 60);
-  if (h < 24) return `${h}시간 전`;
+  if (h < 24) return L(`${h}시간 전`, `${h} h ago`);
   const d = Math.round(h / 24);
-  if (d < 30) return `${d}일 전`;
-  return new Date(ms).toLocaleDateString("ko-KR");
+  if (d < 30) return L(`${d}일 전`, `${d} d ago`);
+  return new Date(ms).toLocaleDateString(L("ko-KR", "en-US"));
 }
 
 export function sessions(): ShellSession[] {

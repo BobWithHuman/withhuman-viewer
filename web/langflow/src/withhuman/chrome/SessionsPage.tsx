@@ -7,6 +7,7 @@
 // No project, template, import or flow actions: the one fixed project is 기록 and its flows are the
 // app's sessions (read-only). The rows come straight from `shell.sessions`.
 
+import { L } from "../i18n/lang";
 import { useMemo, useState } from "react";
 import { Outlet, useSearchParams } from "react-router-dom";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
@@ -27,7 +28,7 @@ import { cn } from "@/utils/utils";
 import { send, type Shell, type ShellSession, useWithHuman } from "../bridge";
 import { ago } from "../flow/sessions";
 import { flowPath, PAGES } from "./app";
-import { DAYS, dayOf } from "./SessionSidebar";
+import { DAYS, dayName, dayOf } from "./SessionSidebar";
 import { CompareView } from "../compare/CompareView";
 import { comparePath, useComparePicks } from "../compare/store";
 import { dayKey, dayLabel, folderOf, OverviewCharts } from "../viz/OverviewCharts";
@@ -54,10 +55,10 @@ export function SessionsLayout() {
 
 type Filter = "all" | "denied" | "review" | "outside";
 const FILTERS: { id: Filter; label: string; test: (s: ShellSession) => boolean }[] = [
-  { id: "all", label: "전체", test: () => true },
-  { id: "denied", label: "차단", test: (s) => s.denied > 0 },
-  { id: "review", label: "확인", test: (s) => s.review > 0 },
-  { id: "outside", label: "외부 지시", test: (s) => s.outside > 0 },
+  { id: "all", get label() { return L("전체", "All"); }, test: () => true },
+  { id: "denied", get label() { return L("차단", "Blocked"); }, test: (s) => s.denied > 0 },
+  { id: "review", get label() { return L("확인", "Asked"); }, test: (s) => s.review > 0 },
+  { id: "outside", get label() { return L("외부 지시", "Outside instruction"); }, test: (s) => s.outside > 0 },
 ];
 
 /** Opens the engine's settings: a page here for the app's own engine, else the app's sheet. */
@@ -88,24 +89,24 @@ function Counts({ s }: { s: ShellSession }) {
     <>
       {s.denied > 0 && (
         <Badge variant="errorStatic" size="tag" className="shrink-0 tabular-nums">
-          차단 {s.denied}
+          {L("차단", "Blocked")} {s.denied}
         </Badge>
       )}
       {s.review > 0 && (
         <Badge variant="secondaryStatic" size="tag" className="shrink-0 bg-accent-amber tabular-nums text-accent-amber-foreground">
-          확인 {s.review}
+          {L("확인", "Asked")} {s.review}
         </Badge>
       )}
       {s.outside > 0 && (
         <Badge variant="secondaryStatic" size="tag" className="shrink-0 bg-accent-indigo tabular-nums text-accent-indigo-foreground">
-          외부 지시 {s.outside}
+          {L("외부 지시", "Outside")} {s.outside}
         </Badge>
       )}
     </>
   );
 }
 
-const Live = () => <i aria-label="실행 중" className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent-emerald-foreground" />;
+const Live = () => <i aria-label={L("실행 중", "Running")} className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent-emerald-foreground" />;
 
 /** One session as ListComponent's row (list view) or card (grid view). */
 function SessionCard({ s, grid, open }: { s: ShellSession; grid: boolean; open: (id: string) => void }) {
@@ -133,7 +134,7 @@ function SessionCard({ s, grid, open }: { s: ShellSession; grid: boolean; open: 
           className={cn("pointer-events-auto flex h-5 w-5 shrink-0 items-center justify-center transition-opacity", !picked && "opacity-0 group-hover:opacity-100")}
           onClick={(e) => e.stopPropagation()}
         >
-          <Checkbox checked={picked} onCheckedChange={() => toggle(s.id)} aria-label="비교 선택" data-testid={`compare-pick-${s.id}`} />
+          <Checkbox checked={picked} onCheckedChange={() => toggle(s.id)} aria-label={L("비교 선택", "Pick to compare")} data-testid={`compare-pick-${s.id}`} />
         </span>
         <Swatch s={s} />
         <div className="flex min-w-0 flex-col justify-start">
@@ -173,19 +174,19 @@ function Empty({ shell }: { shell?: Shell }) {
           <i className="h-2.5 w-2.5 rounded-full bg-destructive" aria-hidden="true" />
         )}
         <h3 className="pb-5 pt-3 font-chivo text-2xl font-semibold" data-testid="mainpage_title">
-          {up ? "세션 없음" : shell?.engine.label ?? "엔진"}
+          {up ? L("세션 없음", "No sessions") : shell?.engine.label ?? L("엔진", "Engine")}
         </h3>
         <div className="flex items-center gap-2">
           {up && shell?.own && (
             <Button variant="default" onClick={() => send({ do: "try" })} data-testid="empty-try">
               <ForwardedIconComponent name="Play" aria-hidden="true" className="h-4 w-4" />
-              <span className="whitespace-nowrap font-semibold">체험</span>
+              <span className="whitespace-nowrap font-semibold">{L("체험", "Try it")}</span>
             </Button>
           )}
           {!up && <WayOut shell={shell} openEngine={openEngine} />}
           <Button variant="outline" onClick={() => navigate(PAGES.hooks)} data-testid="empty-hooks">
             <ForwardedIconComponent name="Webhook" aria-hidden="true" className="h-4 w-4" />
-            <span className="whitespace-nowrap font-semibold">훅</span>
+            <span className="whitespace-nowrap font-semibold">{L("훅", "Hooks")}</span>
           </Button>
         </div>
       </div>
@@ -230,7 +231,7 @@ export function SessionsOverview() {
       localStorage.setItem("view", v);
     } catch {}
   };
-  useDocumentTitle("기록");
+  useDocumentTitle(L("기록", "Record"));
 
   const sessions = useMemo(() => [...(shell?.sessions ?? [])].sort((a, b) => b.at - a.at), [shell?.sessions]);
   const k = search.trim().toLowerCase();
@@ -246,7 +247,7 @@ export function SessionsOverview() {
   const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.id, found.filter(f.test).length])) as Record<Filter, number>, [found]);
   const list = useMemo(() => found.filter(FILTERS.find((f) => f.id === filter)!.test), [found, filter]);
   const groups = useMemo(
-    () => DAYS.map((d) => [d, list.filter((s) => dayOf(s.at) === d)] as const).filter(([, l]) => l.length > 0),
+    () => DAYS.map((d) => [dayName(d), list.filter((s) => dayOf(s.at) === d)] as const).filter(([, l]) => l.length > 0),
     [list],
   );
   const none = sessions.length === 0;
@@ -270,7 +271,7 @@ export function SessionsOverview() {
         <div className="flex flex-1 flex-col justify-start p-4">
           <div className="flex h-full flex-col justify-start">
             <div className="flex items-center pb-4 text-xl font-semibold tracking-tight" data-testid="mainpage_title">
-              기록
+              {L("기록", "Record")}
             </div>
             {!shell ? (
               <div className="flex flex-1 items-center justify-center">
@@ -290,7 +291,7 @@ export function SessionsOverview() {
                   pickFolder={setFolder}
                   toggleOutside={() => setFilter(filter === "outside" ? "all" : "outside")}
                 />
-                <div className="flex pb-4" role="tablist" aria-label="판정">
+                <div className="flex pb-4" role="tablist" aria-label={L("판정", "Verdict")}>
                   {FILTERS.map((f) => (
                     <Button
                       key={f.id}
@@ -319,8 +320,8 @@ export function SessionsOverview() {
                       icon="Search"
                       data-testid="search-store-input"
                       type="text"
-                      placeholder="검색"
-                      aria-label="세션 검색"
+                      placeholder={L("검색", "Search")}
+                      aria-label={L("세션 검색", "Search sessions")}
                       className="mr-2 !text-mmd"
                       inputClassName="!text-mmd"
                       value={search}
@@ -333,7 +334,7 @@ export function SessionsOverview() {
                         }`}
                       />
                       {(["list", "grid"] as const).map((v) => (
-                        <ShadTooltip key={v} content={v === "list" ? "목록" : "카드"} side="bottom">
+                        <ShadTooltip key={v} content={v === "list" ? L("목록", "List") : L("카드", "Cards")} side="bottom">
                           <Button
                             unstyled
                             size="icon"
@@ -341,7 +342,7 @@ export function SessionsOverview() {
                               view === v ? "text-foreground" : "text-muted-foreground hover:bg-muted"
                             }`}
                             onClick={() => pickView(v)}
-                            aria-label={v === "list" ? "목록" : "카드"}
+                            aria-label={v === "list" ? L("목록", "List") : L("카드", "Cards")}
                             aria-pressed={view === v}
                           >
                             <ForwardedIconComponent
@@ -358,7 +359,7 @@ export function SessionsOverview() {
                     {picks.length > 0 && (
                       <span className="flex items-center gap-1.5" data-testid="compare-bar">
                         <Badge variant="secondaryStatic" size="tag" className="cursor-pointer gap-1 tabular-nums" onClick={clearPicks}>
-                          선택 {picks.length}
+                          {L("선택", "Picked")} {picks.length}
                           <ForwardedIconComponent name="X" className="h-3 w-3" aria-hidden="true" />
                         </Badge>
                         <Button
@@ -373,12 +374,12 @@ export function SessionsOverview() {
                           data-testid="compare-open"
                         >
                           <ForwardedIconComponent name="Columns2" className="h-3.5 w-3.5" aria-hidden="true" />
-                          비교
+                          {L("비교", "Compare")}
                         </Button>
                       </span>
                     )}
-                    <span>세션 {list.length}</span>
-                    <span>호출 {list.reduce((n, s) => n + s.calls, 0)}</span>
+                    <span>{L("세션", "Sessions")} {list.length}</span>
+                    <span>{L("호출", "Calls")} {list.reduce((n, s) => n + s.calls, 0)}</span>
                   </div>
                 </div>
                 {chips.length > 0 && (
@@ -399,13 +400,13 @@ export function SessionsOverview() {
                     {chips.length > 1 && (
                       <Badge variant="outline" size="tag" className="cursor-pointer gap-1" onClick={resetAll} data-testid="chip-clear">
                         <ForwardedIconComponent name="RotateCcw" className="h-3 w-3" aria-hidden="true" />
-                        전체
+                        {L("전체", "All")}
                       </Badge>
                     )}
                   </div>
                 )}
                 {groups.length === 0 ? (
-                  <div className="pt-24 text-center text-sm text-secondary-foreground">결과 없음</div>
+                  <div className="pt-24 text-center text-sm text-secondary-foreground">{L("결과 없음", "No results")}</div>
                 ) : (
                   groups.map(([day, l]) => (
                     <section key={day} className="mt-4" aria-label={day}>
@@ -442,7 +443,7 @@ function WayOut({ shell, openEngine, small }: { shell?: Shell; openEngine: () =>
     return (
       <Button {...size} onClick={() => send({ do: "setup" })} data-testid="engine-setup">
         <ForwardedIconComponent name="Server" aria-hidden="true" className="h-4 w-4" />
-        <span className="whitespace-nowrap font-semibold">엔진 설정</span>
+        <span className="whitespace-nowrap font-semibold">{L("엔진 설정", "Engine settings")}</span>
       </Button>
     );
   return (
@@ -459,12 +460,12 @@ function WayOut({ shell, openEngine, small }: { shell?: Shell; openEngine: () =>
           data-testid="engine-start"
         >
           <ForwardedIconComponent name="Play" aria-hidden="true" className="h-4 w-4" />
-          <span className="whitespace-nowrap font-semibold">엔진 시작</span>
+          <span className="whitespace-nowrap font-semibold">{L("엔진 시작", "Start engine")}</span>
         </Button>
       )}
       <Button {...(reason === "off" ? { variant: "outline" as const, ...(small ? { size: "sm" as const, className: "h-7" } : {}) } : size)} onClick={openEngine} data-testid="empty-engine">
         <ForwardedIconComponent name="Settings" aria-hidden="true" className="h-4 w-4" />
-        <span className="whitespace-nowrap font-semibold">설정</span>
+        <span className="whitespace-nowrap font-semibold">{L("설정", "Settings")}</span>
       </Button>
     </>
   );

@@ -3,6 +3,7 @@
 // session), Langflow's loading mark (WithHuman's icon, pulsing); a flow with no node pulses the
 // same for a moment (the app may still be filling it), then settles on an empty mark.
 
+import { L } from "../i18n/lang";
 import { useEffect, useState } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import LoadingComponent from "@/components/common/loadingComponent";
@@ -29,7 +30,7 @@ export function CanvasMark() {
       {hasFlow && settled ? (
         <div className="flex flex-col items-center gap-2 text-muted-foreground">
           <ForwardedIconComponent name="Workflow" className="h-6 w-6" aria-hidden="true" />
-          <span className="text-xs">단계 없음</span>
+          <span className="text-xs">{L("단계 없음", "No steps")}</span>
         </div>
       ) : (
         <LoadingComponent remSize={8} />

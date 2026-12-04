@@ -4,6 +4,7 @@
 // activity). Hover shows the numbers (Langflow's tooltip); a day or a folder pressed filters the
 // list, pressed again lets it go; the ring toggles the 외부 지시 tab.
 
+import { L } from "../i18n/lang";
 import { type ReactNode, useMemo } from "react";
 import ShadTooltip from "@/components/common/shadTooltipComponent";
 import { cn } from "@/utils/utils";
@@ -36,9 +37,9 @@ function add(t: Split, s: ShellSession) {
 }
 
 const SEGMENTS = [
-  { key: "deny", label: "차단", color: C.deny },
-  { key: "review", label: "확인", color: C.review },
-  { key: "allow", label: "허용", color: C.allow },
+  { key: "deny", get label() { return L("차단", "Blocked"); }, color: C.deny },
+  { key: "review", get label() { return L("확인", "Asked"); }, color: C.review },
+  { key: "allow", get label() { return L("허용", "Allowed"); }, color: C.allow },
 ] as const;
 
 function Tip({ title, t }: { title: string; t: Split }) {
@@ -46,7 +47,7 @@ function Tip({ title, t }: { title: string; t: Split }) {
     <span className="flex min-w-[7rem] flex-col gap-1 tabular-nums">
       <span className="flex justify-between gap-3 font-semibold">
         <span>{title}</span>
-        <span>세션 {t.sessions}</span>
+        <span>{L("세션", "Sessions")} {t.sessions}</span>
       </span>
       {SEGMENTS.map((g) => (
         <span key={g.key} className="flex items-center justify-between gap-3">
@@ -58,7 +59,7 @@ function Tip({ title, t }: { title: string; t: Split }) {
         </span>
       ))}
       <span className="flex justify-between gap-3 border-t border-current/20 pt-1">
-        <span>호출</span>
+        <span>{L("호출", "Calls")}</span>
         <span>{t.calls}</span>
       </span>
     </span>
@@ -107,7 +108,7 @@ function Days({ sessions, all, day, pickDay }: { sessions: ShellSession[]; all: 
   const max = Math.max(1, ...days.map((d) => d.t.calls));
   const every = days.length > 16 ? 7 : days.length > 10 ? 3 : 1;
   return (
-    <Panel label="일별 호출" right={<Legend />} className="flex-[2.2]">
+    <Panel label={L("일별 호출", "Calls by day")} right={<Legend />} className="flex-[2.2]">
       <div className="relative flex h-[112px] items-end gap-[3px]" role="list" data-testid="chart-days">
         <span className="pointer-events-none absolute left-0 top-0 text-xxs tabular-nums text-muted-foreground">{max}</span>
         <i className="pointer-events-none absolute inset-x-0 top-[7px] border-t border-dashed border-border" aria-hidden="true" />
@@ -119,7 +120,7 @@ function Days({ sessions, all, day, pickDay }: { sessions: ShellSession[]; all: 
               <button
                 type="button"
                 role="listitem"
-                aria-label={`${dayLabel(k)} 호출 ${t.calls}`}
+                aria-label={`${dayLabel(k)} ${L("호출", "calls")} ${t.calls}`}
                 aria-pressed={on}
                 disabled={t.calls === 0}
                 data-testid={`chart-day-${k}`}
@@ -151,7 +152,7 @@ function Days({ sessions, all, day, pickDay }: { sessions: ShellSession[]; all: 
       <div className="flex gap-[3px] text-xxs tabular-nums text-muted-foreground" aria-hidden="true">
         {days.map(({ k }, i) => (
           <span key={k} className={cn("min-w-0 flex-1 text-center", day === k && "font-semibold text-foreground")}>
-            {i === days.length - 1 ? "오늘" : (days.length - 1 - i) % every === 0 ? dayLabel(k) : ""}
+            {i === days.length - 1 ? L("오늘", "Today") : (days.length - 1 - i) % every === 0 ? dayLabel(k) : ""}
           </span>
         ))}
       </div>
@@ -180,7 +181,7 @@ function Folders({ sessions, folder, pickFolder }: { sessions: ShellSession[]; f
   }, [sessions, folder]);
   const max = Math.max(1, ...rows.top.map(([, t]) => t.calls));
   return (
-    <Panel label="폴더별 호출" right={rows.more > 0 ? <span className="text-xxs tabular-nums">+{rows.more}</span> : undefined} className="flex-[1.5]">
+    <Panel label={L("폴더별 호출", "Calls by folder")} right={rows.more > 0 ? <span className="text-xxs tabular-nums">+{rows.more}</span> : undefined} className="flex-[1.5]">
       <div className="flex flex-col gap-[3px]" role="list" data-testid="chart-folders">
         {rows.top.map(([f, t]) => {
           const on = folder === f;
@@ -191,7 +192,7 @@ function Folders({ sessions, folder, pickFolder }: { sessions: ShellSession[]; f
                 type="button"
                 role="listitem"
                 aria-pressed={on}
-                aria-label={`${f} 호출 ${t.calls}`}
+                aria-label={`${f} ${L("호출", "calls")} ${t.calls}`}
                 data-testid={`chart-folder-${f}`}
                 onClick={() => pickFolder(on ? null : f)}
                 className={cn(
@@ -225,19 +226,19 @@ function Outside({ sessions, on, toggle }: { sessions: ShellSession[]; on: boole
   const with_ = sessions.filter((s) => s.outside > 0).length;
   const share = calls ? out / calls : 0;
   const R = 26;
-  const L = 2 * Math.PI * R;
+  const CIRC = 2 * Math.PI * R;
   const tip = (
     <span className="flex min-w-[7rem] flex-col gap-1 tabular-nums">
       <span className="flex justify-between gap-3 font-semibold">
-        <span>외부 지시</span>
+        <span>{L("외부 지시", "Outside instruction")}</span>
         <span>{out}</span>
       </span>
       <span className="flex justify-between gap-3">
-        <span>호출</span>
+        <span>{L("호출", "Calls")}</span>
         <span>{calls}</span>
       </span>
       <span className="flex justify-between gap-3">
-        <span>세션</span>
+        <span>{L("세션", "Sessions")}</span>
         <span>
           {with_} / {sessions.length}
         </span>
@@ -245,12 +246,12 @@ function Outside({ sessions, on, toggle }: { sessions: ShellSession[]; on: boole
     </span>
   );
   return (
-    <Panel label="외부 지시" className="flex-[1]">
+    <Panel label={L("외부 지시", "Outside instruction")} className="flex-[1]">
       <ShadTooltip content={tip} side="left" delayDuration={0} styleClasses="z-50">
         <button
           type="button"
           aria-pressed={on}
-          aria-label={`외부 지시 ${Math.round(share * 100)}%`}
+          aria-label={`${L("외부 지시", "Outside instruction")} ${Math.round(share * 100)}%`}
           data-testid="chart-outside"
           onClick={toggle}
           className={cn("flex items-center gap-3 rounded-md p-1 hover:bg-muted", on && "bg-muted ring-1 ring-border")}
@@ -265,7 +266,7 @@ function Outside({ sessions, on, toggle }: { sessions: ShellSession[]; on: boole
               stroke={C.outside}
               strokeWidth="8"
               strokeLinecap="round"
-              strokeDasharray={`${Math.max(share > 0 ? 2 : 0, share * L)} ${L}`}
+              strokeDasharray={`${Math.max(share > 0 ? 2 : 0, share * CIRC)} ${CIRC}`}
               transform="rotate(-90 34 34)"
               style={{ transition: "stroke-dasharray .4s ease" }}
             />
@@ -276,10 +277,10 @@ function Outside({ sessions, on, toggle }: { sessions: ShellSession[]; on: boole
           <span className="flex flex-col items-start gap-0.5 text-xxs tabular-nums text-muted-foreground">
             <span className="text-base font-semibold text-foreground">
               {out}
-              <span className="text-xxs font-normal text-muted-foreground"> / {calls} 호출</span>
+              <span className="text-xxs font-normal text-muted-foreground"> / {calls} {L("호출", "calls")}</span>
             </span>
             <span>
-              세션 {with_} / {sessions.length}
+              {L("세션", "Sessions")} {with_} / {sessions.length}
             </span>
           </span>
         </button>

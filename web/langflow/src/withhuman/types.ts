@@ -264,6 +264,8 @@ export interface Shell {
   };
   /** The agents whose hooks are set up (none: nothing reaches the engine). */
   agents: { name: string; logo: AgentLogo; up: boolean }[];
+  /** The app's language: `ko` or `en`. */
+  lang?: "ko" | "en";
   /** What the person said of Calls, by their `mark` key (kept by the app in its prefs). */
   marks?: Record<string, "ok" | "bad">;
 }

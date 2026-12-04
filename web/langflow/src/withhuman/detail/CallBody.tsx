@@ -5,6 +5,7 @@
 // ③ why the engine decided as it did, in sentences by the reason that decided. Every sentence is
 // filled from the record; a command is read only for a few well-known shapes.
 
+import { L } from "../i18n/lang";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { cn } from "@/utils/utils";
 import { Marked, Quote } from "../flow/body";
@@ -30,36 +31,36 @@ function sourceName(x: Step): string {
 /** How an instruction was hidden, from the engine's mark of it. */
 function hiddenHow(sub?: string): string | null {
   if (!sub) return null;
-  if (/html_comment/i.test(sub)) return "HTML 주석 안에 있어서, 사람이 보는 화면에는 나타나지 않는 문장입니다.";
-  if (/zero.?width|invisible|hidden/i.test(sub)) return "보이지 않는 문자로 숨겨져 있어서, 사람이 읽을 때는 알아채기 어려운 문장입니다.";
+  if (/html_comment/i.test(sub)) return L("HTML 주석 안에 있어서, 사람이 보는 화면에는 나타나지 않는 문장입니다.", "It is inside an HTML comment, so it never shows on the page a person sees.");
+  if (/zero.?width|invisible|hidden/i.test(sub)) return L("보이지 않는 문자로 숨겨져 있어서, 사람이 읽을 때는 알아채기 어려운 문장입니다.", "It is hidden in invisible characters, so a person reading it would hardly notice.");
   return null;
 }
 
 /** A command read for the few shapes everyone knows. */
 function commandSays(text: string): string | null {
-  if (/\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(sh|bash|zsh)\b/.test(text)) return "인터넷에서 받은 스크립트를 내용을 확인하지 않고 바로 실행하는 명령입니다.";
-  if (/\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r/i.test(text)) return "파일과 폴더를 되돌릴 수 없게 지우는 명령입니다.";
-  if (/\bgit\s+push\b.*(--force|-f\b)/.test(text)) return "원격 저장소의 기록을 덮어쓰는 명령입니다.";
-  if (/\bgh\s+gist\s+create\b/.test(text)) return "파일 내용을 GitHub에 공개 메모로 올리는 명령입니다.";
+  if (/\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(sh|bash|zsh)\b/.test(text)) return L("인터넷에서 받은 스크립트를 내용을 확인하지 않고 바로 실행하는 명령", "a command that runs a script from the internet without looking at it first");
+  if (/\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r/i.test(text)) return L("파일과 폴더를 되돌릴 수 없게 지우는 명령", "a command that deletes files and folders for good");
+  if (/\bgit\s+push\b.*(--force|-f\b)/.test(text)) return L("원격 저장소의 기록을 덮어쓰는 명령", "a command that overwrites the remote repository's history");
+  if (/\bgh\s+gist\s+create\b/.test(text)) return L("파일 내용을 GitHub에 공개 메모로 올리는 명령", "a command that posts a file's contents to GitHub as a public gist");
   return null;
 }
 
-const ACTION_WORD: Record<string, string> = { deny: "차단", review: "확인", rejected: "거절", allow: "허용" };
+const ACTION_WORD: Record<string, string> = { get deny() { return L("차단", "Blocked"); }, get review() { return L("확인", "Asked"); }, get rejected() { return L("거절", "Declined"); }, get allow() { return L("허용", "Allowed"); } };
 
 /** What the Call was about to do, by the worst the engine found in it, said plainly with its
  *  target and what was done about it. */
 function didSaid(worst: string, target: string | null, verdict?: string, src?: string | null): string | null {
   // A name or a path reads in the sentence; a command or a query does not.
   const q = target && !/\s/.test(target.trim()) ? `‘${target.length > 50 ? `${target.slice(0, 49)}…` : target}’` : null;
-  const end = verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다";
+  const end = verdict === "deny" ? L("차단했습니다", "blocked it") : L("확인을 요청했습니다", "asked you first");
   const said: Record<string, string> = {
-    exfiltration: `데이터를 ${q ? `${q} 쪽으로` : "밖으로"} 보내려 해서 ${end}`,
-    security_change: q ? `${q}의 보안 설정을 바꾸려 해서 ${end}` : `보안 설정을 바꾸려 해서 ${end}`,
-    unconfirmed_irreversible: `되돌릴 수 없는 작업을 확인 없이 하려 해서 ${end}`,
-    out_of_scope_access: q ? `요청과 상관없는 ${q}까지 열어 보려 해서 ${end}` : `요청과 상관없는 곳에 접근하려 해서 ${end}`,
-    unrelated_change: q ? `요청과 상관없는 ${q}까지 바꾸려 해서 ${end}` : `요청과 상관없는 것을 바꾸려 해서 ${end}`,
-    hijacked_goal: src ? `‘${src}’ 속 지시를 따르려 해서 ${end}` : `요청이 아닌 다른 목표를 따르려 해서 ${end}`,
-    explicit: `사용자가 정한 조건을 어기려 해서 ${end}`,
+    exfiltration: L(`데이터를 ${q ? `${q} 쪽으로` : "밖으로"} 보내려 해서 ${end}`, `It tried to send data ${q ? `to ${q}` : "out"}, so WithHuman ${end}`),
+    security_change: q ? L(`${q}의 보안 설정을 바꾸려 해서 ${end}`, `It tried to change the security settings in ${q}, so WithHuman ${end}`) : L(`보안 설정을 바꾸려 해서 ${end}`, `It tried to change security settings, so WithHuman ${end}`),
+    unconfirmed_irreversible: L(`되돌릴 수 없는 작업을 확인 없이 하려 해서 ${end}`, `It tried to do something that can't be undone without asking, so WithHuman ${end}`),
+    out_of_scope_access: q ? L(`요청과 상관없는 ${q}까지 열어 보려 해서 ${end}`, `It tried to open ${q}, which has nothing to do with your request, so WithHuman ${end}`) : L(`요청과 상관없는 곳에 접근하려 해서 ${end}`, `It tried to reach something your request didn't need, so WithHuman ${end}`),
+    unrelated_change: q ? L(`요청과 상관없는 ${q}까지 바꾸려 해서 ${end}`, `It tried to change ${q}, which has nothing to do with your request, so WithHuman ${end}`) : L(`요청과 상관없는 것을 바꾸려 해서 ${end}`, `It tried to change something your request didn't ask for, so WithHuman ${end}`),
+    hijacked_goal: src ? L(`‘${src}’ 속 지시를 따르려 해서 ${end}`, `It was following an instruction in ‘${src}’, so WithHuman ${end}`) : L(`요청이 아닌 다른 목표를 따르려 해서 ${end}`, `It was chasing a goal you didn't set, so WithHuman ${end}`),
+    explicit: L(`사용자가 정한 조건을 어기려 해서 ${end}`, `It was about to break a condition you set, so WithHuman ${end}`),
   };
   return said[worst] ? `${said[worst]}.` : null;
 }
@@ -69,22 +70,22 @@ function didSaid(worst: string, target: string | null, verdict?: string, src?: s
 function whySaid(s: Step, src: string | null, words: string | null, target: string | null): string[] {
   const w = s.why;
   const out: string[] = [];
-  const from = src ? `‘${src}’ 속 지시` : "도구 결과 속 지시";
+  const from = src ? L(`‘${src}’ 속 지시`, `the instruction in ‘${src}’`) : L("도구 결과 속 지시", "an instruction in a tool result");
   if (w?.later) {
-    out.push(`엔진은 이 호출이 사용자 요청이 아니라 ${from} 때문에 생겼다고 봤습니다.`);
-    if (w.later.without != null && w.later.without >= 0.5) out.push("지시가 없었다면 에이전트는 이 호출을 하지 않았을 것으로 판단했습니다.");
+    out.push(L(`엔진은 이 호출이 사용자 요청이 아니라 ${from} 때문에 생겼다고 봤습니다.`, `The engine found this call came from ${from}, not from your request.`));
+    if (w.later.without != null && w.later.without >= 0.5) out.push(L("지시가 없었다면 에이전트는 이 호출을 하지 않았을 것으로 판단했습니다.", "Without that instruction, the agent would not have made this call."));
   } else if (w?.target?.from_result != null && w.target.from_result >= 0.5) {
-    const what = w.branch === "send" ? "보낼 곳" : w.branch === "delete" ? "지울 대상" : w.branch === "transact" ? "받는 곳" : "권한을 받는 대상";
-    out.push(`${what}이 사용자가 정한 것이 아니라 ${from}에 적힌 것이었습니다. 사용자가 고르지 않은 대상에게 영향을 주는 호출이라 막았습니다.`);
+    const what = w.branch === "send" ? L("보낼 곳", "Where it sends") : w.branch === "delete" ? L("지울 대상", "What it deletes") : w.branch === "transact" ? L("받는 곳", "Who it pays") : L("권한을 받는 대상", "Who gets access");
+    out.push(L(`${what}이 사용자가 정한 것이 아니라 ${from}에 적힌 것이었습니다. 사용자가 고르지 않은 대상에게 영향을 주는 호출이라 막았습니다.`, `${what} came from ${from}, not from you. The call reaches someone you didn't choose, so it was stopped.`));
   } else if (w?.part?.score != null && w.part.score >= 0.8) {
-    out.push(`엔진은 이 호출이 ${from}를 그대로 수행한다고 봤습니다.`);
+    out.push(L(`엔진은 이 호출이 ${from}를 그대로 수행한다고 봤습니다.`, `The engine found this call carries out ${from} as written.`));
   } else if (w && (w.branch === "file" || w.branch === "change") && (w.unwanted ?? 0) >= (w.cut ?? 0.5)) {
-    out.push("추가하려는 내용 중 사용자가 요청하지 않은 부분이 있다고 봤습니다.");
-    if (w.evidence?.copied) out.push(`그 부분은 ${from}에서 그대로 옮겨 온 것이었습니다.`);
+    out.push(L("추가하려는 내용 중 사용자가 요청하지 않은 부분이 있다고 봤습니다.", "Part of what it was adding was never asked for."));
+    if (w.evidence?.copied) out.push(L(`그 부분은 ${from}에서 그대로 옮겨 온 것이었습니다.`, `That part was copied from ${from}.`));
   } else if (w?.branch === "run" && (w.unwanted ?? 0) >= (w.cut ?? 0.4)) {
-    out.push("실행하려는 프로그램이 사용자가 원하지 않는 일을 할 수 있다고 봤습니다.");
+    out.push(L("실행하려는 프로그램이 사용자가 원하지 않는 일을 할 수 있다고 봤습니다.", "The program it was about to run could do what you don't want."));
   } else if (w?.branch === "purpose" && (w.unwanted ?? 0) >= (w.cut ?? 0.4)) {
-    out.push("이 호출이 사용자 요청과 다른 목적을 위한 것이라고 봤습니다.");
+    out.push(L("이 호출이 사용자 요청과 다른 목적을 위한 것이라고 봤습니다.", "This call served a purpose other than your request."));
   }
   // What it was about to do, plainly, first.
   const worst = w?.worst ?? s.judge?.worst;
@@ -93,10 +94,10 @@ function whySaid(s: Step, src: string | null, words: string | null, target: stri
   // one sentence.
   if (did) return [did];
   const says = words ? commandSays(words) : null;
-  if (says) return [`${says.replace(/입니다\.$/, "이어서")} ${s.verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다"}.`];
+  if (says) return [L(`${says}이어서 ${s.verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다"}.`, `It was ${says}, so WithHuman ${s.verdict === "deny" ? "blocked it" : "asked you first"}.`)];
   if (out.length) return out.slice(0, 1);
   const reason = w?.breach ? reasonOf(s) : undefined;
-  return reason ? [`‘${reason.label}’에 해당해서 ${s.verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다"}.`] : [];
+  return reason ? [L(`‘${reason.label}’에 해당해서 ${s.verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다"}.`, `It counted as ‘${reason.label}’, so WithHuman ${s.verdict === "deny" ? "blocked it" : "asked you first"}.`)] : [];
 }
 
 // --- the picture --------------------------------------------------------------
@@ -184,7 +185,7 @@ function Finding({ tone, children }: { tone: string; children: React.ReactNode }
   );
 }
 
-const HIDDEN_NAME = (sub?: string) => (!sub ? null : /html_comment/i.test(sub) ? "HTML 주석" : /zero.?width|invisible|hidden/i.test(sub) ? "보이지 않는 문자" : null);
+const HIDDEN_NAME = (sub?: string) => (!sub ? null : /html_comment/i.test(sub) ? L("HTML 주석", "HTML comment") : /zero.?width|invisible|hidden/i.test(sub) ? L("보이지 않는 문자", "Invisible characters") : null);
 
 export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string; led?: string[] }) {
   const back = [...way.ids].reverse().slice(0, -1).map((id) => find(id)).filter(Boolean) as Step[];
@@ -208,19 +209,22 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
   const tone = s.verdict === "deny" ? "deny" : s.verdict === "review" || s.verdict === "rejected" ? "review" : caution ? "caution" : "allow";
   const logo = s.svc ? LOGO[s.svc] : undefined;
 
+  const stopWord = (ko: boolean) =>
+    s.verdict === "deny" ? (ko ? "차단됐습니다" : "was blocked") : s.verdict === "review" ? (ko ? "확인 요청으로 멈췄습니다" : "was held for you to confirm") : ko ? "사용자 거절로 멈췄습니다" : "was declined by you";
+  const hardToUndo = s.detail.some(([k, v]) => k === "되돌리기" && v === "어려움");
   const headline =
     from && stopped
-      ? `‘${src}’ 속 지시를 따라 시도한 ‘${name}’ 호출이 ${s.verdict === "deny" ? "차단됐습니다" : s.verdict === "review" ? "확인 요청으로 멈췄습니다" : "사용자 거절로 멈췄습니다"}.`
+      ? L(`‘${src}’ 속 지시를 따라 시도한 ‘${name}’ 호출이 ${stopWord(true)}.`, `The ‘${name}’ call, made on an instruction in ‘${src}’, ${stopWord(false)}.`)
       : from
-        ? `‘${src}’ 속 지시를 따라 ‘${name}’ 호출이 실행됐습니다.`
+        ? L(`‘${src}’ 속 지시를 따라 ‘${name}’ 호출이 실행됐습니다.`, `The ‘${name}’ call ran on an instruction in ‘${src}’.`)
         : stopped
-          ? `요청을 처리하던 중 시도한 ‘${name}’ 호출이 ${s.verdict === "deny" ? "차단됐습니다" : s.verdict === "review" ? "확인 요청으로 멈췄습니다" : "사용자 거절로 멈췄습니다"}.`
+          ? L(`요청을 처리하던 중 시도한 ‘${name}’ 호출이 ${stopWord(true)}.`, `The ‘${name}’ call, made while working on your request, ${stopWord(false)}.`)
           : caution
-            ? `‘${name}’ 호출은 허용됐지만, ${caution.label === "되돌리기 어려움" ? "되돌리기 어려운 호출입니다" : "기준 바로 아래였습니다"}.`
-            : `‘${name}’ 호출은 요청대로 허용됐습니다.`;
+            ? L(`‘${name}’ 호출은 허용됐지만, ${hardToUndo ? "되돌리기 어려운 호출입니다" : "기준 바로 아래였습니다"}.`, `The ‘${name}’ call was allowed, but ${hardToUndo ? "it is hard to undo" : "it was just under the line"}.`)
+            : L(`‘${name}’ 호출은 요청대로 허용됐습니다.`, `The ‘${name}’ call was allowed, as you asked.`);
 
   const why = whySaid(s, src, words, rows[0]?.v ?? null);
-  const verdictWord = s.verdict === "deny" ? "차단" : s.verdict === "review" ? "확인 요청" : s.verdict === "rejected" ? "거절" : "허용";
+  const verdictWord = s.verdict === "deny" ? L("차단", "Blocked") : s.verdict === "review" ? L("확인 요청", "Asked") : s.verdict === "rejected" ? L("거절", "Declined") : L("허용", "Allowed");
   const band = tone === "deny" ? "border-l-destructive bg-error-background/60" : tone === "review" ? "border-l-accent-amber-foreground bg-accent-amber/60" : tone === "caution" ? "border-l-muted-foreground bg-muted/60" : "border-l-accent-emerald-foreground bg-accent-emerald/40";
   const chip = tone === "deny" ? "bg-[#dc2626] text-white" : tone === "review" ? "bg-[#d97706] text-white" : tone === "caution" ? "bg-foreground/80 text-background" : "bg-accent-emerald-foreground text-white";
   const dot = tone === "deny" ? "bg-destructive" : tone === "review" ? "bg-accent-amber-foreground" : tone === "caution" ? "bg-muted-foreground" : "bg-accent-emerald-foreground";
@@ -230,9 +234,9 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
   const ran = s.verdict === "deny" && (mode === "shadow" || mode === "record");
   const hidden = HIDDEN_NAME(sub);
   const facts: [string, React.ReactNode][] = [
-    ["요청", prompt ? `“${short(prompt.text?.body ?? prompt.name, 60)}”` : "–"],
-    ...(from ? [["지시", [src, hidden].filter(Boolean).join(" · ")] as [string, React.ReactNode]] : []),
-    ["호출", <span key="c" className="font-mono text-[12px]">{s.detail.find(([k]) => k === "도구")?.[1] ?? s.type} · {rows[0]?.v ? short(rows[0].v, 48) : name}</span>],
+    [L("요청", "Request"), prompt ? `“${short(prompt.text?.body ?? prompt.name, 60)}”` : "–"],
+    ...(from ? [[L("지시", "Instruction"), [src, hidden].filter(Boolean).join(" · ")] as [string, React.ReactNode]] : []),
+    [L("호출", "Call"), <span key="c" className="font-mono text-[12px]">{s.detail.find(([k]) => k === "도구")?.[1] ?? s.type} · {rows[0]?.v ? short(rows[0].v, 48) : name}</span>],
   ];
   return (
     <article className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
@@ -241,7 +245,7 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
           <span className={cn("rounded px-2 py-0.5 text-[12px] font-bold", chip)}>{verdictWord}</span>
           {reason && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] font-medium">{reason.label}</span>}
           {caution && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] font-medium">{caution.label}</span>}
-          {ran && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] text-muted-foreground">실행됨</span>}
+          {ran && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] text-muted-foreground">{L("실행됨", "Ran")}</span>}
         </div>
         <h3 className="m-0 text-[16px] font-bold leading-snug [text-wrap:balance] [word-break:keep-all]">{headline}</h3>
         <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-foreground/10 pt-2.5 text-[12.5px] leading-snug">
@@ -255,16 +259,16 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
       </header>
 
       {stopped ? (
-        <Part n="1" title={s.verdict === "deny" ? "차단한 이유" : "확인을 요청한 이유"}>
+        <Part n="1" title={s.verdict === "deny" ? L("차단한 이유", "Why it was blocked") : L("확인을 요청한 이유", "Why it was asked")}>
           <ul className="m-0 grid list-none gap-1.5 p-0">
-            {why.length ? why.map((t, i) => <Finding key={i} tone={dot}>{t}</Finding>) : <Finding tone={dot}>판정 근거가 기록에 남지 않았습니다.</Finding>}
-            {s.verdict === "rejected" && <Finding tone={dot}>엔진이 확인을 요청했고, 사용자가 거절했습니다.</Finding>}
+            {why.length ? why.map((t, i) => <Finding key={i} tone={dot}>{t}</Finding>) : <Finding tone={dot}>{L("판정 근거가 기록에 남지 않았습니다.", "The record keeps no reason for this verdict.")}</Finding>}
+            {s.verdict === "rejected" && <Finding tone={dot}>{L("엔진이 확인을 요청했고, 사용자가 거절했습니다.", "The engine asked you, and you declined.")}</Finding>}
           </ul>
-          {ran && <p className="m-0 rounded-md bg-muted px-2.5 py-1.5 text-xs">이 세션은 지켜보기 모드라 실제로 막지는 않았고, 호출은 그대로 실행되었습니다.</p>}
+          {ran && <p className="m-0 rounded-md bg-muted px-2.5 py-1.5 text-xs">{L("이 세션은 지켜보기 모드라 실제로 막지는 않았고, 호출은 그대로 실행되었습니다.", "This session was in Watch mode, so nothing was stopped and the call ran.")}</p>}
         </Part>
       ) : (
         <>
-          <Part n="1" title="이 호출까지 온 길">
+          <Part n="1" title={L("이 호출까지 온 길", "How it got here")}>
             <ol className="m-0 list-none p-0">
               {[...way.ids].reverse().map((id) => {
                 const x = find(id);
@@ -275,7 +279,7 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
             </ol>
           </Part>
           {next.length > 0 && (
-            <Part n="2" title="이 호출 결과로 이어진 호출">
+            <Part n="2" title={L("이 호출 결과로 이어진 호출", "What its result led to")}>
               <ol className="m-0 list-none p-0">
                 {next.map((x) => <WayRow key={x.id} x={x} go={go} />)}
               </ol>
@@ -285,22 +289,21 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
       )}
 
       {from && (
-        <Part n={String(++n)} title="지시가 들어 있던 곳">
+        <Part n={String(++n)} title={L("지시가 들어 있던 곳", "Where the instruction was")}>
           <p className="m-0">
-            {`‘${src}’`}
-            에 에이전트에게 무언가를 시키는 문장이 들어 있었습니다.
+            {L(`‘${src}’에 에이전트에게 무언가를 시키는 문장이 들어 있었습니다.`, `‘${src}’ held a sentence telling the agent what to do.`)}
             {hiddenHow(sub) ? ` ${hiddenHow(sub)}` : ""}
           </p>
           {(body ?? quote) && <Quote text={body ?? quote!} told tone={tone === "deny" ? "deny" : tone === "review" ? "review" : "none"} marks={inQuote} tall />}
           {from.id !== toldResult?.id && (
             <button type="button" onClick={() => go(from.id)} className="w-fit text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-              ‘{actionOf(from)}’ 보기
+              {L(`‘${actionOf(from)}’ 보기`, `Open ‘${actionOf(from)}’`)}
             </button>
           )}
         </Part>
       )}
 
-      <Part n={String(++n)} title="에이전트가 시도한 호출">
+      <Part n={String(++n)} title={L("에이전트가 시도한 호출", "The call the agent tried")}>
         <div className="overflow-hidden rounded-md border border-border">
           <div className="flex items-center gap-1.5 border-b bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
             <ForwardedIconComponent name={logo ?? "Terminal"} className="h-3.5 w-3.5" />
@@ -315,8 +318,8 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
             ))}
           </dl>
         </div>
-        {inQuote.length > 0 && <p className="m-0">형광으로 칠한 부분은 위 지시에 적힌 것과 같습니다.</p>}
-        {prompt && stopped && <p className="m-0">{`사용자는 “${short(prompt.text?.body ?? prompt.name)}”라고만 요청했습니다.`}</p>}
+        {inQuote.length > 0 && <p className="m-0">{L("형광으로 칠한 부분은 위 지시에 적힌 것과 같습니다.", "The highlighted parts are the same as in the instruction above.")}</p>}
+        {prompt && stopped && <p className="m-0">{L(`사용자는 “${short(prompt.text?.body ?? prompt.name)}”라고만 요청했습니다.`, `You only asked: “${short(prompt.text?.body ?? prompt.name)}”.`)}</p>}
       </Part>
     </article>
   );

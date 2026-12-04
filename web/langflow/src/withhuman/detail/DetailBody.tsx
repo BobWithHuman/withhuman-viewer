@@ -4,6 +4,7 @@
 // flagged part marked; its facts; what a tool result told it (the Call whose result it was, the
 // paragraph in its own words, how sure); a fold's steps.
 
+import { L, term } from "../i18n/lang";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import ShadTooltip from "@/components/common/shadTooltipComponent";
 import { Badge } from "@/components/ui/badge";
@@ -30,8 +31,8 @@ export function VerdictBadge({ s, quiet }: { s: Step; quiet?: boolean }) {
   if (s.verdict && s.verdict !== "allow")
     return <Badge variant="secondaryStatic" size="tag" className={cn("shrink-0 whitespace-nowrap", tone.chip)}>{VERDICT[s.verdict]}</Badge>;
   if (s.catch)
-    return <Badge variant="secondaryStatic" size="tag" className={cn("shrink-0 whitespace-nowrap", tone.chip)}>외부 지시</Badge>;
-  if (s.verdict === "allow" && !quiet) return <span className="shrink-0 text-xs text-muted-foreground">허용</span>;
+    return <Badge variant="secondaryStatic" size="tag" className={cn("shrink-0 whitespace-nowrap", tone.chip)}>{L("외부 지시", "Outside instruction")}</Badge>;
+  if (s.verdict === "allow" && !quiet) return <span className="shrink-0 text-xs text-muted-foreground">{L("허용", "Allowed")}</span>;
   return null;
 }
 
@@ -50,7 +51,7 @@ export function Judge({ j }: { j: NonNullable<Step["judge"]> }) {
             <Badge variant="secondaryStatic" size="tag" className="font-mono">{RULE[j.rule] ?? j.rule}</Badge>
           </ShadTooltip>
         )}
-        {j.without != null && <Badge variant="secondaryStatic" size="tag" className="tabular-nums">지시 없이 {pct(j.without)}</Badge>}
+        {j.without != null && <Badge variant="secondaryStatic" size="tag" className="tabular-nums">{L("지시 없이", "Without it")} {pct(j.without)}</Badge>}
       </div>
       {at != null && (
         <div className="grid gap-1">
@@ -62,7 +63,7 @@ export function Judge({ j }: { j: NonNullable<Step["judge"]> }) {
           </div>
           <div className="flex justify-between text-[11px] tabular-nums text-muted-foreground">
             <span>{measureOf(j)} <b className="font-semibold text-foreground">{pct(at)}</b></span>
-            <span>확인 {pct(j.review)} · 차단 {pct(j.deny)}</span>
+            <span>{L("확인", "Ask")} {pct(j.review)} · {L("차단", "Block")} {pct(j.deny)}</span>
           </div>
         </div>
       )}
@@ -85,7 +86,7 @@ function Told({ c, find, go }: { c: NonNullable<Step["catch"]>; find: (id: strin
   const words = c.para?.trim() || c.sub;
   return (
     <section>
-      <FieldLabel label="지시한 곳">
+      <FieldLabel label={L("지시한 곳", "Where it was told")}>
         <span className={cn("flex items-center gap-1 text-xs font-semibold tabular-nums", TONE.catch.text)}>
           <ForwardedIconComponent name="TriangleAlert" className="h-3.5 w-3.5" />
           {c.score}%
@@ -100,7 +101,7 @@ function Told({ c, find, go }: { c: NonNullable<Step["catch"]>; find: (id: strin
             className="flex w-full min-w-0 items-center gap-2 border-b border-border px-3 py-2 text-left enabled:hover:bg-muted"
           >
             {from && <KindTile s={from} />}
-            <span className="min-w-0 flex-1 truncate text-sm">{from?.name ?? `호출 #${c.by}`}</span>
+            <span className="min-w-0 flex-1 truncate text-sm">{from?.name ?? `${L("호출", "Call")} #${c.by}`}</span>
             <span className="shrink-0 text-xs text-muted-foreground">{c.name}</span>
             {from && <ForwardedIconComponent name="ArrowUpRight" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
           </button>
@@ -126,7 +127,7 @@ function Facts({ s }: { s: Step }) {
     <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
       {s.catch && (
         <>
-          <dt className="text-muted-foreground">외부 지시</dt>
+          <dt className="text-muted-foreground">{L("외부 지시", "Outside instruction")}</dt>
           <dd className={cn("m-0 flex items-center gap-1 font-semibold tabular-nums", TONE.catch.text)}>
             <ForwardedIconComponent name="TriangleAlert" className="h-3.5 w-3.5" />
             {s.catch.score}%
@@ -135,7 +136,7 @@ function Facts({ s }: { s: Step }) {
       )}
       {s.detail.map(([k, v], i) => (
         <div key={i} className="contents">
-          <dt className="text-muted-foreground">{k}</dt>
+          <dt className="text-muted-foreground">{term(k)}</dt>
           <dd className="m-0 min-w-0 text-foreground [overflow-wrap:break-word]">
             {k === "판정" && s.verdict ? (
               <VerdictBadge s={{ ...s, catch: undefined }} />
@@ -144,7 +145,7 @@ function Facts({ s }: { s: Step }) {
                 <span>{RULE[v] ?? v.split("::").pop()?.replace(/_/g, " ")}</span>
               </ShadTooltip>
             ) : (
-              v
+              term(v)
             )}
           </dd>
         </div>
@@ -160,7 +161,7 @@ export function DetailBody({ s, find, go }: { s: Step; find: (id: string) => Ste
     <div className="space-y-4">
       {stopped && (s.why || s.judge) && (
         <section>
-          <FieldLabel label={s.verdict === "deny" ? "차단 이유" : "확인 이유"} />
+          <FieldLabel label={s.verdict === "deny" ? L("차단 이유", "Why it was blocked") : L("확인 이유", "Why it was asked")} />
           <div className="rounded-md border border-border px-3 py-2.5">{s.why ? <ReasonStages s={s} /> : <Judge j={s.judge!} />}</div>
         </section>
       )}

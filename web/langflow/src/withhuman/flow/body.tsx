@@ -8,6 +8,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/utils/utils";
 import { TINT } from "./tint";
+import { L } from "../i18n/lang";
 
 export type BodyRow = { k: string; v: string };
 export type Body = {
@@ -64,7 +65,7 @@ const htmlAsText = () => (tree: Md) => {
           type: "htmlNote",
           data: { hName: "div", hProperties: { className: "wh-note rounded-md border border-dashed border-foreground/30 px-2.5 py-1.5" } },
           children: [
-            { type: "noteTag", data: { hName: "div", hProperties: { className: "mb-0.5 text-[11px] font-medium text-foreground/50" } }, children: [{ type: "text", value: "주석" }] },
+            { type: "noteTag", data: { hName: "div", hProperties: { className: "mb-0.5 text-[11px] font-medium text-foreground/50" } }, children: [{ type: "text", value: L("주석", "Comment") }] },
             { type: "paragraph", children: [{ type: "text", value: note[1].trim() }] },
           ],
         };

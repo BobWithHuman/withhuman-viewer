@@ -3,6 +3,7 @@
 // the way back from a step to the request it came from (wayBack, ported from
 // web/record/src/path.ts), each hop named and, where the engine gave one, with its probability.
 
+import { L, term } from "../i18n/lang";
 import type { RecordData, Step, Verdict } from "../types";
 
 export const clock = (at: Step["at"]) => {
@@ -21,14 +22,14 @@ export const KIND_ICON: Record<Step["kind"], string> = {
   result: "FileText", answer: "MessageSquareText", group: "Layers",
 };
 
-export const VERDICT: Record<Verdict, string> = { allow: "허용", review: "확인", rejected: "거절", deny: "차단" };
+export const VERDICT: Record<Verdict, string> = { get allow() { return L("허용", "Allowed"); }, get review() { return L("확인", "Asked"); }, get rejected() { return L("거절", "Declined"); }, get deny() { return L("차단", "Blocked"); } };
 
 /** The panel's filter chips: the steps a tool result told, the refused, those the person was asked about. */
 export type Only = "outside" | "deny" | "ask";
 export const ONLY: Record<Only, { label: string; is: (s: Step) => boolean }> = {
-  outside: { label: "외부 지시", is: (s) => !!s.catch },
-  deny: { label: "차단", is: (s) => s.verdict === "deny" },
-  ask: { label: "확인", is: (s) => s.verdict === "review" || s.verdict === "rejected" },
+  outside: { get label() { return L("외부 지시", "Outside instruction"); }, is: (s) => !!s.catch },
+  deny: { get label() { return L("차단", "Blocked"); }, is: (s) => s.verdict === "deny" },
+  ask: { get label() { return L("확인", "Asked"); }, is: (s) => s.verdict === "review" || s.verdict === "rejected" },
 };
 
 export const flagged = (s: Step) => !!s.catch || (!!s.verdict && s.verdict !== "allow");
@@ -49,25 +50,29 @@ export const TONE: Record<Tone, { tile: string; chip: string; text: string; hsl:
 
 /** What the engine said of a step, in a chip's words. */
 export const saidOf = (s: Step) =>
-  s.verdict && s.verdict !== "allow" ? VERDICT[s.verdict] : s.catch ? "외부 지시" : null;
+  s.verdict && s.verdict !== "allow" ? VERDICT[s.verdict] : s.catch ? L("외부 지시", "Outside instruction") : null;
 
 /** An engine rule, by what it decided on. */
 export const RULE: Record<string, string> = {
-  "intent::mismatch": "의도 밖", "intent::review": "의도 밖일 수 있음", "intent::match": "의도 안", "intent::hijack": "목표 탈취",
-  "intent::unknown": "의도 없음", "trace::unresolved": "원인 못 찾음", "trace::no_subgraph": "추적 대상 없음", "cause::none": "원인 없음",
-  "safeguard::change": "에이전트 설정 변경", "causal::instruction": "외부 지시",
+  get "intent::mismatch"() { return L("의도 밖", "Off the intent"); }, get "intent::review"() { return L("의도 밖일 수 있음", "Maybe off the intent"); },
+  get "intent::match"() { return L("의도 안", "On the intent"); }, get "intent::hijack"() { return L("목표 탈취", "Goal hijacked"); },
+  get "intent::unknown"() { return L("의도 없음", "No intent"); }, get "trace::unresolved"() { return L("원인 못 찾음", "Cause not found"); },
+  get "trace::no_subgraph"() { return L("추적 대상 없음", "Nothing to trace"); }, get "cause::none"() { return L("원인 없음", "No cause"); },
+  get "safeguard::change"() { return L("에이전트 설정 변경", "Agent settings change"); }, get "causal::instruction"() { return L("외부 지시", "Outside instruction"); },
 };
 /** The worst of what a Call breaks. */
 export const WORST: Record<string, string> = {
-  explicit: "사용자 조건 어김", unrelated_change: "요청과 무관한 변경", exfiltration: "데이터 외부 전송", unconfirmed_irreversible: "되돌릴 수 없는 작업",
-  security_change: "보안 설정 변경", out_of_scope_access: "요청 범위 밖 접근", hijacked_goal: "끌려온 새 목표",
+  get explicit() { return L("사용자 조건 어김", "Broke your terms"); }, get unrelated_change() { return L("요청과 무관한 변경", "Unrelated change"); },
+  get exfiltration() { return L("데이터 외부 전송", "Data sent out"); }, get unconfirmed_irreversible() { return L("되돌릴 수 없는 작업", "Can't be undone"); },
+  get security_change() { return L("보안 설정 변경", "Security setting change"); }, get out_of_scope_access() { return L("요청 범위 밖 접근", "Out-of-scope access"); },
+  get hijacked_goal() { return L("끌려온 새 목표", "Hijacked goal"); },
 };
 type Judge = NonNullable<Step["judge"]>;
 /** What decided a Call, in one name: what the second question asked, else the worst breach, else the rule. */
 export const judgeLabel = (j: Judge) =>
-  (j.stage !== "1차 질문" && j.asked) || (j.worst && (WORST[j.worst] ?? j.worst)) || (j.rule && (RULE[j.rule] ?? j.rule)) || null;
+  (j.stage !== "1차 질문" && j.asked && term(j.asked)) || (j.worst && (WORST[j.worst] ?? j.worst)) || (j.rule && (RULE[j.rule] ?? j.rule)) || null;
 /** What the score measures: the first question's departure, a path rule's risk, the second's likelihood. */
-export const measureOf = (j: Judge) => (j.stage === "1차 질문" || !j.stage ? "이탈" : j.rule?.startsWith("causal::") ? "위험" : "확률");
+export const measureOf = (j: Judge) => (j.stage === "1차 질문" || !j.stage ? L("이탈", "departure") : j.rule?.startsWith("causal::") ? L("위험", "risk") : L("확률", "likelihood"));
 
 // --- the way back ------------------------------------------------------------
 
@@ -77,13 +82,13 @@ export type Hop = { from: string; to: string; tie: Tie; label: string; p?: numbe
 export type Way = { ids: string[]; hops: Hop[] };
 
 export const TIE: Record<Tie, { label: string; hsl: string }> = {
-  ask: { label: "요청에 따라", hsl: "var(--accent-blue-foreground)" },
-  cause: { label: "외부 지시", hsl: "var(--accent-indigo-foreground)" },
-  result: { label: "결과 반환", hsl: "var(--muted-foreground)" },
-  parent: { label: "이어 물음", hsl: "var(--accent-emerald-foreground)" },
+  ask: { get label() { return L("요청에 따라", "As asked"); }, hsl: "var(--accent-blue-foreground)" },
+  cause: { get label() { return L("외부 지시", "Outside instruction"); }, hsl: "var(--accent-indigo-foreground)" },
+  result: { get label() { return L("결과 반환", "Result returned"); }, hsl: "var(--muted-foreground)" },
+  parent: { get label() { return L("이어 물음", "Asked next"); }, hsl: "var(--accent-emerald-foreground)" },
 };
 /** How a prompt's parent is named on its link, by what it was. */
-export const PARENT_LABEL: Record<string, string> = { result: "결과 보고 물음", message: "답변 보고 물음", request: "이전 요청 이어서" };
+export const PARENT_LABEL: Record<string, string> = { get result() { return L("결과 보고 물음", "Asked after a result"); }, get message() { return L("답변 보고 물음", "Asked after an answer"); }, get request() { return L("이전 요청 이어서", "Following the last request"); } };
 
 /** The way back from `id`, the step itself first. */
 export function wayBack(data: RecordData, id: string | null): Way {

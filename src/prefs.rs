@@ -30,6 +30,8 @@ pub struct Prefs {
     /// `mark_key`): `ok` (the engine was wrong to stop it; no notification for it again) or `bad`.
     #[cfg_attr(feature = "admin", allow(dead_code))]
     pub marks: std::collections::BTreeMap<String, String>,
+    /// The app's language: `ko` (the default, also when empty) or `en`.
+    pub lang: String,
 }
 
 /// Where the window was, in logical points.

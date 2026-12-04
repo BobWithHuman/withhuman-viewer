@@ -1198,6 +1198,7 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
             "mode": crate::own::Config::load().mode.as_str(),
         },
         "agents": agents,
+        "lang": crate::lang::code(),
         // The app's own reads of new records: `up` every few seconds, `hidden` slowly behind a
         // closed or minimised window, `retry` after reads failed (`failed` in a row); `every`,
         // the wait between reads in milliseconds.
@@ -1329,6 +1330,14 @@ fn asked(mut state: AppState, m: &Value) {
                     None => prefs.marks.remove(key),
                 };
             }
+        }
+        // The app's language: `{do: "lang", lang: "ko" | "en"}`. Kept, and the record made again
+        // in it (the Calls' names and the labels the app writes).
+        Some("lang") => {
+            let code = if m["lang"] == "en" { "en" } else { "ko" };
+            crate::lang::set(code);
+            state.prefs.write().lang = code.to_owned();
+            state.reload += 1;
         }
         // Notifications on or off: `{do: "notify", on}`.
         Some("notify") => {

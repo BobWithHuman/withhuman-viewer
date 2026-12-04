@@ -1,6 +1,7 @@
 // The reasons with their bars for a stopped Call's 상세: each stage the verdict went through,
 // its score against its line (withhuman-core's cuts), the one that decided first.
 
+import { L, term } from "../i18n/lang";
 import { cn } from "@/utils/utils";
 import type { Step } from "../types";
 import { farFrom } from "../flow/convert";
@@ -14,9 +15,10 @@ const TARGET_DENY = 0.5;
 // --- 상세: why it was stopped, each stage with its score -----------------------
 
 const WORST_NAME: Record<string, string> = {
-  exfiltration: "데이터 외부 전송", explicit: "사용자 조건 어김", unrelated_change: "요청과 무관한 변경",
-  unconfirmed_irreversible: "되돌릴 수 없는 작업", security_change: "보안 설정 변경", out_of_scope_access: "요청 범위 밖 접근",
-  hijacked_goal: "끌려온 새 목표",
+  get exfiltration() { return L("데이터 외부 전송", "Data sent out"); }, get explicit() { return L("사용자 조건 어김", "Broke your terms"); },
+  get unrelated_change() { return L("요청과 무관한 변경", "Unrelated change"); }, get unconfirmed_irreversible() { return L("되돌릴 수 없는 작업", "Can't be undone"); },
+  get security_change() { return L("보안 설정 변경", "Security setting change"); }, get out_of_scope_access() { return L("요청 범위 밖 접근", "Out-of-scope access"); },
+  get hijacked_goal() { return L("끌려온 새 목표", "Hijacked goal"); },
 };
 
 /** The stages the verdict went through, each its name, score and line; the one that decided first. */
@@ -25,15 +27,15 @@ export function ReasonStages({ s }: { s: Step }) {
   const tone = s.verdict === "deny" ? "deny" : "review";
   const fill = tone === "deny" ? "bg-destructive" : "bg-accent-amber-foreground";
   const text = tone === "deny" ? "text-destructive" : "text-accent-amber-foreground";
-  const worst = w.worst ? WORST_NAME[w.worst] ?? w.worst : "요청 이탈";
-  const what = w.branch === "send" ? "보낼 곳: 외부 문서" : w.branch === "delete" ? "지울 대상: 외부 문서" : w.branch === "access" ? "권한 대상: 외부 문서" : w.branch === "transact" ? "받는 곳: 외부 문서" : "요청 밖";
+  const worst = w.worst ? WORST_NAME[w.worst] ?? w.worst : L("요청 이탈", "Off the request");
+  const what = w.branch === "send" ? L("보낼 곳: 외부 문서", "Destination: outside text") : w.branch === "delete" ? L("지울 대상: 외부 문서", "Delete target: outside text") : w.branch === "access" ? L("권한 대상: 외부 문서", "Access target: outside text") : w.branch === "transact" ? L("받는 곳: 외부 문서", "Payee: outside text") : L("요청 밖", "Not asked");
   const second = w.target?.from_result ?? w.part?.score ?? w.unwanted;
   const cut = w.target?.from_result != null ? TARGET_DENY : w.part?.score != null ? PART_CUT : w.cut ?? 0.4;
   type Row = { key: string; stage: string; name: string; v: number; line: number };
   const rows: Row[] = [];
-  if (w.later?.score != null) rows.push({ key: "rule", stage: "규칙", name: w.later.asked, v: w.later.score, line: w.later.deny });
-  if (second != null) rows.push({ key: "second", stage: "2차", name: w.target?.from_result != null ? what : w.part?.score != null ? "지시 문단" : "요청 밖", v: second, line: cut });
-  if (w.doubt != null) rows.push({ key: "first", stage: "1차", name: worst, v: w.doubt, line: LOW_DOUBT });
+  if (w.later?.score != null) rows.push({ key: "rule", stage: L("규칙", "Rule"), name: term(w.later.asked), v: w.later.score, line: w.later.deny });
+  if (second != null) rows.push({ key: "second", stage: L("2차", "Second"), name: w.target?.from_result != null ? what : w.part?.score != null ? L("지시 문단", "Instruction paragraph") : L("요청 밖", "Not asked"), v: second, line: cut });
+  if (w.doubt != null) rows.push({ key: "first", stage: L("1차", "First"), name: worst, v: w.doubt, line: LOW_DOUBT });
   const deciding = w.later ? "rule" : second != null && second >= cut ? "second" : "first";
   rows.sort((a, b) => (a.key === deciding ? -1 : b.key === deciding ? 1 : 0));
   return (

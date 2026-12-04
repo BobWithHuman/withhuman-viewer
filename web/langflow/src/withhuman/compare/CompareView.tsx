@@ -3,6 +3,7 @@
 // Langflow's own node and edge types in React Flow instances of their own, read-only. A count row
 // pressed lights its steps on both canvases; 동기 moves both views together.
 
+import { L } from "../i18n/lang";
 import {
   Background,
   BaseEdge,
@@ -34,12 +35,12 @@ import { type Loaded, loadPair } from "./load";
 
 type Metric = "calls" | "denied" | "review" | "outside" | "steps" | "turns";
 const METRICS: { id: Metric; label: string; tone: string; test?: (s: Step, rec: RecordData) => boolean }[] = [
-  { id: "calls", label: "호출", tone: C.quiet, test: (s) => s.kind === "call" || s.kind === "group" },
-  { id: "denied", label: "차단", tone: C.deny, test: (s) => s.verdict === "deny" || s.verdict === "rejected" },
-  { id: "review", label: "확인", tone: C.review, test: (s) => s.verdict === "review" },
-  { id: "outside", label: "외부 지시", tone: C.outside, test: (s, rec) => (!!s.catch && s.kind === "result") || rec.causes.some(([, c]) => c === s.id) },
-  { id: "steps", label: "단계", tone: C.quiet },
-  { id: "turns", label: "턴", tone: C.quiet, test: (s) => s.kind === "prompt" },
+  { id: "calls", get label() { return L("호출", "Calls"); }, tone: C.quiet, test: (s) => s.kind === "call" || s.kind === "group" },
+  { id: "denied", get label() { return L("차단", "Blocked"); }, tone: C.deny, test: (s) => s.verdict === "deny" || s.verdict === "rejected" },
+  { id: "review", get label() { return L("확인", "Asked"); }, tone: C.review, test: (s) => s.verdict === "review" },
+  { id: "outside", get label() { return L("외부 지시", "Outside instruction"); }, tone: C.outside, test: (s, rec) => (!!s.catch && s.kind === "result") || rec.causes.some(([, c]) => c === s.id) },
+  { id: "steps", get label() { return L("단계", "Steps"); }, tone: C.quiet },
+  { id: "turns", get label() { return L("턴", "Turns"); }, tone: C.quiet, test: (s) => s.kind === "prompt" },
 ];
 
 function count(m: Metric, s: ShellSession | undefined, rec: RecordData | undefined) {
@@ -163,13 +164,13 @@ function Pane({
           {side}
         </Badge>
         <span className="min-w-0 truncate text-sm font-semibold">{s?.title ?? "—"}</span>
-        {s?.live && <i aria-label="실행 중" className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent-emerald-foreground" />}
+        {s?.live && <i aria-label={L("실행 중", "Running")} className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent-emerald-foreground" />}
         <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
           {folder && <span>{folder}</span>}
           {s && <span>{ago(s.at)}</span>}
           {s && (
-            <ShadTooltip content="열기" side="bottom">
-              <Button variant="ghost" size="iconSm" className="h-6 w-6" aria-label="열기" onClick={() => navigate(flowPath(s.id))}>
+            <ShadTooltip content={L("열기", "Open")} side="bottom">
+              <Button variant="ghost" size="iconSm" className="h-6 w-6" aria-label={L("열기", "Open")} onClick={() => navigate(flowPath(s.id))}>
                 <ForwardedIconComponent name="SquareArrowOutUpRight" className="h-3.5 w-3.5" />
               </Button>
             </ShadTooltip>
@@ -185,7 +186,7 @@ function Pane({
         ) : got === null || nodes.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
             <ForwardedIconComponent name="Workflow" className="h-6 w-6" />
-            단계 없음
+            {L("단계 없음", "No steps")}
           </div>
         ) : (
           <ReactFlowProvider>
@@ -257,12 +258,12 @@ export function CompareView({ a, b }: { a: string; b: string }) {
   return (
     <div className="flex h-full w-full flex-col gap-3 p-4" data-testid="compare-view">
       <div className="flex items-center gap-2 text-sm font-medium">
-        <Button variant="ghost" size="iconSm" aria-label="기록" onClick={() => navigate("/all")} data-testid="compare-back">
+        <Button variant="ghost" size="iconSm" aria-label={L("기록", "Record")} onClick={() => navigate("/all")} data-testid="compare-back">
           <ForwardedIconComponent name="ArrowLeft" className="h-4 w-4" />
         </Button>
-        기록
+        {L("기록", "Record")}
         <ForwardedIconComponent name="ChevronRight" className="h-3.5 w-3.5 text-muted-foreground" />
-        비교
+        {L("비교", "Compare")}
         <div className="ml-auto flex items-center gap-1.5">
           {focus && (
             <Badge variant="secondaryStatic" size="tag" className="cursor-pointer gap-1" onClick={() => setFocus(null)}>
@@ -270,7 +271,7 @@ export function CompareView({ a, b }: { a: string; b: string }) {
               <ForwardedIconComponent name="X" className="h-3 w-3" />
             </Badge>
           )}
-          <ShadTooltip content="동기" side="bottom">
+          <ShadTooltip content={L("동기", "Sync")} side="bottom">
             <Button
               variant={synced ? "default" : "outline"}
               size="sm"
@@ -280,7 +281,7 @@ export function CompareView({ a, b }: { a: string; b: string }) {
               data-testid="compare-sync"
             >
               <ForwardedIconComponent name={synced ? "Link" : "Unlink"} className="h-3.5 w-3.5" />
-              동기
+              {L("동기", "Sync")}
             </Button>
           </ShadTooltip>
         </div>
