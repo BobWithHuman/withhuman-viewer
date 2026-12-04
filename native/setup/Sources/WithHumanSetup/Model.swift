@@ -113,6 +113,12 @@ final class Setup {
         send(["do": "folder", "agent": kind, "path": url.path])
     }
 
+    /// Back to every folder: the folder picked for an agent taken away (Claude Code).
+    func clearFolder(_ kind: String) {
+        set(kind) { $0.folder = nil }
+        send(["do": "folder", "agent": kind, "path": ""])
+    }
+
     func pickModel(_ m: String) {
         model = m
         send(["do": "model", "model": m])

@@ -311,7 +311,12 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                             m["agent"].as_str().and_then(Agent::from_kind),
                             m["path"].as_str(),
                         ) {
-                            folders.write().insert(agent, PathBuf::from(path));
+                            // An empty path takes the folder away (Claude Code back to every folder).
+                            if path.is_empty() {
+                                folders.write().remove(&agent);
+                            } else {
+                                folders.write().insert(agent, PathBuf::from(path));
+                            }
                         }
                     }
                     // The page fills the window: its bare top moves the window and zooms it.
@@ -390,7 +395,25 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                                 let into = folder.clone();
                                 let result = tokio::task::spawn_blocking(move || {
                                     if agent == Agent::Claude {
-                                        hooks::run(Scope::Everywhere, None, &at, None, false, true)
+                                        // Every folder, or the one folder picked for it.
+                                        match into.as_deref() {
+                                            Some(f) => hooks::run(
+                                                Scope::Folder,
+                                                Some(f),
+                                                &at,
+                                                None,
+                                                false,
+                                                true,
+                                            ),
+                                            None => hooks::run(
+                                                Scope::Everywhere,
+                                                None,
+                                                &at,
+                                                None,
+                                                false,
+                                                true,
+                                            ),
+                                        }
                                     } else {
                                         hooks::run_agent(agent, into.as_deref(), &at, None, false)
                                     }
@@ -400,7 +423,9 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                                 .and_then(|r| r);
                                 let status = match result {
                                     Ok(_) => {
-                                        if let Some(f) = folder.filter(|_| agent.per_folder()) {
+                                        if let Some(f) = folder.filter(|_| {
+                                            agent.per_folder() || agent == Agent::Claude
+                                        }) {
                                             installed.push(f.display().to_string());
                                         }
                                         Status::Ok("설치됨".into())
