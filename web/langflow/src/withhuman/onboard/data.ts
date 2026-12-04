@@ -2,6 +2,7 @@
 // what it is asked: `send({ page: "onboard", do: ... })` (the app routes `page` to the
 // onboarding's listener). Same data and messages as web/console's pages/onboard.tsx.
 
+import { L } from "../i18n/lang";
 import { send as sendUp } from "../bridge";
 
 export type State = "idle" | "busy" | "ok" | "err";
@@ -43,7 +44,7 @@ export const ENGINE = "127.0.0.1:47380";
 export const send = (m: Record<string, unknown>) => sendUp({ page: "onboard", ...m });
 
 /** Where an agent's hook goes: every folder (Claude Code), one folder, or a profile. */
-export const scope = (a: OnboardAgent) => (a.kind === "claude" ? "모든 폴더" : a.per_folder ? "폴더별" : "프로필");
+export const scope = (a: OnboardAgent) => (a.kind === "claude" ? L("모든 폴더", "All folders") : a.per_folder ? L("폴더별", "Per folder") : L("프로필", "Profile"));
 
 /** The store form of the company's engine, as the old page had it. */
 export const STORE = {

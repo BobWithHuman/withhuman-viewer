@@ -11,6 +11,7 @@
 //   준비      - the summary, 시작; then 체험 / 기록.
 // Finishing marks the first session's tour as wanted (tour/store.ts).
 
+import { L } from "../i18n/lang";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MODAL_HEIGHT_DEFAULT } from "@/modals/knowledgeBaseUploadModal/constants";
 import { StepperModal, StepperModalFooter, useStepperState } from "@/modals/stepperModal";
@@ -33,10 +34,10 @@ const HEIGHT = String(MODAL_HEIGHT_DEFAULT);
 type Step = "jev" | "agents" | "mode" | "ready";
 const FLOW: Step[] = ["jev", "agents", "mode", "ready"];
 const HEAD: Record<Step, { title: string; icon: string }> = {
-  jev: { title: "Jev 키", icon: "KeyRound" },
-  agents: { title: "에이전트", icon: "Bot" },
-  mode: { title: "동작", icon: "ShieldCheck" },
-  ready: { title: "준비", icon: "Rocket" },
+  jev: { get title() { return L("Jev 키", "Jev key"); }, icon: "KeyRound" },
+  agents: { get title() { return L("에이전트", "Agents"); }, icon: "Bot" },
+  mode: { get title() { return L("동작", "Mode"); }, icon: "ShieldCheck" },
+  ready: { get title() { return L("준비", "Ready"); }, icon: "Rocket" },
 };
 /** The demo's `?step=` names, old and new. */
 const STEP_ALIAS: Record<string, Step> = { judge: "jev", jev: "jev", agents: "agents", mode: "mode", ready: "ready" };
@@ -133,17 +134,17 @@ export function Onboard({ data }: { data: OnboardData | null | undefined }) {
     onBack: locked ? undefined : stepper.back,
     onNext: stepper.next,
     nextDisabled: !stepper.canGoNext,
-    nextLabel: "다음",
-    backLabel: "이전",
+    nextLabel: L("다음", "Next"),
+    backLabel: L("이전", "Back"),
   };
   let footer: React.ReactNode;
   if (step === "ready" && d.done)
-    footer = <StepperModalFooter {...common} submitLabel="체험" onSubmit={() => open(true)} helpLabel="기록" onHelp={() => open(false)} submitTestId="onboard-try" />;
+    footer = <StepperModalFooter {...common} submitLabel={L("체험", "Try it")} onSubmit={() => open(true)} helpLabel={L("기록", "Record")} onHelp={() => open(false)} submitTestId="onboard-try" />;
   else if (step === "ready")
-    footer = <StepperModalFooter {...common} submitLabel={failed ? "다시 시작" : "시작"} onSubmit={start} submitDisabled={busy || needPython || chosen.length === 0} isSubmitting={started && !failed} submitTestId="onboard-run" />;
+    footer = <StepperModalFooter {...common} submitLabel={failed ? L("다시 시작", "Start again") : L("시작", "Start")} onSubmit={start} submitDisabled={busy || needPython || chosen.length === 0} isSubmitting={started && !failed} submitTestId="onboard-run" />;
   else footer = <StepperModalFooter {...common} />;
 
-  const head = step === "ready" && d.done ? { title: "준비 완료", icon: "CircleCheck" } : HEAD[step];
+  const head = step === "ready" && d.done ? { title: L("준비 완료", "All set"), icon: "CircleCheck" } : HEAD[step];
 
   return (
     <StepperModal

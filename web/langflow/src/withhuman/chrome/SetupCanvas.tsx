@@ -6,6 +6,7 @@
 // Same messages as Settings › 훅 and › 엔진 (`{page:"hooks"|"engine", do}`); the app sends both
 // views while this page is open (`{do:"page", page:"setup"}`).
 
+import { L } from "../i18n/lang";
 import type { Edge, Node } from "@xyflow/react";
 import { useEffect, useMemo, useState } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
@@ -38,18 +39,18 @@ function picture(h: HooksData, g: EngineData) {
   const mode = MODES.find((m) => m.value === modeOf(g.mode))!;
   const mid = ((agents.length - 1) * GAP) / 2;
   const nodes: Node[] = [
-    node("mac", h.machine.name, "Laptop", 0, mid, [{ k: "OS", v: h.machine.os }, { k: "훅", v: `${h.installs.length}곳` }], null, "훅"),
+    node("mac", h.machine.name, "Laptop", 0, mid, [{ k: "OS", v: h.machine.os }, { k: L("훅", "Hooks"), v: L(`${h.installs.length}곳`, `${h.installs.length} places`) }], null, L("훅", "Hooks")),
     ...agents.map((a, i) => {
       const n = count(a.kind);
-      const where = h.installs.filter((x) => x.agent === a.kind).map((x) => (x.at === "all" ? "모든 폴더" : x.at === "folder" ? base(x.place) : x.place));
+      const where = h.installs.filter((x) => x.agent === a.kind).map((x) => (x.at === "all" ? L("모든 폴더", "All folders") : x.at === "folder" ? base(x.place) : x.place));
       return node(
         `agent:${a.kind}`, a.name, AGENT_ICON[a.kind] ?? "Bot", X, i * GAP,
-        n ? [{ k: "범위", v: where.join(" · ") }] : [{ k: "범위", v: a.per_folder ? "폴더별" : a.per_profile ? "프로필" : "모든 폴더" }],
-        "훅", "이벤트", n ? undefined : { label: "꺼짐", tone: "caution" },
+        n ? [{ k: L("범위", "Scope"), v: where.join(" · ") }] : [{ k: L("범위", "Scope"), v: a.per_folder ? L("폴더별", "Per folder") : a.per_profile ? L("프로필", "Profile") : L("모든 폴더", "All folders") }],
+        L("훅", "Hooks"), L("이벤트", "Events"), n ? undefined : { label: L("꺼짐", "Off"), tone: "caution" },
       );
     }),
-    node("engine", "이 기기 엔진", "ShieldCheck", 2 * X, mid, [{ k: "동작", v: mode.label }, { k: "판정", v: g.jev ? "Jev" : "이 기기 규칙" }], "이벤트", "질문", all ? undefined : { label: `${g.parts.length - up}곳 멈춤`, tone: "deny" }),
-    node("jev", "Jev", "Sparkles", 3 * X, mid, [{ k: "모델", v: g.model }, { k: "키", v: g.has_key ? "저장됨" : "없음" }], "질문", null, !g.jev ? { label: "꺼짐", tone: "caution" } : !g.has_key ? { label: "키 없음", tone: "review" } : undefined),
+    node("engine", L("이 기기 엔진", "This Mac's engine"), "ShieldCheck", 2 * X, mid, [{ k: L("동작", "Mode"), v: mode.label }, { k: L("판정", "Verdict"), v: g.jev ? "Jev" : L("이 기기 규칙", "This device's rules") }], L("이벤트", "Events"), L("질문", "Asks"), all ? undefined : { label: `${g.parts.length - up}곳 멈춤`, tone: "deny" }),
+    node("jev", "Jev", "Sparkles", 3 * X, mid, [{ k: L("모델", "Model"), v: g.model }, { k: L("키", "Key"), v: g.has_key ? L("저장됨", "Saved") : L("없음", "None") }], L("질문", "Asks"), null, !g.jev ? { label: L("꺼짐", "Off"), tone: "caution" } : !g.has_key ? { label: L("키 없음", "No key"), tone: "review" } : undefined),
   ];
   const edges: Edge[] = [
     ...agents.flatMap((a) => [wire("mac", `agent:${a.kind}`, count(a.kind) > 0), wire(`agent:${a.kind}`, "engine", count(a.kind) > 0 && all)]),
@@ -65,20 +66,20 @@ function MacPanel({ h }: { h: HooksData }) {
   const ok = !!h.health?.ok;
   return (
     <>
-      <Head icon="Laptop" name={h.machine.name} chip={<On on={h.installs.length > 0} yes="보호됨" no="훅 없음" />} />
+      <Head icon="Laptop" name={h.machine.name} chip={<On on={h.installs.length > 0} yes={L("보호됨", "Protected")} no={L("훅 없음", "No hooks")} />} />
       <Separator />
-      <Part label="기기">
+      <Part label={L("기기", "Device")}>
         <Line k="OS" v={h.machine.os} />
-        <Line k="엔진 응답" v={h.health ? (ok ? `${h.health.ms ?? "–"}ms` : <span className="text-destructive">{h.health.error ?? "없음"}</span>) : "–"} />
+        <Line k={L("엔진 응답", "Engine answer")} v={h.health ? (ok ? `${h.health.ms ?? "–"}ms` : <span className="text-destructive">{h.health.error ?? L("없음", "None")}</span>) : "–"} />
       </Part>
       <Separator />
-      <Part label={`훅 ${h.installs.length}`} right={<Button variant="outline" size="xs" disabled={!!h.busy} loading={h.busy === "all"} onClick={() => hooks({ do: "install_all" })}>전부 설치</Button>}>
+      <Part label={`${L("훅", "Hooks")} ${h.installs.length}`} right={<Button variant="outline" size="xs" disabled={!!h.busy} loading={h.busy === "all"} onClick={() => hooks({ do: "install_all" })}>{L("전부 설치", "Install all")}</Button>}>
         {h.installs.map((i) => (
           <div key={i.file} className="flex items-center gap-2 text-sm">
             <ForwardedIconComponent name={AGENT_ICON[i.agent] ?? "Bot"} className="h-4 w-4 shrink-0" />
             <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={i.file}>{i.place}</span>
             {i.removable && (
-              <Button variant="ghost" size="iconSm" className="h-6 w-6" aria-label="빼기" disabled={!!h.busy} onClick={() => hooks({ do: "remove", file: i.file })}>
+              <Button variant="ghost" size="iconSm" className="h-6 w-6" aria-label={L("빼기", "Remove")} disabled={!!h.busy} onClick={() => hooks({ do: "remove", file: i.file })}>
                 <ForwardedIconComponent name="X" className="h-3.5 w-3.5" />
               </Button>
             )}
@@ -86,7 +87,7 @@ function MacPanel({ h }: { h: HooksData }) {
         ))}
       </Part>
       <Separator />
-      <Part label="다시 확인" right={<Button variant="outline" size="xs" onClick={() => hooks({ do: "check", server: h.engine })}>확인</Button>} />
+      <Part label={L("다시 확인", "Check again")} right={<Button variant="outline" size="xs" onClick={() => hooks({ do: "check", server: h.engine })}>{L("확인", "Asked")}</Button>} />
     </>
   );
 }
@@ -96,27 +97,27 @@ function AgentPanel({ h, a }: { h: HooksData; a: HookAgent }) {
   const busy = h.busy === `agent:${a.kind}`;
   return (
     <>
-      <Head icon={AGENT_ICON[a.kind] ?? "Bot"} name={a.name} chip={<On on={mine.length > 0} yes={`설치 ${mine.length}`} no="꺼짐" />} />
+      <Head icon={AGENT_ICON[a.kind] ?? "Bot"} name={a.name} chip={<On on={mine.length > 0} yes={`${L("설치", "Installed")} ${mine.length}`} no={L("꺼짐", "Off")} />} />
       <Separator />
       {a.per_folder && (
         <>
-          <Part label="폴더" right={<Button variant="outline" size="xs" disabled={!!h.busy} onClick={() => hooks({ do: "pick" })}>선택</Button>}>
+          <Part label={L("폴더", "Folder")} right={<Button variant="outline" size="xs" disabled={!!h.busy} onClick={() => hooks({ do: "pick" })}>{L("선택", "Choose")}</Button>}>
             <span className="truncate font-mono text-xs" title={h.folder ?? ""}>{h.folder ?? "–"}</span>
           </Part>
           <Separator />
         </>
       )}
       <Part
-        label="훅"
+        label={L("훅", "Hooks")}
         right={
           busy ? <Spin /> : mine.length ? (
-            <Button variant="outline" size="xs" className="text-destructive" disabled={!!h.busy} onClick={() => hooks({ do: "remove_agent", agent: a.kind })}>제거</Button>
+            <Button variant="outline" size="xs" className="text-destructive" disabled={!!h.busy} onClick={() => hooks({ do: "remove_agent", agent: a.kind })}>{L("제거", "Remove")}</Button>
           ) : (
-            <Button size="xs" disabled={!!h.busy || (a.per_folder && !h.folder)} onClick={() => hooks({ do: "install_agent", agent: a.kind })}>설치</Button>
+            <Button size="xs" disabled={!!h.busy || (a.per_folder && !h.folder)} onClick={() => hooks({ do: "install_agent", agent: a.kind })}>{L("설치", "Install")}</Button>
           )
         }
       >
-        {mine.map((i) => <Line key={i.file} k={i.at === "all" ? "모든 폴더" : i.at === "folder" ? "폴더" : "프로필"} v={i.place} mono />)}
+        {mine.map((i) => <Line key={i.file} k={i.at === "all" ? L("모든 폴더", "All folders") : i.at === "folder" ? L("폴더", "Folder") : L("프로필", "Profile")} v={i.place} mono />)}
       </Part>
     </>
   );
@@ -130,24 +131,24 @@ function EnginePanel({ g }: { g: EngineData }) {
   const up = g.parts.filter((p) => p.up).length;
   return (
     <>
-      <Head icon="ShieldCheck" name="이 기기 엔진" chip={<Badge variant={up === g.parts.length ? "successStatic" : "errorStatic"} size="tag">{up === g.parts.length ? "켜짐" : `${up}/${g.parts.length}`}</Badge>} />
+      <Head icon="ShieldCheck" name={L("이 기기 엔진", "This Mac's engine")} chip={<Badge variant={up === g.parts.length ? "successStatic" : "errorStatic"} size="tag">{up === g.parts.length ? L("켜짐", "On") : `${up}/${g.parts.length}`}</Badge>} />
       <Separator />
       <Part
-        label="동작"
-        right={mode !== modeOf(g.mode) && <Button size="xs" loading={busy} onClick={() => engine({ do: "apply", jev: g.jev, key: "", model: g.model, mode })}>적용</Button>}
+        label={L("동작", "Mode")}
+        right={mode !== modeOf(g.mode) && <Button size="xs" loading={busy} onClick={() => engine({ do: "apply", jev: g.jev, key: "", model: g.model, mode })}>{L("적용", "Apply")}</Button>}
       >
         <ModeTabs value={mode} onChange={setMode} disabled={busy} />
       </Part>
       <Separator />
-      <Part label="구성" right={<Button variant="outline" size="xs" onClick={() => engine({ do: "logs" })}><ForwardedIconComponent name="ScrollText" className="h-3.5 w-3.5" />로그</Button>}>
+      <Part label={L("구성", "Parts")} right={<Button variant="outline" size="xs" onClick={() => engine({ do: "logs" })}><ForwardedIconComponent name="ScrollText" className="h-3.5 w-3.5" />{L("로그", "Logs")}</Button>}>
         {g.parts.map((p) => (
           <Line key={p.name} k={PART[p.name] ?? p.name} v={<PartState up={p.up} />} />
         ))}
       </Part>
       <Separator />
-      <Part label="체험" right={<Button variant="outline" size="xs" disabled={busy} onClick={() => engine({ do: "try" })}><ForwardedIconComponent name="FlaskConical" className="h-3.5 w-3.5" />실행</Button>} />
+      <Part label={L("체험", "Try it")} right={<Button variant="outline" size="xs" disabled={busy} onClick={() => engine({ do: "try" })}><ForwardedIconComponent name="FlaskConical" className="h-3.5 w-3.5" />{L("실행", "Run")}</Button>} />
       <Separator />
-      <Part label="모두 제거" right={<Button variant="destructive" size="xs" disabled={busy} onClick={() => (armed ? engine({ do: "remove" }) : setArmed(true))}>{armed ? "제거 확인" : "제거"}</Button>} />
+      <Part label={L("모두 제거", "Remove everything")} right={<Button variant="destructive" size="xs" disabled={busy} onClick={() => (armed ? engine({ do: "remove" }) : setArmed(true))}>{armed ? L("제거 확인", "Confirm remove") : L("제거", "Remove")}</Button>} />
     </>
   );
 }
@@ -165,25 +166,25 @@ function JevPanel({ g }: { g: EngineData }) {
     <>
       <Head icon="Sparkles" name="Jev" chip={<Switch checked={jev} onCheckedChange={setJev} disabled={busy} aria-label="Jev" />} />
       <Separator />
-      <Part label="API 키" right={g.has_key && <Badge variant="successStatic" size="tag">저장됨</Badge>}>
+      <Part label={L("API 키", "API key")} right={g.has_key && <Badge variant="successStatic" size="tag">{L("저장됨", "Saved")}</Badge>}>
         <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={g.has_key ? "••••••••" : "jev_…"} disabled={busy || !jev} />
       </Part>
       <Separator />
-      <Part label="모델">
+      <Part label={L("모델", "Model")}>
         <Select value={model} onValueChange={setModel} disabled={busy || !jev}>
-          <SelectTrigger aria-label="모델"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label={L("모델", "Model")}><SelectValue /></SelectTrigger>
           <SelectContent>{models.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
         </Select>
       </Part>
       <Separator />
-      <Part label="보내는 것" right={<span className="text-xs text-muted-foreground">비밀값 가림</span>}>
+      <Part label={L("보내는 것", "What is sent")} right={<span className="text-xs text-muted-foreground">{L("비밀값 가림", "Secrets masked")}</span>}>
         <div className="flex flex-wrap gap-1.5">
-          {["요청 프롬프트", "의도", "호출 내용", "도구 결과 문단", "파일 변경 줄", "실행할 코드"].map((x) => <Badge key={x} variant="secondaryStatic" size="tag">{x}</Badge>)}
+          {[L("요청 프롬프트", "Request prompt"), L("의도", "Intent"), L("호출 내용", "Call contents"), L("도구 결과 문단", "Tool result paragraphs"), L("파일 변경 줄", "Changed file lines"), L("실행할 코드", "Code to run")].map((x) => <Badge key={x} variant="secondaryStatic" size="tag">{x}</Badge>)}
         </div>
       </Part>
       {changed && (
         <div className="mt-auto border-t p-3">
-          <Button className="w-full" loading={busy} disabled={jev && !g.has_key && !key.trim()} onClick={() => engine({ do: "apply", jev, key: key.trim(), model, mode: g.mode })}>적용 · 다시 시작</Button>
+          <Button className="w-full" loading={busy} disabled={jev && !g.has_key && !key.trim()} onClick={() => engine({ do: "apply", jev, key: key.trim(), model, mode: g.mode })}>{L("적용 · 다시 시작", "Apply · restart")}</Button>
         </div>
       )}
     </>
@@ -207,10 +208,10 @@ export default function SetupCanvas({ start = "engine" }: { start?: Pick }) {
   const agent = pick.startsWith("agent:") ? h?.agents.find((a) => `agent:${a.kind}` === pick) : undefined;
   const back = (
     <div className="flex items-center gap-1 rounded-lg border bg-background p-1 shadow-sm">
-      <Button variant="ghost" size="iconSm" className="h-8 w-8" aria-label="기록" onClick={() => navigate(current ? `/flow/${current}` : "/all")}>
+      <Button variant="ghost" size="iconSm" className="h-8 w-8" aria-label={L("기록", "Record")} onClick={() => navigate(current ? `/flow/${current}` : "/all")}>
         <ForwardedIconComponent name="ArrowLeft" className="h-4 w-4" />
       </Button>
-      <span className="px-1.5 pr-2 text-sm font-medium">설정</span>
+      <span className="px-1.5 pr-2 text-sm font-medium">{L("설정", "Settings")}</span>
     </div>
   );
   const panel = !h || !g ? (

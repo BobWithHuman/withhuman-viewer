@@ -101,6 +101,8 @@ fn start_native(
     asks: tokio::sync::mpsc::UnboundedSender<Value>,
 ) -> Option<Arc<Mutex<ChildStdin>>> {
     let mut child = Command::new(bin)
+        // The window says what the app says: Korean or English.
+        .env("WH_LANG", crate::lang::code())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

@@ -85,16 +85,22 @@ impl Watch {
 }
 
 /// The verdict's name on a notification and in the menu bar.
-pub const DENIED: &str = "차단";
-pub const REVIEWED: &str = "확인";
+/// A refused Call's word, in the app's language.
+pub fn denied() -> &'static str {
+    crate::lang::t("차단", "Blocked")
+}
+/// A held Call's word, in the app's language.
+pub fn reviewed() -> &'static str {
+    crate::lang::t("확인", "Asked")
+}
 
 /// The session's latest Calls of each verdict, as many as came: each with its verdict's name and
 /// the name its step has on the page.
 fn latest(metro: &Metro, news: &News) -> Vec<(i64, &'static str, String)> {
     let mut out = Vec::new();
     for (decision, label, count) in [
-        ("DENY", DENIED, news.denied),
-        ("REVIEW", REVIEWED, news.reviewed),
+        ("DENY", denied(), news.denied),
+        ("REVIEW", reviewed(), news.reviewed),
     ] {
         let mut found: Vec<_> = metro
             .stations
@@ -318,7 +324,7 @@ async fn tell(
             .find(|s| s.id == n.session)
             .map(Session::title)
             .filter(|t| !t.is_empty())
-            .unwrap_or("세션");
+            .unwrap_or(crate::lang::t("세션", "Session"));
         for notice in notices(&model, n, title, marks) {
             notify::show(notice, sender.clone());
         }

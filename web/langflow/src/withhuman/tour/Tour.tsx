@@ -5,6 +5,7 @@
 // count, back / next arrows, 다음 and 건너뛰기 (Escape skips too). It waits for a session's canvas
 // with its nodes (the try session may still be coming) and for the onboarding to be gone.
 
+import { L } from "../i18n/lang";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { type ReactNode, useEffect, useState } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
@@ -104,17 +105,17 @@ const MARKS: Mark[] = [
   {
     id: "node",
     icon: "Wrench",
-    label: "도구 호출 노드",
+    get label() { return L("도구 호출 노드", "Tool call node"); },
     side: "right",
-    chips: (
+    get chips() { return (
       <>
         <Chip>
           <Ico name="MousePointerClick" />
-          상세
+          {L("상세", "Detail")}
         </Chip>
-        <Chip tone="err">차단</Chip>
+        <Chip tone="err">{L("차단", "Blocked")}</Chip>
       </>
-    ),
+    ); },
     prepare: () => {
       const id = refusedNodeEl()?.dataset.id;
       if (id) frame([id]);
@@ -124,22 +125,22 @@ const MARKS: Mark[] = [
   {
     id: "cause",
     icon: "Route",
-    label: "외부 지시 선",
+    get label() { return L("외부 지시 선", "Outside-instruction line"); },
     side: "bottom",
-    chips: (
+    get chips() { return (
       <>
         <Chip>
           <svg width="22" height="6" aria-hidden="true">
             <path d="M1 3 H21" stroke="hsl(var(--destructive))" strokeWidth="2" strokeDasharray="4 3" />
           </svg>
-          결과 → 호출
+          {L("결과 → 호출", "Result → call")}
         </Chip>
         <Chip>
           <Ico name="Route" />
-          경로
+          {L("경로", "Path")}
         </Chip>
       </>
-    ),
+    ); },
     prepare: () => markCause(true),
     leave: () => markCause(false),
     find: () => visible(causeEdge()?.el ?? null) ?? visible($('[data-testid="record-toolbar-path"]')),
@@ -147,21 +148,21 @@ const MARKS: Mark[] = [
   {
     id: "panel",
     icon: "Gauge",
-    label: "판정 · 점수",
+    get label() { return L("판정 · 점수", "Verdict · score"); },
     side: "left",
-    chips: (
+    get chips() { return (
       <>
-        <Chip tone="err">차단</Chip>
+        <Chip tone="err">{L("차단", "Blocked")}</Chip>
         <Chip>
           <Ico name="Gauge" />
-          게이지
+          {L("게이지", "Gauge")}
         </Chip>
         <Chip>
           <Ico name="Route" />
-          경로
+          {L("경로", "Path")}
         </Chip>
       </>
-    ),
+    ); },
     prepare: () => {
       if (!$('[data-testid="record-panel"]')) ($('[data-testid="record-toolbar-panel"]') as HTMLButtonElement | null)?.click();
       // 상세: the verdict, the deciding rule and the score on its gauge.
@@ -173,36 +174,36 @@ const MARKS: Mark[] = [
   {
     id: "sessions",
     icon: "PanelLeft",
-    label: "세션 목록",
+    get label() { return L("세션 목록", "Session list"); },
     side: "right",
-    chips: (
+    get chips() { return (
       <>
         <Chip>
           <kbd className="font-mono">/</kbd>
-          검색
+          {L("검색", "Search")}
         </Chip>
-        <Chip tone="err">차단 N</Chip>
+        <Chip tone="err">{L("차단", "Blocked")} N</Chip>
       </>
-    ),
+    ); },
     find: () => visible($('[data-sidebar="sidebar"]')) ?? visible($('[data-testid="shad-sidebar"]')),
   },
   {
     id: "engine",
     icon: "Server",
-    label: "엔진 · 훅",
+    get label() { return L("엔진 · 훅", "Engine · hooks"); },
     side: "bottom",
     align: "end",
-    chips: (
+    get chips() { return (
       <>
         <Chip>
-          <Ico name="Webhook" />훅
+          <Ico name="Webhook" />{L("훅", "Hooks")}
         </Chip>
         <Chip>
           <Ico name="Compass" />
-          둘러보기
+          {L("둘러보기", "Tour")}
         </Chip>
       </>
-    ),
+    ); },
     find: () => visible($("#user_menu_button")),
   },
 ];
@@ -315,14 +316,14 @@ export function Tour() {
           <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3 pl-[50px]">{mark.chips}</div>
           <div className="flex items-center gap-1 border-t px-2 py-2">
             <Button variant="ghost" size="xs" className="h-7 text-muted-foreground" onClick={end} data-testid="tour-skip">
-              건너뛰기
+              {L("건너뛰기", "Skip")}
             </Button>
             <div className="ml-auto flex items-center gap-1">
-              <Button variant="ghost" size="iconMd" className="h-7 w-7" disabled={step === 0} onClick={() => go(step - 1)} aria-label="이전" data-testid="tour-prev">
+              <Button variant="ghost" size="iconMd" className="h-7 w-7" disabled={step === 0} onClick={() => go(step - 1)} aria-label={L("이전", "Back")} data-testid="tour-prev">
                 <ForwardedIconComponent name="ChevronLeft" className="h-4 w-4" />
               </Button>
               <Button size="xs" className="h-7" onClick={() => (last ? end() : go(step + 1))} data-testid="tour-next">
-                {last ? "완료" : "다음"}
+                {last ? L("완료", "Done") : L("다음", "Next")}
                 {!last && <ForwardedIconComponent name="ChevronRight" className="h-3.5 w-3.5" />}
               </Button>
             </div>

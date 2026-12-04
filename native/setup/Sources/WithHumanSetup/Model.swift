@@ -25,8 +25,8 @@ struct Agent: Identifiable, Equatable {
 enum Mode: String, CaseIterable, Identifiable {
     case enforce, shadow, record
     var id: String { rawValue }
-    var label: String { ["enforce": "막기", "shadow": "지켜보기", "record": "기록만"][rawValue]! }
-    var sub: String { ["enforce": "시키지 않은 호출 차단", "shadow": "판정해서 기록, 차단 없음", "record": "판정 없이 기록"][rawValue]! }
+    var label: String { ["enforce": T("막기", "Block"), "shadow": T("지켜보기", "Watch"), "record": T("기록만", "Record only")][rawValue]! }
+    var sub: String { ["enforce": T("시키지 않은 호출 차단", "Stop calls you didn't ask for"), "shadow": T("판정해서 기록, 차단 없음", "Judge and record, never block"), "record": T("판정 없이 기록", "Record without judging")][rawValue]! }
     var symbol: String { ["enforce": "hand.raised.fill", "shadow": "eye.fill", "record": "tray.full.fill"][rawValue]! }
 }
 
@@ -106,7 +106,7 @@ final class Setup {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.prompt = "선택"
+        panel.prompt = T("선택", "Choose")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         set(kind) { $0.folder = url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
         picked.insert(kind)
@@ -222,7 +222,7 @@ final class Setup {
                 if key.hasPrefix("jev_") {
                     models = ["jev-1.14.0", "jev-1.13.2", "jev-latest"]
                     jev = .ok
-                    jevText = "모델 \(models.count)"
+                    jevText = T("모델 \(models.count)", "\(models.count) models")
                 } else {
                     jev = .err
                     jevText = "401 Unauthorized"
