@@ -131,6 +131,11 @@ fn open(mut state: AppState) {
     state.reload += 1;
     // Most of the screen once set up, whatever window was kept before.
     grow_full();
+    state.setup_ended.set(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as i64),
+    );
     state.screen.set(Screen::Work);
 }
 

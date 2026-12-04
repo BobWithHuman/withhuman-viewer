@@ -295,6 +295,10 @@ pub struct AppState {
     pub check_updates: Signal<u32>,
     /// Bumped to read the sessions, the graph, or fit the canvas again.
     pub reload: Signal<u32>,
+    /// When the first launch's setup ended in this run (ms), 0 before: the page plays the tour
+    /// for it once, whatever an earlier install left of the tour in the web view.
+    #[cfg_attr(feature = "admin", allow(dead_code))]
+    pub setup_ended: Signal<i64>,
     /// Presses of 다시 읽기 (the rail's button, the menu): every Call read again, where a reload
     /// alone (live, a new connection) reads only what is new.
     pub full: Signal<u32>,
@@ -373,6 +377,7 @@ pub fn App() -> Element {
         inspector_width: Signal::new(width),
         check_updates: Signal::new(0),
         reload: Signal::new(0),
+        setup_ended: Signal::new(0),
         full: Signal::new(0),
         refresh: Signal::new(0),
         fit: Signal::new(0),
