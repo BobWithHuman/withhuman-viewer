@@ -102,14 +102,29 @@ function ResizeHandle() {
 // --- rows ----------------------------------------------------------------------
 
 /** A step as a list row: its kind, its name, what the engine said, when. */
-function StepRow({ s, on, onClick, indent }: { s: Step; on?: boolean; onClick: () => void; indent?: boolean }) {
+/** An answer's first sentence, plain: Markdown's marks (tables, headings, emphasis, code) out. */
+function plainLine(text: string): string {
+  const line =
+    text
+      .split("\n")
+      .map((l) => l.trim())
+      .find((l) => l && !/^\|?\s*:?-{3,}/.test(l)) ?? "";
+  return line
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[`*_#>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function StepRow({ s, on, onClick }: { s: Step; on?: boolean; onClick: () => void; indent?: boolean }) {
   const loud = flagged(s);
-  const said = s.kind === "prompt" || s.kind === "answer";
-  // A Call's own value (its command, path, address) under its name, when the name is not it.
+  const turn = s.kind === "prompt";
+  // A Call's own value (its command, path, address) beside its name, when the name is not it.
   const value = s.kind === "call" ? rowsOf(s)[0]?.v : undefined;
   const sub = value && value.trim() !== nameOf(s).trim() ? value.replace(/\s+/g, " ") : undefined;
+  const said = s.kind === "answer" ? plainLine(s.text?.body ?? nameOf(s)) || nameOf(s) : nameOf(s);
   // The whole of it on hover: what was asked or said, else the name and the value.
-  const full = said ? (s.text?.body ?? nameOf(s)) : [nameOf(s), value].filter(Boolean).join("\n");
+  const full = turn || s.kind === "answer" ? (s.text?.body ?? nameOf(s)) : [nameOf(s), value].filter(Boolean).join("\n");
   return (
     <button
       type="button"
@@ -117,28 +132,26 @@ function StepRow({ s, on, onClick, indent }: { s: Step; on?: boolean; onClick: (
       title={full}
       data-testid={`record-step-${s.id}`}
       className={cn(
-        "flex w-full min-w-0 items-start gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
+        "flex w-full min-w-0 items-center gap-2 rounded-md px-2 text-left transition-colors",
+        turn ? "py-1.5 text-sm" : "py-1 text-[13px]",
         on ? "bg-muted" : "hover:bg-muted/60",
-        indent && "pl-4",
       )}
     >
       <KindTile s={s} />
-      <span className="flex min-w-0 flex-1 flex-col">
+      <span className="flex min-w-0 flex-1 items-baseline gap-2 truncate">
         <span
           className={cn(
-            "min-w-0 [overflow-wrap:anywhere]",
-            said ? "line-clamp-2" : "truncate",
-            loud || s.kind === "prompt" ? "font-medium text-foreground" : "text-secondary-foreground",
+            sub ? "shrink-0 truncate" : "min-w-0 truncate",
+            turn ? "max-w-full font-semibold text-foreground" : loud ? "font-medium text-foreground" : s.kind === "answer" ? "text-muted-foreground" : "text-secondary-foreground",
+            sub && "max-w-[55%]",
           )}
         >
-          {/* An answer in its own words; a request by the name the record gives it (its intent),
-              which reads better than a request's raw text (a tool's notification, say). */}
-          {s.kind === "answer" ? (s.text?.body ?? nameOf(s)).replace(/\s+/g, " ").trim() : nameOf(s)}
+          {said}
         </span>
-        {sub && <span className="truncate font-mono text-[11px] text-muted-foreground">{sub}</span>}
+        {sub && <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">{sub}</span>}
       </span>
       <VerdictBadge s={s} quiet />
-      <span className="shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground">{clock(s.at)}</span>
+      <span className={cn("shrink-0 tabular-nums text-muted-foreground", turn ? "text-xs" : "text-[11px] opacity-70")}>{clock(s.at)}</span>
     </button>
   );
 }
@@ -224,12 +237,15 @@ function Timeline({ data }: { data: RecordData }) {
       </div>
       <Separator />
       <div className="custom-scroll min-h-0 flex-1 overflow-y-auto px-2 py-2" data-testid="record-timeline">
-        {shown.map((s, i) => (
-          <div key={s.id}>
-            {!only && s.kind === "prompt" && i > 0 && <Separator className="my-2" />}
-            <StepRow s={s} indent={!only && s.kind !== "prompt"} onClick={() => pickStep(s.id)} />
-          </div>
-        ))}
+        {shown.map((s, i) => {
+          const child = !only && s.kind !== "prompt";
+          return (
+            // A turn: its request on top, what followed it inside a rail under it.
+            <div key={s.id} className={cn(!only && s.kind === "prompt" && i > 0 && "mt-3", child && "ml-[19px] border-l border-border pl-1.5")}>
+              <StepRow s={s} indent={child} onClick={() => pickStep(s.id)} />
+            </div>
+          );
+        })}
         {!shown.length && <div className="py-10 text-center text-sm text-muted-foreground">{L("없음", "None")}</div>}
       </div>
     </>
