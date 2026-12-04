@@ -19,7 +19,10 @@ struct Agent: Identifiable, Equatable {
     var phase: Phase = .idle
     var text: String?
     var id: String { kind }
-    var usable: Bool { found && (!perFolder || folder != nil) }
+    /// Every folder until one is picked (Claude Code and the agents set up per folder).
+    var usable: Bool { found }
+    /// It can go in one folder or in every folder.
+    var eitherWay: Bool { kind == "claude" || perFolder }
 }
 
 enum Mode: String, CaseIterable, Identifiable {
