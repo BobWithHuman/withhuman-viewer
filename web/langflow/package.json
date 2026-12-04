@@ -194,7 +194,7 @@
     "build:single": "vite build --config vite.single.config.mts",
     "build:app": "npm run build:single && cp dist/index.html ../../src/ui/langflow.html",
     "dev:single": "vite --config vite.single.config.mts",
-    "build:site": "VITE_WH_LANG=en vite build --config vite.single.config.mts"
+    "build:site": "WH_SITE=1 VITE_WH_LANG=en vite build --config vite.single.config.mts"
   },
   "browserslist": {
     "production": [

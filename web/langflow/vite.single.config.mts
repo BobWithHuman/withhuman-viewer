@@ -13,6 +13,7 @@
 import { defineConfig, mergeConfig, type Plugin, type UserConfig } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import langflowConfig from "./vite.config.mts";
+import { trim } from "./vite.trim.mts";
 
 function withhuman(): Plugin {
   return {
@@ -62,13 +63,67 @@ function withhuman(): Plugin {
   };
 }
 
+// `WH_SITE=1` (npm run build:site): the same page for the website (withhuman.org/demo), in
+// chunks under dist-site/ instead of one file, so a visit loads only what the record screen
+// draws; Langflow's editors, tables, viewers, locales and component icons stay on the server
+// until something asks for them.
+const SITE = process.env.WH_SITE === "1";
+
+// What the site's demo never draws: Langflow's auto-layout (our nodes come placed), code and
+// JSON editors, data tables, image and PDF viewers, code highlighting. Each becomes one empty
+// module whose every export is a no-op, so the page does not carry them.
+const UNUSED = /^(elkjs|react-ace|ace-builds|ag-grid-community|ag-grid-react|openseadragon|pdfjs-dist|react-pdf|vanilla-jsoneditor|react-syntax-highlighter|rehype-raw)(\/|$)/;
+const STUB = "\0withhuman-unused";
+function unused(): Plugin {
+  return {
+    name: "withhuman-unused",
+    enforce: "pre",
+    resolveId(source) {
+      return UNUSED.test(source) ? STUB : null;
+    },
+    // Langflow's index.html loads the ace editor itself and sets <base href="/">; the tab takes the site's icon (the app's).
+    transformIndexHtml(html) {
+      return html
+        .replace(/\s*<script\s+src="\/node_modules\/ace-builds\/[^"]*"[^>]*><\/script>/, "")
+        // Served under demo/, its assets are found next to it, not at the site's root.
+        .replace(/\s*<base href="\/" \/>/, "")
+        .replace("</head>", '  <link rel="icon" href="../favicon.svg" type="image/svg+xml" />\n  </head>');
+    },
+    load(id) {
+      if (id !== STUB) return null;
+      return {
+        code: `const f = function () { return null; };
+const stub = new Proxy(f, {
+  get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" || k === "__esModule" ? undefined : stub),
+  apply: () => null,
+  construct: () => stub,
+});
+export default stub;`,
+        syntheticNamedExports: true,
+      };
+    },
+  };
+}
+
 export default defineConfig(async (env) => {
   const base = (await (typeof langflowConfig === "function"
     ? langflowConfig(env)
     : langflowConfig)) as UserConfig;
+  if (SITE)
+    return mergeConfig(base, {
+      base: "./",
+      publicDir: false,
+      plugins: [withhuman(), unused()],
+      build: {
+        outDir: "dist-site", emptyOutDir: true, chunkSizeWarningLimit: 100_000, reportCompressedSize: false,
+        // Names without hashes: a rebuild changes only the files whose code changed, so the
+        // site's repository does not take two thousand new files each time.
+        rollupOptions: { output: { entryFileNames: "assets/[name].js", chunkFileNames: "assets/[name].js", assetFileNames: "assets/[name][extname]" } },
+      },
+    } satisfies UserConfig);
   return mergeConfig(base, {
     publicDir: false,
-    plugins: [withhuman(), viteSingleFile()],
+    plugins: [withhuman(), trim(), viteSingleFile()],
     build: {
       outDir: "dist",
       emptyOutDir: true,
