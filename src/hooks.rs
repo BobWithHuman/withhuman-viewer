@@ -142,26 +142,31 @@ impl Agent {
         matches!(self, Agent::Hermes | Agent::OpenClaw)
     }
 
-    /// The commands it is run by, and the folder in the home it keeps its own state in.
-    fn marks(self) -> (&'static [&'static str], Option<&'static str>) {
+    /// The commands it is run by, and the folders in the home it keeps its own state in.
+    /// Antigravity's CLI is `agy` and its IDE `antigravity`; both keep their state under
+    /// `~/.gemini`, beside the hooks file (`user_file`).
+    fn marks(self) -> (&'static [&'static str], &'static [&'static str]) {
         match self {
-            Agent::Claude => (&["claude"], Some(".claude")),
-            Agent::Codex => (&["codex"], Some(".codex")),
-            Agent::Cursor => (&["cursor-agent", "cursor"], Some(".cursor")),
-            Agent::Copilot => (&["copilot"], Some(".copilot")),
-            Agent::Antigravity => (&["antigravity"], Some(".antigravity")),
-            Agent::Hermes => (&["hermes"], Some(".hermes")),
-            Agent::OpenClaw => (&["openclaw"], Some(".openclaw")),
+            Agent::Claude => (&["claude"], &[".claude"]),
+            Agent::Codex => (&["codex"], &[".codex"]),
+            Agent::Cursor => (&["cursor-agent", "cursor"], &[".cursor"]),
+            Agent::Copilot => (&["copilot"], &[".copilot"]),
+            Agent::Antigravity => (
+                &["agy", "antigravity"],
+                &[".gemini/antigravity", ".gemini/antigravity-cli"],
+            ),
+            Agent::Hermes => (&["hermes"], &[".hermes"]),
+            Agent::OpenClaw => (&["openclaw"], &[".openclaw"]),
         }
     }
 
     /// Whether it is on this machine: its command on `PATH` or where installers put one, or
-    /// its folder in the home.
+    /// one of its folders in the home.
     pub fn found(self) -> bool {
-        let (commands, folder) = self.marks();
+        let (commands, folders) = self.marks();
         let home = dirs::home_dir();
-        if let (Some(home), Some(folder)) = (&home, folder)
-            && home.join(folder).is_dir()
+        if let Some(home) = &home
+            && folders.iter().any(|f| home.join(f).is_dir())
         {
             return true;
         }
@@ -172,6 +177,13 @@ impl Agent {
             dirs.extend(
                 [".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin"].map(|d| home.join(d)),
             );
+        }
+        // A per-user Windows install (`%LOCALAPPDATA%\Programs\<name>\<Name>.exe`), which
+        // puts nothing on PATH.
+        if cfg!(windows)
+            && let Some(local) = dirs::data_local_dir()
+        {
+            dirs.extend(commands.iter().map(|c| local.join("Programs").join(c)));
         }
         dirs.iter().any(|d| {
             commands.iter().any(|c| {
