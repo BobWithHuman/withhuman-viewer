@@ -176,6 +176,12 @@ const MARKS: Mark[] = [
     icon: "PanelLeft",
     get label() { return L("세션 목록", "Session list"); },
     side: "right",
+    // The list closed (as a session opens it): opened, so the mark has it to point at.
+    prepare: () => {
+      if (visible($('[data-sidebar="sidebar"]')) || visible($('[data-testid="shad-sidebar"]'))) return;
+      // The canvas's own button for it (top left), Langflow's components toggle.
+      ($('button[data-testid="components"]') as HTMLButtonElement | null)?.click();
+    },
     get chips() { return (
       <>
         <Chip>
