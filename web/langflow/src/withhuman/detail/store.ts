@@ -5,6 +5,7 @@
 
 import { create } from "zustand";
 import type { RecordData } from "../types";
+import { embedded } from "../bridge";
 import { type Only, opening } from "./model";
 
 export type View = "timeline" | "node" | "step";
@@ -59,7 +60,8 @@ export const useRecordPanel = create<State>((set, get) => ({
   inner: null,
   tab: "detail",
   only: null,
-  open: read(OPEN_KEY) !== "0",
+  // Inside the landing's demo the canvas has the room; a node pressed opens it.
+  open: !embedded && read(OPEN_KEY) !== "0",
   width: Math.min(MAX_W, Math.max(MIN_W, Number(read(WIDTH_KEY)) || DEFAULT_W)),
   want: null,
 

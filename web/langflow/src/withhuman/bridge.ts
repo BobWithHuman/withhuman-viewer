@@ -6,7 +6,8 @@
 
 import { useSyncExternalStore } from "react";
 import { DEMO_PERSONAL, DEMO_VIEWS, type RecordData } from "./types";
-import { setLang } from "./i18n/lang";
+import { getLang, setLang } from "./i18n/lang";
+import { DEMO_EN } from "./demo-en";
 import type { OnboardData } from "./onboard/data";
 
 export * from "./types";
@@ -61,7 +62,11 @@ declare global {
 }
 
 const inApp = window.parent !== window && !!(window.parent as unknown as { __whRecordSend?: unknown }).__whRecordSend;
-let state: State = inApp ? { record: null, views: {} } : { record: DEMO_PERSONAL, views: DEMO_VIEWS as Views };
+/** Inside another page's demo (the landing's, `?embed`): that page renders its own session, so
+ * none is shown until it does. */
+export const embedded = !inApp && new URLSearchParams(location.search).has("embed");
+const demoRecord = () => (embedded ? null : getLang() === "en" ? DEMO_EN : DEMO_PERSONAL);
+let state: State = inApp ? { record: null, views: {} } : { record: demoRecord(), views: DEMO_VIEWS as Views };
 /** Opened on its own, what is asked goes here (the onboarding's demo answers it). */
 let demoHandler: ((m: Record<string, unknown>) => void) | null = null;
 export const onDemoSend = (f: (m: Record<string, unknown>) => void) => { demoHandler = f; };

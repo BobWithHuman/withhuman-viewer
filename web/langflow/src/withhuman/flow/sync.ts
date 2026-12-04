@@ -12,7 +12,7 @@ import { queryClient } from "@/contexts";
 import useFlowStore from "@/stores/flowStore";
 import useFlowsManagerStore from "@/stores/flowsManagerStore";
 import { processFlows } from "@/utils/reactflowUtils";
-import { current, subscribe } from "../bridge";
+import { current, embedded, subscribe } from "../bridge";
 import { useRecordPanel } from "../detail/store";
 import { router } from "../router";
 import { openFlow, sessions, settle, wasAsked } from "./sessions";
@@ -40,6 +40,8 @@ function applyInPlace() {
   const flow = cloneDeep(conv.flow);
   processFlows([flow]);
   useFlowsManagerStore.getState().setCurrentFlow(flow);
+  // Inside the landing's demo the session grows a step at a time in a small pane: keep it all in view.
+  if (embedded) window.setTimeout(() => useFlowStore.getState().requestFitView(), 0);
 }
 
 subscribe(() => {
@@ -83,6 +85,10 @@ useFlowsManagerStore.subscribe((state) => {
   const panel = useRecordPanel.getState();
   panel.start(rec);
   const picked = useRecordPanel.getState().picked;
+  if (embedded) {
+    window.setTimeout(() => useFlowStore.getState().requestFitView(), 0);
+    return;
+  }
   if (!picked) return;
   // After Langflow's own request (made right after it sets the flow), so this one is the last.
   window.setTimeout(() => useFlowStore.getState().requestFitView(() => useRecordPanel.getState().bring([picked])), 0);
