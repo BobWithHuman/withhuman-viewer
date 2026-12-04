@@ -27,6 +27,7 @@ import { uiLocale } from "@/utils/format-date";
 import { getProjectDisplayName } from "@/utils/project-display-name";
 import { swatchColors } from "@/utils/styleUtils";
 import { cn, getNumberFromString } from "@/utils/utils";
+import { WithHumanLogo } from "@/withhuman/chrome/logo";
 import { LiveChip } from "@/withhuman/live/LiveChip";
 
 // withhuman: a recorded session is only looked at: the name opens no details
@@ -155,12 +156,17 @@ export const MenuBar = memo((): JSX.Element => {
           >
             /
           </div>
-          <div className={cn(`flex rounded p-1`, swatchColors[swatchIndex])}>
-            <IconComponent
-              name={currentFlowIcon ?? "Workflow"}
-              className="h-3.5 w-3.5"
-            />
-          </div>
+          {/* withhuman: a session is WithHuman's record: the app's icon, not a flow's swatch. */}
+          {WITHHUMAN_VIEW_ONLY ? (
+            <WithHumanLogo className="h-[22px] w-[22px] rounded-[5px]" />
+          ) : (
+            <div className={cn(`flex rounded p-1`, swatchColors[swatchIndex])}>
+              <IconComponent
+                name={currentFlowIcon ?? "Workflow"}
+                className="h-3.5 w-3.5"
+              />
+            </div>
+          )}
           <PopoverTrigger asChild>
             <Button
               unstyled
