@@ -835,7 +835,8 @@ impl Backend {
             if running {
                 crate::own::restart()
             } else {
-                crate::own::ensure_started()
+                // Set up or applied: on, whatever it was.
+                crate::own::resume()
             }
         })
         .await

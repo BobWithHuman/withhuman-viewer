@@ -356,6 +356,61 @@ fn run(mut command: std::process::Command) -> Result<i32, String> {
     Ok(status.code().unwrap_or(1))
 }
 
+/// Where the hooks look for the device's pause (withhuman-core's `withhuman_bridge.paused`).
+fn pause_file() -> Option<PathBuf> {
+    dirs::home_dir().map(|h| h.join(".config").join("withhuman").join("paused"))
+}
+
+/// Whether the person turned the engine off: it stays off, and every hook lets its calls
+/// through without asking it, until turned on again.
+pub fn paused() -> bool {
+    pause_file()
+        .and_then(|p| fs::read_to_string(p).ok())
+        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "yes" | "on"))
+}
+
+/// Turns the engine off: the hooks are told first (so no call waits on an engine going away),
+/// then the engine is stopped and, on a Mac, its launchd agent taken out so a login does not
+/// start it again. Its folder and record stay.
+pub fn pause() -> Result<(), String> {
+    let file = pause_file().ok_or("홈 폴더를 찾지 못했습니다.")?;
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&file, "1\n").map_err(|e| format!("일시 정지를 쓰지 못했습니다: {e}"))?;
+    #[cfg(target_os = "macos")]
+    {
+        let _ = launchctl(&["bootout", &service()?]);
+        let path = agent_file()?;
+        if path.exists() {
+            fs::remove_file(&path).map_err(|e| format!("launchd 파일을 지우지 못했습니다: {e}"))?;
+        }
+    }
+    #[cfg(windows)]
+    let _ = std::process::Command::new("taskkill")
+        .args(["/IM", "withhuman-local.exe", "/F"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("pkill")
+        .args(["-x", ENGINE])
+        .status();
+    Ok(())
+}
+
+/// Turns the engine on again: started, and the hooks asking it again.
+pub fn resume() -> Result<(), String> {
+    if let Some(file) = pause_file() {
+        match fs::remove_file(&file) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("일시 정지를 지우지 못했습니다: {e}")),
+        }
+    }
+    ensure_started()
+}
+
 /// Starts the engine if it is not running: on a Mac, launchd's agent for it, written again when
 /// the app has moved; elsewhere a process of its own.
 pub fn ensure_started() -> Result<(), String> {

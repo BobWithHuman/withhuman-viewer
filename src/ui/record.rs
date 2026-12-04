@@ -1194,6 +1194,8 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
             "label": label, "up": up, "jev": jev, "reason": reason,
             "jev_on": crate::own::Config::load().jev,
             "has_key": crate::settings::jev_key().is_some(),
+            // Turned off by the person: not running, and the hooks let calls through.
+            "paused": crate::own::paused(),
             // What the engine does with its verdicts: `enforce`, `shadow` or `record`.
             "mode": crate::own::Config::load().mode.as_str(),
         },
@@ -1287,13 +1289,32 @@ fn asked(mut state: AppState, m: &Value) {
         // The app's own engine started again from the record's way out (`reason: off`).
         Some("start") => {
             spawn(async move {
-                match tokio::task::spawn_blocking(crate::own::ensure_started).await {
+                match tokio::task::spawn_blocking(crate::own::resume).await {
                     Ok(Ok(())) => {}
                     Ok(Err(e)) => eprintln!("engine start: {e}"),
                     Err(e) => eprintln!("engine start: {e}"),
                 }
                 // Read again once it has had a moment to answer.
                 tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                state.reload += 1;
+            });
+        }
+        // The engine switch (엔진 menu): off stops it and lets the hooks through; on starts it.
+        Some("engine_power") => {
+            let on = m["on"].as_bool().unwrap_or(true);
+            spawn(async move {
+                let done = tokio::task::spawn_blocking(move || {
+                    if on {
+                        crate::own::resume()
+                    } else {
+                        crate::own::pause()
+                    }
+                })
+                .await;
+                if let Ok(Err(e)) | Err(e) = done.map_err(|e| e.to_string()) {
+                    eprintln!("engine switch: {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(if on { 3 } else { 1 })).await;
                 state.reload += 1;
             });
         }
