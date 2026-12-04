@@ -332,6 +332,9 @@ pub fn jev_in_use() -> Option<String> {
 /// `withhuman-viewer --engine`: becomes `withhuman-local` with the keychain's secrets, so
 /// launchd's stop reaches the engine itself. Exits 1 when it cannot start.
 pub fn serve() -> i32 {
+    if let Err(why) = provide_postgresql() {
+        eprintln!("withhuman engine: {why}");
+    }
     let jev = jev_in_use();
     // The engine's own `withhuman-local` reads JEV_API_KEY: one left in this environment while
     // sending is off must not reach it.
@@ -352,6 +355,49 @@ pub fn serve() -> i32 {
             1
         }
     }
+}
+
+/// The PostgreSQL the engine runs (its version, as the engine asks for it).
+const PG_VERSION: &str = "16.16.0";
+
+/// Puts the PostgreSQL the Mac app carries (Contents/Resources/postgresql, the server's own
+/// files alone) where the engine looks for it, so its first start fetches nothing. Done once:
+/// an engine folder that has it already is left as it is. Elsewhere, and in a build from a
+/// checkout, there is none to put and the engine fetches its own.
+fn provide_postgresql() -> Result<(), String> {
+    let into = dir().join("postgresql");
+    if into.join(PG_VERSION).join("bin").is_dir() {
+        return Ok(());
+    }
+    let Some(from) = std::env::current_exe()
+        .ok()
+        .and_then(|e| Some(e.parent()?.parent()?.join("Resources/postgresql").join(PG_VERSION)))
+        .filter(|d| d.join("bin").is_dir())
+    else {
+        return Ok(());
+    };
+    copy_into(&from, &into, PG_VERSION)
+}
+
+/// Copies the folder `from` to `into/name` whole, by way of a temporary name beside it, so an
+/// interrupted copy is never taken for a finished one.
+fn copy_into(from: &Path, into: &Path, name: &str) -> Result<(), String> {
+    fs::create_dir_all(into).map_err(|e| e.to_string())?;
+    let partial = into.join(format!(".{name}.partial"));
+    let _ = fs::remove_dir_all(&partial);
+    // cp keeps the files' modes and the libraries' links as they are.
+    let ok = std::process::Command::new("cp")
+        .arg("-Rp")
+        .arg(from)
+        .arg(&partial)
+        .status()
+        .map_err(|e| format!("PostgreSQL을 복사하지 못했습니다: {e}"))?
+        .success();
+    if !ok {
+        let _ = fs::remove_dir_all(&partial);
+        return Err("PostgreSQL을 복사하지 못했습니다.".into());
+    }
+    fs::rename(&partial, into.join(name)).map_err(|e| format!("PostgreSQL을 옮기지 못했습니다: {e}"))
 }
 
 /// On Unix the engine takes this process's place; elsewhere it runs as a child, waited for.
@@ -657,6 +703,20 @@ fn agent_plist(exe: &Path, bin: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_carried_postgresql_is_copied_whole_once() {
+        let root = std::env::temp_dir().join(format!("wh-pg-{}", std::process::id()));
+        let from = root.join("Resources/postgresql/16.16.0");
+        fs::create_dir_all(from.join("bin")).unwrap();
+        fs::write(from.join("bin/postgres"), "x").unwrap();
+        let into = root.join("engine/postgresql");
+        copy_into(&from, &into, "16.16.0").unwrap();
+        assert!(into.join("16.16.0/bin/postgres").is_file());
+        assert!(!into.join(".16.16.0.partial").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_secret_is_url_safe_and_new_each_time() {

@@ -235,8 +235,6 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
           CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
-          # PostgreSQL is fetched from GitHub's releases while the engine builds (put inside it).
-          GITHUB_TOKEN: ${{ github.token }}
         run: scripts/package-personal-mac.sh "$ARCH"
 
       - name: Notarize the disk image
