@@ -888,6 +888,9 @@ fn record_data(model: &Model, m: &Metro, session: Option<&Session>, id: &str) ->
             "others": others,
             "device": session.and_then(|s| s.client.clone()).unwrap_or_else(|| "단말 모름".into()),
             "folder": session.and_then(|s| s.cwd.clone()),
+            "agent_kind": agent_kind(session),
+            "agent": agent_name(session),
+            "model": session.and_then(|s| s.model.clone()),
             "id": id,
             "start": stamp(session.and_then(|s| s.created_at)),
             "mode": session.and_then(|s| s.mode.clone()),
@@ -1069,6 +1072,25 @@ mod dump {
     }
 }
 
+/// The agent a session ran in, by its `--agent` kind: Claude Code when the Collector marked none
+/// (its Hooks have routes of their own).
+fn agent_kind(session: Option<&crate::model::Session>) -> String {
+    session
+        .and_then(|s| s.agent.clone())
+        .filter(|k| !k.is_empty())
+        .unwrap_or_else(|| "claude".into())
+}
+
+/// The agent's name, as the app's lists show it.
+fn agent_name(session: Option<&crate::model::Session>) -> String {
+    let kind = agent_kind(session);
+    #[cfg(not(feature = "admin"))]
+    if let Some(agent) = crate::hooks::Agent::from_kind(&kind) {
+        return agent.name().to_owned();
+    }
+    kind
+}
+
 /// The logo the page draws for an agent.
 #[cfg(not(feature = "admin"))]
 fn logo(agent: crate::hooks::Agent) -> &'static str {
@@ -1150,6 +1172,7 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
                             "id": s.id,
                             "title": s.title(),
                             "folder": s.folder(),
+                            "agent": agent_kind(Some(s)),
                             "at": at,
                             "calls": s.calls,
                             "denied": s.denied,
