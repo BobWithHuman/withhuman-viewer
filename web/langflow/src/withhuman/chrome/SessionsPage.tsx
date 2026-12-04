@@ -7,6 +7,7 @@
 // No project, template, import or flow actions: the one fixed project is 기록 and its flows are the
 // app's sessions (read-only). The rows come straight from `shell.sessions`.
 
+import { startTour } from "../tour/store";
 import { L } from "../i18n/lang";
 import { useMemo, useState } from "react";
 import { Outlet, useSearchParams } from "react-router-dom";
@@ -178,7 +179,7 @@ function Empty({ shell }: { shell?: Shell }) {
         </h3>
         <div className="flex items-center gap-2">
           {up && shell?.own && (
-            <Button variant="default" onClick={() => send({ do: "try" })} data-testid="empty-try">
+            <Button variant="default" onClick={() => { startTour(); send({ do: "try" }); }} data-testid="empty-try">
               <ForwardedIconComponent name="Play" aria-hidden="true" className="h-4 w-4" />
               <span className="whitespace-nowrap font-semibold">{L("체험", "Try it")}</span>
             </Button>
