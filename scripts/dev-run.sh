@@ -14,4 +14,15 @@ if [ "$(basename "$bin")" = withhuman-viewer ]; then
       echo "dev-run: could not sign $bin with \"$id\"; it starts unsigned" >&2
   fi
 fi
+# The engine the app starts (src/own.rs looks in target/withhuman-core/target/release): built
+# the first time and again when engine.ref names another version, so `cargo personal` alone runs.
+if [ "$(basename "$bin")" = withhuman-viewer ] && [ -z "${WITHHUMAN_ENGINE_BIN:-}" ]; then
+  root="$(cd "$(dirname "$0")/.." && pwd)"
+  built="$root/target/withhuman-core/target/release"
+  want="$(tr -d '[:space:]' < "$root/engine.ref" 2>/dev/null)"
+  if [ ! -x "$built/withhuman-local" ] || [ "$(cat "$built/.engine-ref" 2>/dev/null)" != "$want" ]; then
+    echo "dev-run: building the engine at withhuman-core $(printf %.7s "$want") (once per engine.ref)" >&2
+    "$root/scripts/dev-engine.sh" >&2 || echo "dev-run: the engine did not build; the app starts without it" >&2
+  fi
+fi
 exec "$@"

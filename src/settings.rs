@@ -137,23 +137,11 @@ mod keychain {
         keyring::Entry::new(APP_ID, account).ok()
     }
 
-    /// The personal app also finds what it kept under the shared service before it had its
-    /// own, and keeps it under its own from then on.
+    /// Only the app's own service: the one the personal app shared with the security team's
+    /// before it had its own is never read, since an item a build signed otherwise made asks for
+    /// the login password every time it is read.
     pub fn get(account: &str) -> Option<String> {
-        if let Some(kept) = entry(account).and_then(|e| e.get_password().ok()) {
-            return Some(kept);
-        }
-        #[cfg(not(feature = "admin"))]
-        {
-            let earlier = keyring::Entry::new(crate::api::EARLIER_APP_ID, account)
-                .ok()?
-                .get_password()
-                .ok()?;
-            let _ = set(account, &earlier);
-            Some(earlier)
-        }
-        #[cfg(feature = "admin")]
-        None
+        entry(account).and_then(|e| e.get_password().ok())
     }
 
     /// Takes the account out of the app's keychain service; none there is no error.
