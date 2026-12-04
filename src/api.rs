@@ -64,7 +64,7 @@ pub const APP_ID: &str = "dev.withhuman.viewer";
 #[cfg(not(feature = "admin"))]
 pub const APP_ID: &str = "dev.withhuman.personal";
 /// What the personal app was kept under before it had its own, shared with the security team's.
-#[cfg(not(feature = "admin"))]
+#[cfg(not(any(feature = "admin", test)))]
 pub const EARLIER_APP_ID: &str = "dev.withhuman.viewer";
 
 /// The folder the app keeps its files in. The personal app's first run copies what it kept in

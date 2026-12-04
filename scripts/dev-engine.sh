@@ -10,4 +10,8 @@ if [ "$core" != target/withhuman-core ]; then
   mkdir -p target/withhuman-core/target/release
   cp "$core/target/release/withhuman-local" target/withhuman-core/target/release/
 fi
+# Which version it is, so scripts/dev-run.sh builds again after engine.ref moves.
+if [ -z "${WITHHUMAN_CORE:-}" ]; then
+  tr -d '[:space:]' < engine.ref > target/withhuman-core/target/release/.engine-ref
+fi
 echo "engine: target/withhuman-core/target/release/withhuman-local"
