@@ -332,7 +332,7 @@ Langflow files changed for it (each marked `withhuman:` in place):
 | `pages/FlowPage/index.tsx` | `SessionSidebar` instead of `FlowSidebarComponent`, folded at first; panel 20rem instead of 17.5rem; `RecordPanel` beside the canvas; `CanvasMark` (loading / empty mark) over the page |
 | `pages/FlowPage/components/flowSidebarComponent/components/sidebar-nav-items.ts` | rail (and the collapsed rail on the canvas) = 기록 only; Langflow's list kept as `LANGFLOW_NAV_ITEMS` |
 | `components/core/flowToolbarComponent/index.tsx` | no Playground / Share / run toolbar, its shortcuts off; the record panel's 경로 / 상세 buttons (`RecordToolbar`) in its box |
-| `pages/FlowPage/components/PageComponent/index.tsx` | two fingers (the wheel) move the canvas as a map does; a pinch or ⌘/Ctrl with the wheel zooms |
+| `pages/FlowPage/components/PageComponent/index.tsx` | on a Mac two fingers (the wheel) move the canvas as a map does and a pinch or ⌘ with the wheel zooms; elsewhere the mouse's wheel zooms, as Ctrl with it does, and dragging moves the canvas |
 | `CustomNodes/GenericNode/index.tsx` | a recorded step's body (`flow/body.tsx` `StepBody`: arguments, the paragraph, marked values) between its way in and out, and the reason that decided a refused or held Call as a chip on its top edge (`ReasonBar`); a paragraph written in Markdown is drawn as Markdown, raw HTML (a hidden `<!-- -->`) kept as text |
 | `CustomNodes/GenericNode/components/NodeInputField/index.tsx` | `data-withhuman-field={name}` on a field's row, so a click on a step's row picks it and the panel can mark it |
 | `components/core/canvasControlsComponent/CanvasControls.tsx` | no Langflow Assistant button, no "Try the new Langflow Assistant" banner, no help menu (Langflow links) |
