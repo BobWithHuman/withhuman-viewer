@@ -45,6 +45,10 @@ cargo-packager-updater = "0.2.3"
 # The personal app's notifications on a Mac (src/notify.rs): NSUserNotificationCenter, which the
 # bare binary `cargo run` signs can post under the app's identifier as the packaged app does,
 # where UNUserNotificationCenter needs an app bundle.
+# build.rs: WithHuman's icon in the Windows executable.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 mac-notification-sys = { version = "0.6.15", optional = true }
 

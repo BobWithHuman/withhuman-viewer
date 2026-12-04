@@ -122,6 +122,13 @@ fn main() {
         .with_window(window)
         .with_menu(menu::build())
         .with_custom_head(head);
+    // The window's and the taskbar's icon on Windows and Linux: WithHuman's, not Dioxus's default.
+    // A Mac takes the app bundle's icon.icns.
+    #[cfg(not(target_os = "macos"))]
+    let config = match dioxus::desktop::icon_from_memory(include_bytes!("../icons/128x128@2x.png")) {
+        Ok(icon) => config.with_icon(icon),
+        Err(_) => config,
+    };
     // The personal app stays in the menu bar on a Mac: closing the window hides it, ⌘Q quits.
     // The menu bar icon opens its menu; the window comes back from the menu's 기록 열기.
     #[cfg(all(not(feature = "admin"), target_os = "macos"))]
