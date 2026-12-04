@@ -74,28 +74,22 @@ function MacPanel({ h }: { h: HooksData }) {
       </Part>
       <Separator />
       <Part label={`${L("훅", "Hooks")} ${h.installs.length}`} right={<Button variant="outline" size="xs" disabled={!!h.busy} loading={h.busy === "all"} onClick={() => hooks({ do: "install_all" })}>{L("전부 설치", "Install all")}</Button>}>
-        {h.installs.map((i) => (
-          <div key={i.file} className="flex items-center gap-2 text-sm">
-            <ForwardedIconComponent name={AGENT_ICON[i.agent] ?? "Bot"} className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={i.file}>{i.place}</span>
-            {i.removable && (
-              <Button variant="ghost" size="iconSm" className="h-6 w-6" aria-label={L("빼기", "Remove")} disabled={!!h.busy} onClick={() => hooks({ do: "remove", file: i.file })}>
-                <ForwardedIconComponent name="X" className="h-3.5 w-3.5" />
-              </Button>
-            )}
-          </div>
-        ))}
+        <div className="flex flex-col gap-1.5">
+          {h.installs.map((i) => <Where key={i.file} h={h} i={i} agent />)}
+        </div>
       </Part>
       <Separator />
-      <Part label={L("다시 확인", "Check again")} right={<Button variant="outline" size="xs" onClick={() => hooks({ do: "check", server: h.engine })}>{L("확인", "Asked")}</Button>} />
+      <Part label={L("다시 확인", "Check again")} right={<Button variant="outline" size="xs" onClick={() => hooks({ do: "check", server: h.engine })}>{L("확인", "Check")}</Button>} />
     </>
   );
 }
 
 /** Where an agent's hooks are: every folder, a folder, or its profile, as rows. */
-function Where({ h, i }: { h: HooksData; i: HooksData["installs"][number] }) {
-  const icon = i.at === "all" ? "Globe" : i.at === "folder" ? "Folder" : i.at === "device" ? "Building2" : "UserRound";
-  const name = i.at === "all" ? L("모든 폴더", "All folders") : i.at === "folder" ? base(i.place) : i.at === "device" ? L("기기 전체", "Whole device") : L("프로필", "Profile");
+function Where({ h, i, agent }: { h: HooksData; i: HooksData["installs"][number]; agent?: boolean }) {
+  const place = i.at === "all" ? L("모든 폴더", "All folders") : i.at === "folder" ? base(i.place) : i.at === "device" ? L("기기 전체", "Whole device") : L("프로필", "Profile");
+  // On the Mac's panel, every agent's together: which agent, then where.
+  const icon = agent ? (AGENT_ICON[i.agent] ?? "Bot") : i.at === "all" ? "Globe" : i.at === "folder" ? "Folder" : i.at === "device" ? "Building2" : "UserRound";
+  const name = agent ? `${i.agent_name} · ${place}` : place;
   const sub = (i.at === "folder" ? i.place : i.file).replace(/^\/Users\/[^/]+/, "~");
   return (
     <div className="flex items-center gap-2.5 rounded-md border border-border px-2.5 py-2" data-testid={`where-${i.agent}`}>
@@ -246,6 +240,8 @@ export default function SetupCanvas({ start = "engine" }: { start?: Pick }) {
   const h = views.hooks ?? null;
   const g = views.engine ?? null;
   const [pick, setPick] = useState<Pick>(start);
+  // /settings/hooks and /settings/engine are this one canvas: moving between them picks anew.
+  useEffect(() => setPick(start), [start]);
   useEffect(() => {
     send({ do: "page", page: "setup" });
     return () => send({ do: "page", page: "record" });
