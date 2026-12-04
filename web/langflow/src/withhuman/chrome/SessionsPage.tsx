@@ -8,6 +8,7 @@
 // app's sessions (read-only). The rows come straight from `shell.sessions`.
 
 import { startTour } from "../tour/store";
+import { AgentIcon, agentName } from "./agent-icon";
 import { TryMark } from "../tour/TryMark";
 import { L } from "../i18n/lang";
 import { useEffect, useMemo, useState } from "react";
@@ -144,7 +145,14 @@ function SessionCard({ s, grid, open }: { s: ShellSession; grid: boolean; open: 
             <span className="truncate text-sm font-semibold">{s.title}</span>
             {s.live && <Live />}
           </div>
-          <div className="flex min-w-0 gap-1.5 text-xs text-muted-foreground">
+          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            {s.agent && (
+              <span className="flex shrink-0 items-center gap-1" data-testid={`session-agent-${s.id}`}>
+                <AgentIcon kind={s.agent} className="h-3.5 w-3.5" />
+                {agentName(s.agent)}
+              </span>
+            )}
+            {s.agent && <span aria-hidden="true">·</span>}
             {folder && <span className="truncate">{folder}</span>}
             {folder && <span aria-hidden="true">·</span>}
             <span className="shrink-0">{ago(s.at)}</span>
@@ -211,7 +219,8 @@ function Empty({ shell }: { shell?: Shell }) {
           </div>
         )}
       </div>
-      {up && shell?.own && <TryMark target={tryButton} />}
+      {/* Not under the first launch's setup, which the page draws over this list. */}
+      {up && shell?.own && shell.page !== "onboard" && <TryMark target={tryButton} />}
     </div>
   );
 }

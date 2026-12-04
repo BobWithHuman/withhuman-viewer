@@ -12,6 +12,18 @@ export const AGENT_ICON: Record<string, string> = {
   antigravity: "GoogleGenerativeAI",
 };
 
+/** Agents' names by kind, as the app's lists show them. */
+export const AGENT_NAME: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  cursor: "Cursor",
+  copilot: "Copilot",
+  antigravity: "Antigravity",
+  hermes: "Hermes",
+  openclaw: "OpenClaw",
+};
+export const agentName = (kind?: string) => (kind ? (AGENT_NAME[kind] ?? kind) : "");
+
 export function AgentIcon({ kind, className }: { kind: string; className?: string }) {
   // Langflow's brand icons differ in their own width; a fixed box keeps the rows' text aligned.
   return (

@@ -456,17 +456,46 @@ pub fn pause() -> Result<(), String> {
             fs::remove_file(&path).map_err(|e| format!("launchd 파일을 지우지 못했습니다: {e}"))?;
         }
     }
+    #[cfg(not(target_os = "macos"))]
+    stop_process();
+    Ok(())
+}
+
+/// Stops the engine where it is a process of its own (not on a Mac), and the PostgreSQL it ran:
+/// killing withhuman-local leaves its server running, holding the port and the data folder.
+#[cfg(not(target_os = "macos"))]
+fn stop_process() {
     #[cfg(windows)]
     let _ = crate::hooks::command("taskkill")
         .args(["/IM", "withhuman-local.exe", "/F"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("pkill")
+    #[cfg(target_os = "linux")]
+    systemd::stop();
+    #[cfg(unix)]
+    let _ = crate::hooks::system_command("pkill")
         .args(["-x", ENGINE])
         .status();
-    Ok(())
+    stop_store();
+}
+
+/// Stops a PostgreSQL the engine left running on its data folder, with the server's own pg_ctl.
+fn stop_store() {
+    let Ok(versions) = fs::read_dir(dir().join("postgresql")) else {
+        return;
+    };
+    for version in versions.flatten() {
+        let program = version.path().join("bin").join(exe_name("pg_ctl"));
+        if program.is_file() {
+            let _ = crate::hooks::command(program)
+                .args(["stop", "-m", "fast", "-D"])
+                .arg(dir().join("pg"))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
 }
 
 /// Turns the engine on again: started, and the hooks asking it again.
@@ -539,8 +568,21 @@ pub fn ensure_started() -> Result<(), String> {
         }
         Ok(())
     }
+    #[cfg(target_os = "linux")]
+    if systemd::usable() {
+        return systemd::start(&launcher(exe));
+    }
     #[cfg(not(target_os = "macos"))]
     {
+        // Already up (started by an earlier run of the app): not a second one on its ports.
+        if engine_answers() {
+            return Ok(());
+        }
+        // The `--engine` process exits at once without withhuman-local, which the app would
+        // only learn by waiting out the health checks: said here, before it is started.
+        binaries()?;
+        #[cfg(target_os = "linux")]
+        let exe = launcher(exe);
         fs::create_dir_all(logs()).map_err(|e| e.to_string())?;
         let log = fs::OpenOptions::new()
             .create(true)
@@ -555,6 +597,122 @@ pub fn ensure_started() -> Result<(), String> {
             .spawn()
             .map(|_| ())
             .map_err(|e| format!("엔진을 시작하지 못했습니다: {e}"))
+    }
+}
+
+/// Whether the engine's Collector takes a connection now.
+#[cfg(not(target_os = "macos"))]
+fn engine_answers() -> bool {
+    std::net::TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], COLLECTOR_PORT)),
+        Duration::from_millis(300),
+    )
+    .is_ok()
+}
+
+/// What starts the engine again later: the AppImage file itself when the app runs from one (its
+/// running copy is mounted for this run alone), else the app's own program.
+#[cfg(target_os = "linux")]
+fn launcher(exe: PathBuf) -> PathBuf {
+    std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .unwrap_or(exe)
+}
+
+/// On Linux the engine is a systemd user service, as it is a launchd agent on a Mac: it runs
+/// while the app is closed and from the next login on, and the person turns it off or on.
+#[cfg(target_os = "linux")]
+mod systemd {
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+
+    const UNIT: &str = "withhuman-engine.service";
+
+    fn systemctl(args: &[&str]) -> bool {
+        let mut command = Command::new("systemctl");
+        crate::hooks::outside_appimage(&mut command);
+        command
+            .arg("--user")
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// A user's systemd answers (not in a container without one, nor over plain SSH).
+    pub fn usable() -> bool {
+        let mut command = Command::new("systemctl");
+        crate::hooks::outside_appimage(&mut command);
+        command
+            .args(["--user", "show-environment"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    fn unit_file() -> Option<PathBuf> {
+        Some(dirs::config_dir()?.join("systemd/user").join(UNIT))
+    }
+
+    pub(super) fn unit(exe: &Path) -> String {
+        let log = super::logs().join("engine.log");
+        format!(
+            "[Unit]\nDescription=WithHuman engine\nAfter=default.target\n\n[Service]\n\
+             ExecStart=\"{}\" --engine\nRestart=on-failure\nRestartSec=5\n\
+             StandardOutput=append:{}\nStandardError=append:{}\n\n[Install]\nWantedBy=default.target\n",
+            exe.display(),
+            log.display(),
+            log.display()
+        )
+    }
+
+    /// The unit written (again when the app moved) and started.
+    pub fn start(exe: &Path) -> Result<(), String> {
+        let path = unit_file().ok_or("설정 폴더를 찾지 못했습니다.")?;
+        let text = unit(exe);
+        std::fs::create_dir_all(super::logs()).map_err(|e| e.to_string())?;
+        let changed = std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str());
+        if changed {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&path, text)
+                .map_err(|e| format!("systemd 파일을 쓰지 못했습니다: {e}"))?;
+            systemctl(&["daemon-reload"]);
+        }
+        let ok = if changed {
+            systemctl(&["enable", UNIT]) && systemctl(&["restart", UNIT])
+        } else {
+            systemctl(&["enable", UNIT]) && systemctl(&["start", UNIT])
+        };
+        if ok {
+            Ok(())
+        } else {
+            Err("systemd가 엔진을 받지 않았습니다.".into())
+        }
+    }
+
+    pub fn restart() -> Result<(), String> {
+        if systemctl(&["restart", UNIT]) {
+            Ok(())
+        } else {
+            Err("엔진을 다시 시작하지 못했습니다.".into())
+        }
+    }
+
+    /// Stopped and taken out, so a login does not start it again.
+    pub fn stop() {
+        if !usable() {
+            return;
+        }
+        systemctl(&["disable", "--now", UNIT]);
+        if let Some(path) = unit_file() {
+            let _ = std::fs::remove_file(path);
+        }
+        systemctl(&["daemon-reload"]);
     }
 }
 
@@ -577,8 +735,24 @@ pub fn restart() -> Result<(), String> {
             Err("엔진을 다시 시작하지 못했습니다.".into())
         }
     }
+    #[cfg(target_os = "linux")]
+    if systemd::usable() {
+        ensure_started()?;
+        return systemd::restart();
+    }
+    // A process of its own: stopped with its PostgreSQL, so the next start reads the new key or
+    // model (a second engine would find the ports taken and the old one, with the old key, on).
     #[cfg(not(target_os = "macos"))]
-    ensure_started()
+    {
+        stop_process();
+        for _ in 0..30 {
+            if !engine_answers() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        ensure_started()
+    }
 }
 
 /// Stops the engine for good and takes it off this machine: launchd's agent for it, and its
@@ -592,32 +766,12 @@ pub fn uninstall() -> Result<(), String> {
             fs::remove_file(&path).map_err(|e| format!("launchd 파일을 지우지 못했습니다: {e}"))?;
         }
     }
-    // Elsewhere the engine is a process of its own, started when the app opened.
-    #[cfg(windows)]
-    let _ = crate::hooks::command("taskkill")
-        .args(["/IM", "withhuman-local.exe", "/F"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("pkill")
-        .args(["-x", ENGINE])
-        .status();
+    // Elsewhere systemd's service, or a process of its own started when the app opened.
+    #[cfg(not(target_os = "macos"))]
+    stop_process();
     // A server the engine left running holds the data folder: stopped before it is removed.
-    let pg_ctl = dir().join("postgresql");
-    if let Ok(versions) = fs::read_dir(&pg_ctl) {
-        for version in versions.flatten() {
-            let program = version.path().join("bin").join(exe_name("pg_ctl"));
-            if program.is_file() {
-                let _ = crate::hooks::command(program)
-                    .args(["stop", "-m", "fast", "-D"])
-                    .arg(dir().join("pg"))
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
-            }
-        }
-    }
+    #[cfg(target_os = "macos")]
+    stop_store();
     match fs::remove_dir_all(dir()) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

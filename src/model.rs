@@ -31,6 +31,13 @@ pub struct Session {
     /// Calls a tool result made the agent take, rather than the user's request.
     #[cfg_attr(not(feature = "admin"), allow(dead_code))]
     pub from_result: i64,
+    /// The agent it ran in, as the Collector marked it (`codex`, `cursor`, ...); none for Claude
+    /// Code, which has Hook routes of its own.
+    #[serde(default)]
+    pub agent: Option<String>,
+    /// The model an event of it named, when one did.
+    #[serde(default)]
+    pub model: Option<String>,
     /// How the engine enforced the session's last decision: `record`, `shadow` or `enforce`.
     #[cfg_attr(not(feature = "admin"), allow(dead_code))]
     pub mode: Option<String>,
