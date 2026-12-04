@@ -462,6 +462,9 @@ pub fn ensure_started() -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
+        // The `--engine` process exits at once without withhuman-local, which the app would
+        // only learn by waiting out the health checks: said here, before it is started.
+        binaries()?;
         fs::create_dir_all(logs()).map_err(|e| e.to_string())?;
         let log = fs::OpenOptions::new()
             .create(true)
