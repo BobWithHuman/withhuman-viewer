@@ -62,6 +62,8 @@ pub async fn install(update: Update) -> Result<(), String> {
 
 /// Opens the freshly installed app and ends this one.
 pub fn relaunch() {
+    #[cfg(all(unix, not(feature = "admin")))]
+    crate::single::release();
     if let Some(bundle) = app_bundle() {
         let _ = std::process::Command::new("open")
             .arg("-n")
