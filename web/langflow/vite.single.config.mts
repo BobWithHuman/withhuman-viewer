@@ -13,6 +13,7 @@
 import { defineConfig, mergeConfig, type Plugin, type UserConfig } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import langflowConfig from "./vite.config.mts";
+import { trim } from "./vite.trim.mts";
 
 function withhuman(): Plugin {
   return {
@@ -68,7 +69,7 @@ export default defineConfig(async (env) => {
     : langflowConfig)) as UserConfig;
   return mergeConfig(base, {
     publicDir: false,
-    plugins: [withhuman(), viteSingleFile()],
+    plugins: [withhuman(), trim(), viteSingleFile()],
     build: {
       outDir: "dist",
       emptyOutDir: true,

@@ -8,8 +8,9 @@
 // app's sessions (read-only). The rows come straight from `shell.sessions`.
 
 import { startTour } from "../tour/store";
+import { TryMark } from "../tour/TryMark";
 import { L } from "../i18n/lang";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Outlet, useSearchParams } from "react-router-dom";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import LoadingComponent from "@/components/common/loadingComponent";
@@ -161,36 +162,57 @@ function SessionCard({ s, grid, open }: { s: ShellSession; grid: boolean; open: 
   );
 }
 
-/** EmptyFolder's empty state (Langflow's list page) with WithHuman's ways out. */
+/** EmptyFolder's empty state (Langflow's list page) with WithHuman's ways out. The app's own
+ *  engine down without being turned off is started at once (켜는 중 meanwhile); with no
+ *  session yet, the tour begins on 체험 (tour/TryMark). */
 function Empty({ shell }: { shell?: Shell }) {
   const navigate = useCustomNavigate();
   const openEngine = useOpenEngine(shell);
   const up = !!shell?.engine.up;
+  const down = !up && !!shell?.own && shell.engine.reason === "off" && shell.engine.paused !== true;
+  const [starting, setStarting] = useState(false);
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (!down || asked) return;
+    setAsked(true);
+    setStarting(true);
+    send({ do: "start" });
+    const t = window.setTimeout(() => setStarting(false), 30_000);
+    return () => window.clearTimeout(t);
+  }, [down, asked]);
+  const [tryButton, setTryButton] = useState<HTMLButtonElement | null>(null);
+  const waking = starting && !up;
   return (
     <div className="m-0 flex w-full justify-center">
       <div className="absolute top-1/2 flex w-full -translate-y-1/2 flex-col items-center justify-center gap-2">
         {up ? (
           <ForwardedIconComponent name="Workflow" className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
+        ) : waking ? (
+          <ForwardedIconComponent name="Loader2" className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
         ) : (
           <i className="h-2.5 w-2.5 rounded-full bg-destructive" aria-hidden="true" />
         )}
         <h3 className="pb-5 pt-3 font-chivo text-2xl font-semibold" data-testid="mainpage_title">
-          {up ? L("세션 없음", "No sessions") : shell?.engine.label ?? L("엔진", "Engine")}
+          {up ? L("세션 없음", "No sessions") : waking ? L("엔진 켜는 중", "Starting the engine") : shell?.engine.label ?? L("엔진", "Engine")}
         </h3>
-        <div className="flex items-center gap-2">
-          {up && shell?.own && (
-            <Button variant="default" onClick={() => { startTour(); send({ do: "try" }); }} data-testid="empty-try">
-              <ForwardedIconComponent name="Play" aria-hidden="true" className="h-4 w-4" />
-              <span className="whitespace-nowrap font-semibold">{L("체험", "Try it")}</span>
+        {!waking && (
+          <div className="flex items-center gap-2">
+            {up && shell?.own && (
+              <Button ref={setTryButton} variant="default" onClick={() => { startTour(); send({ do: "try" }); }} data-testid="empty-try">
+                <ForwardedIconComponent name="Play" aria-hidden="true" className="h-4 w-4" />
+                <span className="whitespace-nowrap font-semibold">{L("체험", "Try it")}</span>
+              </Button>
+            )}
+            {!up && <WayOut shell={shell} openEngine={openEngine} />}
+            <Button variant="outline" onClick={() => navigate(PAGES.hooks)} data-testid="empty-hooks">
+              <ForwardedIconComponent name="Webhook" aria-hidden="true" className="h-4 w-4" />
+              <span className="whitespace-nowrap font-semibold">{L("훅", "Hooks")}</span>
             </Button>
-          )}
-          {!up && <WayOut shell={shell} openEngine={openEngine} />}
-          <Button variant="outline" onClick={() => navigate(PAGES.hooks)} data-testid="empty-hooks">
-            <ForwardedIconComponent name="Webhook" aria-hidden="true" className="h-4 w-4" />
-            <span className="whitespace-nowrap font-semibold">{L("훅", "Hooks")}</span>
-          </Button>
-        </div>
+          </div>
+        )}
       </div>
+      {/* Not under the first launch's setup, which the page draws over this list. */}
+      {up && shell?.own && shell.page !== "onboard" && <TryMark target={tryButton} />}
     </div>
   );
 }

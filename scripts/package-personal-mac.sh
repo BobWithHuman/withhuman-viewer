@@ -3,9 +3,12 @@
 # withhuman-core's `withhuman-local` and the first launch's window (native/setup), for one
 # architecture, side by side in Contents/MacOS where the app looks for them. One app per
 # architecture rather than one universal app: each Mac downloads only its own half. PostgreSQL
-# is not inside (the engine's `bundled` feature would add ~85 MB): the engine fetches it on its
-# first start (postgresql_embedded, from theseus-rs/postgresql-binaries on GitHub; a few seconds)
-# into its own folder. The binaries are built without their symbol tables. The app has its own name and identifier (dev.withhuman.personal), so it installs beside
+# is inside the app (Contents/Resources/postgresql), its server's own files alone: the release
+# theseus-rs/postgresql-binaries publishes, checked against its SHA-256, without LLVM (JIT),
+# Python (PL/Python), headers and the tools the engine does not run - about 70 MB of its 258.
+# The app puts it in the engine's folder before the engine's first start (src/own.rs
+# `provide_postgresql`), so nothing is fetched: the person installs the app and uses it, offline
+# too. The binaries are built without their symbol tables. The app has its own name and identifier (dev.withhuman.personal), so it installs beside
 # the security team's. cargo-packager's settings in Cargo.toml stay the security team's app's.
 #
 # The engine is built at the version `engine.ref` names (a withhuman-core tag or commit), from a
@@ -35,6 +38,67 @@ cargo build --release --locked --manifest-path "$core/Cargo.toml" --target "$tar
 out=target/$target/release
 mkdir -p "$out"
 cp "$core/target/$target/release/withhuman-local" "$out/withhuman-local"
+
+# PostgreSQL, the version the engine asks for (src/own.rs PG_VERSION), trimmed to what it runs.
+pg_version=16.16.0
+pg=target/$target/postgresql
+rm -rf "$pg" && mkdir -p "$pg"
+archive="postgresql-$pg_version-$target.tar.gz"
+from="https://github.com/theseus-rs/postgresql-binaries/releases/download/$pg_version/$archive"
+curl -fsSL --retry 3 -o "$pg/$archive" "$from"
+curl -fsSL --retry 3 -o "$pg/$archive.sha256" "$from.sha256"
+(cd "$pg" && [ "$(shasum -a 256 "$archive" | cut -d' ' -f1)" = "$(cut -d' ' -f1 < "$archive.sha256")" ]) || {
+  echo "$archive does not match its SHA-256" >&2; exit 1; }
+tar xzf "$pg/$archive" -C "$pg"
+mv "$pg/postgresql-$pg_version-$target" "$pg/$pg_version"
+rm -f "$pg/$archive" "$pg/$archive.sha256"
+(
+  cd "$pg/$pg_version"
+  rm -rf include dependency-notices lib/bitcode lib/pgxs share/doc
+  rm -f lib/libLLVM*.dylib lib/llvmjit* lib/*plpython* lib/*.a
+  rm -rf lib/python3* lib/Python
+  # initdb, pg_ctl and postgres are what the engine runs; psql, pg_isready, pg_dump and
+  # pg_restore stay for looking into it or taking it elsewhere.
+  find bin -type f ! -name postgres ! -name initdb ! -name pg_ctl ! -name psql ! -name pg_isready \
+    ! -name pg_dump ! -name pg_restore -delete
+)
+# Every program and library in it signed as the app is (Developer ID, hardened runtime, a
+# timestamp: notarization asks it of each), else ad hoc for a local package. On the release
+# runner the certificate is in no keychain yet (cargo-packager imports it later, from
+# APPLE_CERTIFICATE): it goes in a keychain of its own for this, taken away again after, so
+# cargo-packager does not find the same identity twice.
+sign_keychain=""
+if [ -n "${SIGNING_IDENTITY:-}" ] && [ -n "${APPLE_CERTIFICATE:-}" ] &&
+   ! security find-identity -v -p codesigning | grep -qF "$SIGNING_IDENTITY"; then
+  sign_keychain="${RUNNER_TEMP:-/tmp}/withhuman-pg-sign.keychain-db"
+  sign_password=$(openssl rand -hex 16)
+  searched=$(security list-keychains -d user | tr -d '"')
+  security create-keychain -p "$sign_password" "$sign_keychain"
+  security set-keychain-settings -lut 3600 "$sign_keychain"
+  security unlock-keychain -p "$sign_password" "$sign_keychain"
+  printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "${RUNNER_TEMP:-/tmp}/withhuman-pg-sign.p12"
+  security import "${RUNNER_TEMP:-/tmp}/withhuman-pg-sign.p12" -k "$sign_keychain" \
+    -P "${APPLE_CERTIFICATE_PASSWORD:-}" -T /usr/bin/codesign >/dev/null
+  rm -f "${RUNNER_TEMP:-/tmp}/withhuman-pg-sign.p12"
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$sign_password" "$sign_keychain" >/dev/null
+  # shellcheck disable=SC2086
+  security list-keychains -d user -s "$sign_keychain" $searched
+fi
+find "$pg/$pg_version" -type f | while read -r f; do
+  file -b "$f" | grep -q Mach-O || continue
+  if [ -n "${SIGNING_IDENTITY:-}" ]; then
+    codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" \
+      ${sign_keychain:+--keychain "$sign_keychain"} "$f"
+  else
+    codesign --force --sign - "$f"
+  fi
+done
+if [ -n "$sign_keychain" ]; then
+  # shellcheck disable=SC2086
+  security list-keychains -d user -s $searched
+  security delete-keychain "$sign_keychain"
+fi
+du -sh "$pg/$pg_version"
 
 # The first launch's native window (native/setup, SwiftUI): beside the app, where it looks for
 # it (src/ui/onboard.rs `native_setup`). It needs macOS 26; on an older Mac it fails to start
@@ -76,6 +140,7 @@ cat > "$config" <<JSON
     { "path": "withhuman-local" },
     { "path": "WithHumanSetup" }
   ],
+  "resources": [{ "src": "$pg/$pg_version", "target": "postgresql/$pg_version" }],
   "beforePackagingCommand": "cargo build --release --locked --target $target",
   "icons": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns"],
   "macos": { $signing "minimumSystemVersion": "11.0" }
@@ -83,3 +148,4 @@ cat > "$config" <<JSON
 JSON
 cargo packager --release --target "$target" --config "$config"
 ls "dist/WithHuman Personal.app/Contents/MacOS"
+test -x "dist/WithHuman Personal.app/Contents/Resources/postgresql/$pg_version/bin/postgres"

@@ -69,7 +69,7 @@ export function StepJev({ d, keyText, onKey, busy }: { d: OnboardData; keyText: 
           />
           <Button variant="outline" disabled={busy || !keyText.trim()} onClick={check} data-testid="onboard-jev-check">
             {d.jev.state === "busy" && <ForwardedIconComponent name="Loader2" className="h-4 w-4 animate-spin" />}
-            {L("확인", "Asked")}
+            {L("확인", "Check")}
           </Button>
         </div>
         <div className="flex min-h-[18px] items-center gap-1.5">

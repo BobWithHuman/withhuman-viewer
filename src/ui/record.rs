@@ -1078,7 +1078,7 @@ fn logo(agent: crate::hooks::Agent) -> &'static str {
         Agent::Codex => "codex",
         Agent::Cursor => "cursor",
         Agent::Copilot => "copilot",
-        Agent::Antigravity => "gemini",
+        Agent::Antigravity => "antigravity",
         Agent::Hermes | Agent::OpenClaw => "other",
     }
 }
@@ -1187,6 +1187,7 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
     json!({
         "page": if (state.screen)() == super::Screen::Setup { "onboard" } else { (state.web)() },
         "own": p.engine == Engine::Own,
+        "setup_ended": (state.setup_ended)(),
         "sessions": sessions,
         "current": (state.current)().unwrap_or_default(),
         // Jev chosen and whether its key is kept, apart: chosen without a key is a thing to fix.

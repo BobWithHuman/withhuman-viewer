@@ -9,12 +9,16 @@ import { EN, KO } from "./ko";
 
 export type Lang = "ko" | "en";
 
+// Opened on its own, `?lang=en` in the address picks English (withhuman.org/demo); else the one
+// kept, else the build's default (`VITE_WH_LANG`, English for the site's build).
 const read = (): Lang => {
+  const asked = new URLSearchParams(location.search).get("lang");
+  if (asked === "en" || asked === "ko") return asked;
   try {
-    return localStorage.getItem("whLang") === "en" ? "en" : "ko";
-  } catch {
-    return "ko";
-  }
+    const kept = localStorage.getItem("whLang");
+    if (kept === "en" || kept === "ko") return kept;
+  } catch {}
+  return import.meta.env.VITE_WH_LANG === "en" ? "en" : "ko";
 };
 
 let lang: Lang = read();

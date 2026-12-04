@@ -180,7 +180,7 @@ const SCREEN_LABELS: (&str, &str, &str) = ("노선도", "기능 A", "기능 B");
 #[cfg(feature = "admin")]
 pub const APP_NAME: &str = "WithHuman Console";
 #[cfg(not(feature = "admin"))]
-pub const APP_NAME: &str = "WithHuman Viewer";
+pub const APP_NAME: &str = "WithHuman";
 /// The main page's name in the top bar.
 #[cfg(feature = "admin")]
 const HOME_LABEL: &str = "메인";
@@ -295,6 +295,10 @@ pub struct AppState {
     pub check_updates: Signal<u32>,
     /// Bumped to read the sessions, the graph, or fit the canvas again.
     pub reload: Signal<u32>,
+    /// When the first launch's setup ended in this run (ms), 0 before: the page plays the tour
+    /// for it once, whatever an earlier install left of the tour in the web view.
+    #[cfg_attr(feature = "admin", allow(dead_code))]
+    pub setup_ended: Signal<i64>,
     /// Presses of 다시 읽기 (the rail's button, the menu): every Call read again, where a reload
     /// alone (live, a new connection) reads only what is new.
     pub full: Signal<u32>,
@@ -373,6 +377,7 @@ pub fn App() -> Element {
         inspector_width: Signal::new(width),
         check_updates: Signal::new(0),
         reload: Signal::new(0),
+        setup_ended: Signal::new(0),
         full: Signal::new(0),
         refresh: Signal::new(0),
         fit: Signal::new(0),
@@ -386,6 +391,7 @@ pub fn App() -> Element {
     crate::admin::use_facts_loader(backend.clone(), state);
     use_menu(backend.clone(), state);
     use_window_place(state);
+    use_work_size(state);
     #[cfg(not(feature = "admin"))]
     live::use_live(backend.clone(), state);
     #[cfg(all(not(feature = "admin"), target_os = "macos"))]
@@ -631,6 +637,23 @@ fn use_reopen() {
         } = event
         {
             live::bring_up();
+        }
+    });
+}
+
+/// The record in a window of the record's size: whenever the work shows (the setup ended, 체험,
+/// a reopen) in a window still the setup's small one, it grows to where it was last time or the
+/// app's size. A window the person made large stays as it is.
+fn use_work_size(state: AppState) {
+    use_effect(move || {
+        if (state.screen)() == Screen::Setup {
+            return;
+        }
+        let window = dioxus::desktop::window();
+        let least = setup::work_min();
+        let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+        if size.width + 1.0 < least.width || size.height + 1.0 < least.height {
+            setup::grow(state);
         }
     });
 }

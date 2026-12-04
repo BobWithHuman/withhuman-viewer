@@ -246,10 +246,12 @@ export interface ShellSession {
   /** Still running. */
   live?: boolean;
 }
-export type AgentLogo = "claude" | "codex" | "cursor" | "copilot" | "gemini" | "other";
+export type AgentLogo = "claude" | "codex" | "cursor" | "copilot" | "antigravity" | "other";
 export interface Shell {
   /** The page open: 기록, the hooks, the app's own engine's settings, or the first launch's setup. */
   page?: "record" | "hooks" | "settings" | "onboard";
+  /** When the first launch's setup ended in this run (ms), 0 before: the tour plays once for it. */
+  setup_ended?: number;
   /** The settings are the app's own engine's, a page here; else the app's sheet. */
   own?: boolean;
   sessions: ShellSession[];
@@ -323,6 +325,7 @@ export const DEMO_VIEWS = {
     installs: [
       { agent: "claude", agent_name: "Claude Code", at: "all" as const, place: "~/.claude/settings.json", file: "/Users/me/.claude/settings.json", engine: "http://127.0.0.1:47380", installed_at: Date.now() - 3_600_000, removable: true },
       { agent: "codex", agent_name: "Codex", at: "folder" as const, place: "~/work/shop", file: "/Users/me/work/shop/.codex/hooks.json", engine: "http://127.0.0.1:47380", installed_at: Date.now() - 7_200_000, removable: true },
+      { agent: "claude", agent_name: "Claude Code", at: "folder" as const, place: "/Users/me/work/billing", file: "/Users/me/work/billing/.claude/settings.json", engine: "http://127.0.0.1:47380", installed_at: Date.now() - 5_400_000, removable: true },
     ],
     agents: [
       { kind: "claude", name: "Claude Code", found: true, per_folder: false, per_profile: false },

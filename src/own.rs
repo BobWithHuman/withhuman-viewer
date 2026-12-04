@@ -332,6 +332,9 @@ pub fn jev_in_use() -> Option<String> {
 /// `withhuman-viewer --engine`: becomes `withhuman-local` with the keychain's secrets, so
 /// launchd's stop reaches the engine itself. Exits 1 when it cannot start.
 pub fn serve() -> i32 {
+    if let Err(why) = provide_postgresql() {
+        eprintln!("withhuman engine: {why}");
+    }
     let jev = jev_in_use();
     // The engine's own `withhuman-local` reads JEV_API_KEY: one left in this environment while
     // sending is off must not reach it.
@@ -352,6 +355,57 @@ pub fn serve() -> i32 {
             1
         }
     }
+}
+
+/// The PostgreSQL the engine runs (its version, as the engine asks for it).
+const PG_VERSION: &str = "16.16.0";
+
+/// Puts the PostgreSQL the Mac app carries (Contents/Resources/postgresql, the server's own
+/// files alone) where the engine looks for it, so its first start fetches nothing. Done once:
+/// an engine folder that has it already is left as it is. Elsewhere, and in a build from a
+/// checkout, there is none to put and the engine fetches its own.
+fn provide_postgresql() -> Result<(), String> {
+    let into = dir().join("postgresql");
+    if into.join(PG_VERSION).join("bin").is_dir() {
+        return Ok(());
+    }
+    let Some(from) = std::env::current_exe()
+        .ok()
+        .and_then(|e| {
+            Some(
+                e.parent()?
+                    .parent()?
+                    .join("Resources/postgresql")
+                    .join(PG_VERSION),
+            )
+        })
+        .filter(|d| d.join("bin").is_dir())
+    else {
+        return Ok(());
+    };
+    copy_into(&from, &into, PG_VERSION)
+}
+
+/// Copies the folder `from` to `into/name` whole, by way of a temporary name beside it, so an
+/// interrupted copy is never taken for a finished one.
+fn copy_into(from: &Path, into: &Path, name: &str) -> Result<(), String> {
+    fs::create_dir_all(into).map_err(|e| e.to_string())?;
+    let partial = into.join(format!(".{name}.partial"));
+    let _ = fs::remove_dir_all(&partial);
+    // cp keeps the files' modes and the libraries' links as they are.
+    let ok = std::process::Command::new("cp")
+        .arg("-Rp")
+        .arg(from)
+        .arg(&partial)
+        .status()
+        .map_err(|e| format!("PostgreSQL을 복사하지 못했습니다: {e}"))?
+        .success();
+    if !ok {
+        let _ = fs::remove_dir_all(&partial);
+        return Err("PostgreSQL을 복사하지 못했습니다.".into());
+    }
+    fs::rename(&partial, into.join(name))
+        .map_err(|e| format!("PostgreSQL을 옮기지 못했습니다: {e}"))
 }
 
 /// On Unix the engine takes this process's place; elsewhere it runs as a child, waited for.
@@ -415,8 +469,10 @@ fn stop_process() {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
+    #[cfg(target_os = "linux")]
+    systemd::stop();
     #[cfg(unix)]
-    let _ = std::process::Command::new("pkill")
+    let _ = crate::hooks::system_command("pkill")
         .args(["-x", ENGINE])
         .status();
     stop_store();
@@ -461,25 +517,45 @@ pub fn ensure_started() -> Result<(), String> {
         let path = agent_file()?;
         // launchd hands the engine no shell's variables: where its binaries are is written in.
         let plist = agent_plist(&exe, &binaries()?);
-        let changed = fs::read_to_string(&path).ok().as_deref() != Some(plist.as_str());
+        // A Mac's folders ignore case: the app started as ~/withHuman-viewer is the same app, and
+        // rewriting the agent for it would take the running engine down for nothing.
+        let changed = !fs::read_to_string(&path)
+            .ok()
+            .is_some_and(|kept| kept.eq_ignore_ascii_case(&plist));
+        let service = service()?;
+        let loaded = || launchctl(&["print", &service]).is_ok_and(|ok| ok);
         if changed {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
             fs::create_dir_all(logs()).map_err(|e| e.to_string())?;
             fs::write(&path, plist).map_err(|e| format!("launchd 파일을 쓰지 못했습니다: {e}"))?;
-            let _ = launchctl(&["bootout", &service()?]);
+            let _ = launchctl(&["bootout", &service]);
+            // bootout returns before the agent is gone, and bootstrap fails while it is going.
+            for _ in 0..30 {
+                if !loaded() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
         }
-        if changed || !launchctl(&["print", &service()?]).is_ok_and(|ok| ok) {
-            let ok = launchctl(&["bootstrap", &domain()?, &path.display().to_string()])?;
-            if !ok && !launchctl(&["print", &service()?]).is_ok_and(|ok| ok) {
+        if changed || !loaded() {
+            let mut taken = false;
+            for _ in 0..5 {
+                taken =
+                    launchctl(&["bootstrap", &domain()?, &path.display().to_string()])? || loaded();
+                if taken {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            if !taken {
                 return Err("launchd가 엔진을 받지 않았습니다.".into());
             }
         }
         // Loaded but exited: start it now; and an engine an earlier version of the app started
         // (the app was updated around it) again, so the one inside this app runs.
         let updated = started_by() != crate::updater::VERSION;
-        let service = service()?;
         if updated {
             let _ = launchctl(&["kickstart", "-k", &service]);
         } else {
@@ -490,8 +566,18 @@ pub fn ensure_started() -> Result<(), String> {
         }
         Ok(())
     }
+    #[cfg(target_os = "linux")]
+    if systemd::usable() {
+        return systemd::start(&launcher(exe));
+    }
     #[cfg(not(target_os = "macos"))]
     {
+        // Already up (started by an earlier run of the app): not a second one on its ports.
+        if engine_answers() {
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        let exe = launcher(exe);
         fs::create_dir_all(logs()).map_err(|e| e.to_string())?;
         let log = fs::OpenOptions::new()
             .create(true)
@@ -506,6 +592,122 @@ pub fn ensure_started() -> Result<(), String> {
             .spawn()
             .map(|_| ())
             .map_err(|e| format!("엔진을 시작하지 못했습니다: {e}"))
+    }
+}
+
+/// Whether the engine's Collector takes a connection now.
+#[cfg(not(target_os = "macos"))]
+fn engine_answers() -> bool {
+    std::net::TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], COLLECTOR_PORT)),
+        Duration::from_millis(300),
+    )
+    .is_ok()
+}
+
+/// What starts the engine again later: the AppImage file itself when the app runs from one (its
+/// running copy is mounted for this run alone), else the app's own program.
+#[cfg(target_os = "linux")]
+fn launcher(exe: PathBuf) -> PathBuf {
+    std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .unwrap_or(exe)
+}
+
+/// On Linux the engine is a systemd user service, as it is a launchd agent on a Mac: it runs
+/// while the app is closed and from the next login on, and the person turns it off or on.
+#[cfg(target_os = "linux")]
+mod systemd {
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+
+    const UNIT: &str = "withhuman-engine.service";
+
+    fn systemctl(args: &[&str]) -> bool {
+        let mut command = Command::new("systemctl");
+        crate::hooks::outside_appimage(&mut command);
+        command
+            .arg("--user")
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// A user's systemd answers (not in a container without one, nor over plain SSH).
+    pub fn usable() -> bool {
+        let mut command = Command::new("systemctl");
+        crate::hooks::outside_appimage(&mut command);
+        command
+            .args(["--user", "show-environment"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    fn unit_file() -> Option<PathBuf> {
+        Some(dirs::config_dir()?.join("systemd/user").join(UNIT))
+    }
+
+    pub(super) fn unit(exe: &Path) -> String {
+        let log = super::logs().join("engine.log");
+        format!(
+            "[Unit]\nDescription=WithHuman engine\nAfter=default.target\n\n[Service]\n\
+             ExecStart=\"{}\" --engine\nRestart=on-failure\nRestartSec=5\n\
+             StandardOutput=append:{}\nStandardError=append:{}\n\n[Install]\nWantedBy=default.target\n",
+            exe.display(),
+            log.display(),
+            log.display()
+        )
+    }
+
+    /// The unit written (again when the app moved) and started.
+    pub fn start(exe: &Path) -> Result<(), String> {
+        let path = unit_file().ok_or("설정 폴더를 찾지 못했습니다.")?;
+        let text = unit(exe);
+        std::fs::create_dir_all(super::logs()).map_err(|e| e.to_string())?;
+        let changed = std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str());
+        if changed {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&path, text)
+                .map_err(|e| format!("systemd 파일을 쓰지 못했습니다: {e}"))?;
+            systemctl(&["daemon-reload"]);
+        }
+        let ok = if changed {
+            systemctl(&["enable", UNIT]) && systemctl(&["restart", UNIT])
+        } else {
+            systemctl(&["enable", UNIT]) && systemctl(&["start", UNIT])
+        };
+        if ok {
+            Ok(())
+        } else {
+            Err("systemd가 엔진을 받지 않았습니다.".into())
+        }
+    }
+
+    pub fn restart() -> Result<(), String> {
+        if systemctl(&["restart", UNIT]) {
+            Ok(())
+        } else {
+            Err("엔진을 다시 시작하지 못했습니다.".into())
+        }
+    }
+
+    /// Stopped and taken out, so a login does not start it again.
+    pub fn stop() {
+        if !usable() {
+            return;
+        }
+        systemctl(&["disable", "--now", UNIT]);
+        if let Some(path) = unit_file() {
+            let _ = std::fs::remove_file(path);
+        }
+        systemctl(&["daemon-reload"]);
     }
 }
 
@@ -528,10 +730,22 @@ pub fn restart() -> Result<(), String> {
             Err("엔진을 다시 시작하지 못했습니다.".into())
         }
     }
-    // A second engine would find the ports taken and the old one, with the old key, kept on.
+    #[cfg(target_os = "linux")]
+    if systemd::usable() {
+        ensure_started()?;
+        return systemd::restart();
+    }
+    // A process of its own: stopped with its PostgreSQL, so the next start reads the new key or
+    // model (a second engine would find the ports taken and the old one, with the old key, on).
     #[cfg(not(target_os = "macos"))]
     {
         stop_process();
+        for _ in 0..30 {
+            if !engine_answers() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
         ensure_started()
     }
 }
@@ -547,7 +761,7 @@ pub fn uninstall() -> Result<(), String> {
             fs::remove_file(&path).map_err(|e| format!("launchd 파일을 지우지 못했습니다: {e}"))?;
         }
     }
-    // Elsewhere the engine is a process of its own, started when the app opened.
+    // Elsewhere systemd's service, or a process of its own started when the app opened.
     #[cfg(not(target_os = "macos"))]
     stop_process();
     // A server the engine left running holds the data folder: stopped before it is removed.
@@ -648,6 +862,20 @@ fn agent_plist(exe: &Path, bin: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_carried_postgresql_is_copied_whole_once() {
+        let root = std::env::temp_dir().join(format!("wh-pg-{}", std::process::id()));
+        let from = root.join("Resources/postgresql/16.16.0");
+        fs::create_dir_all(from.join("bin")).unwrap();
+        fs::write(from.join("bin/postgres"), "x").unwrap();
+        let into = root.join("engine/postgresql");
+        copy_into(&from, &into, "16.16.0").unwrap();
+        assert!(into.join("16.16.0/bin/postgres").is_file());
+        assert!(!into.join(".16.16.0.partial").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_secret_is_url_safe_and_new_each_time() {
