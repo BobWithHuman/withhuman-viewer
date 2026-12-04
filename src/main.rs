@@ -38,6 +38,8 @@ mod own;
 mod pg;
 mod prefs;
 mod settings;
+#[cfg(all(unix, not(feature = "admin")))]
+mod single;
 // The personal app's try: a made-up session sent through its own engine.
 #[cfg(not(feature = "admin"))]
 mod trial;
@@ -65,6 +67,9 @@ fn main() {
             &picked
         });
     }
+    // One personal app at a time (the security team's may be opened beside it).
+    #[cfg(all(unix, not(feature = "admin")))]
+    single::take(api::launch().onboard);
     let backend = Arc::new(api::Backend::load());
     // The developer's own engine runs whenever the app is open, and after it on a Mac.
     #[cfg(not(feature = "admin"))]
