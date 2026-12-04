@@ -188,13 +188,21 @@ struct AgentRow: View {
             AgentMark(kind: a.kind, found: true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(a.name)
-                Text(a.perFolder ? (a.folder ?? T("폴더 없음", "No folder")) : a.perProfile ? T("프로필", "Profile") : T("모든 폴더", "All folders"))
+                Text(a.perFolder || a.folder != nil ? (a.folder ?? T("폴더 없음", "No folder")) : a.perProfile ? T("프로필", "Profile") : T("모든 폴더", "All folders"))
                     .font(.system(.caption, design: a.folder != nil ? .monospaced : .default))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.head)
             }
             Spacer()
+            // Claude Code: every folder, or one folder picked for it.
+            if a.kind == "claude" {
+                Button(a.folder == nil ? T("폴더 지정…", "One folder…") : T("모든 폴더", "All folders")) {
+                    if a.folder == nil { s.pickFolder(a.kind) } else { s.clearFolder(a.kind) }
+                }
+                .controlSize(.small)
+                .disabled(s.started)
+            }
             if a.perFolder {
                 Button(a.folder == nil ? T("폴더 선택…", "Choose folder…") : T("변경…", "Change…")) { s.pickFolder(a.kind) }
                     .controlSize(.small)
