@@ -434,25 +434,45 @@ pub fn ensure_started() -> Result<(), String> {
         let path = agent_file()?;
         // launchd hands the engine no shell's variables: where its binaries are is written in.
         let plist = agent_plist(&exe, &binaries()?);
-        let changed = fs::read_to_string(&path).ok().as_deref() != Some(plist.as_str());
+        // A Mac's folders ignore case: the app started as ~/withHuman-viewer is the same app, and
+        // rewriting the agent for it would take the running engine down for nothing.
+        let changed = !fs::read_to_string(&path)
+            .ok()
+            .is_some_and(|kept| kept.eq_ignore_ascii_case(&plist));
+        let service = service()?;
+        let loaded = || launchctl(&["print", &service]).is_ok_and(|ok| ok);
         if changed {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
             fs::create_dir_all(logs()).map_err(|e| e.to_string())?;
             fs::write(&path, plist).map_err(|e| format!("launchd 파일을 쓰지 못했습니다: {e}"))?;
-            let _ = launchctl(&["bootout", &service()?]);
+            let _ = launchctl(&["bootout", &service]);
+            // bootout returns before the agent is gone, and bootstrap fails while it is going.
+            for _ in 0..30 {
+                if !loaded() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
         }
-        if changed || !launchctl(&["print", &service()?]).is_ok_and(|ok| ok) {
-            let ok = launchctl(&["bootstrap", &domain()?, &path.display().to_string()])?;
-            if !ok && !launchctl(&["print", &service()?]).is_ok_and(|ok| ok) {
+        if changed || !loaded() {
+            let mut taken = false;
+            for _ in 0..5 {
+                taken =
+                    launchctl(&["bootstrap", &domain()?, &path.display().to_string()])? || loaded();
+                if taken {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            if !taken {
                 return Err("launchd가 엔진을 받지 않았습니다.".into());
             }
         }
         // Loaded but exited: start it now; and an engine an earlier version of the app started
         // (the app was updated around it) again, so the one inside this app runs.
         let updated = started_by() != crate::updater::VERSION;
-        let service = service()?;
         if updated {
             let _ = launchctl(&["kickstart", "-k", &service]);
         } else {

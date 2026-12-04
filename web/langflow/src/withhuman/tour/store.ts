@@ -46,6 +46,15 @@ export const useTour = create<Tour>((set) => ({
   },
 }));
 
+/** Finished or skipped once: not offered again on its own. */
+export const tourDone = () => read() === "done";
+
+/** Skipped before it began (the 체험 mark on an empty record): as done. */
+export function skipTour() {
+  write("done");
+  useTour.setState({ waiting: false, active: false, step: 0 });
+}
+
 /** The onboarding finished: the tour comes with the first session. */
 export function wantTour() {
   if (read() === "done") return;
