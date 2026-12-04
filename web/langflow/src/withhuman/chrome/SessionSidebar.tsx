@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import ShadTooltip from "@/components/common/shadTooltipComponent";
+import { AgentIcon, agentName } from "./agent-icon";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -119,6 +120,7 @@ function SessionRow({ s, active, open, here }: { s: ShellSession; active: boolea
   const tone = s.denied > 0 ? "text-destructive" : s.review > 0 ? "text-accent-amber-foreground" : "text-muted-foreground";
   const tip = (
     <span className="flex flex-col gap-0.5">
+      {s.agent && <span className="font-medium">{agentName(s.agent)}</span>}
       {s.folder && <span className="font-medium">{s.folder}</span>}
       <span className="tabular-nums">{L("호출", "Calls")} {s.calls} · {L("외부", "outside")} {s.outside} · {ago(s.at)}</span>
     </span>
@@ -133,6 +135,7 @@ function SessionRow({ s, active, open, here }: { s: ShellSession; active: boolea
           className="gap-2 px-2 group-focus-within/menu-item:pr-7 group-hover/menu-item:pr-7"
         >
           <ForwardedIconComponent name={icon} className={cn("h-4 w-4 shrink-0", tone)} />
+          {s.agent && <AgentIcon kind={s.agent} className="h-3.5 w-3.5" />}
           <span className="min-w-0 flex-1 truncate">{s.title}</span>
           {s.denied > 0 && (
             <Badge variant="errorStatic" size="tag" className="shrink-0 tabular-nums">

@@ -10,6 +10,7 @@ import { L, term } from "../i18n/lang";
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import ShadTooltip from "@/components/common/shadTooltipComponent";
+import { AgentIcon, agentName } from "../chrome/agent-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -146,6 +147,43 @@ function Chip({ label, n, on, tone, onClick }: { label: string; n: number; on: b
 
 const CHIP_TONE: Record<Only, string> = { outside: TONE.catch.hsl, deny: TONE.deny.hsl, ask: TONE.hold.hsl };
 
+/** Which session this is, at a glance: the agent it ran in, its model, its folder, when it began. */
+function SessionFacts({ data }: { data: RecordData }) {
+  const s = data.session;
+  const kind = s.agent_kind ?? "";
+  const name = s.agent ?? agentName(kind);
+  const folder = s.folder ? s.folder.split("/").filter(Boolean).pop() : undefined;
+  const fact = "inline-flex h-6 max-w-full items-center gap-1 rounded-md border bg-muted/40 px-2 text-xs";
+  return (
+    <div className="flex shrink-0 flex-wrap gap-1.5 px-3 pb-2" data-testid="record-session-facts">
+      {name && (
+        <span className={cn(fact, "font-medium")} title={name}>
+          <AgentIcon kind={kind} className="h-3.5 w-3.5" />
+          <span className="truncate">{name}</span>
+        </span>
+      )}
+      {s.model && (
+        <span className={fact} title={s.model}>
+          <ForwardedIconComponent name="Cpu" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate">{s.model}</span>
+        </span>
+      )}
+      {folder && (
+        <span className={fact} title={s.folder}>
+          <ForwardedIconComponent name="Folder" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate font-mono">{folder}</span>
+        </span>
+      )}
+      {s.start && (
+        <span className={cn(fact, "tabular-nums text-muted-foreground")} title={s.start}>
+          <ForwardedIconComponent name="Clock" className="h-3.5 w-3.5 shrink-0" />
+          {s.start.split(" ").slice(-1)[0]}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function Timeline({ data }: { data: RecordData }) {
   const only = useRecordPanel((s) => s.only);
   const setOnly = useRecordPanel((s) => s.setOnly);
@@ -158,6 +196,7 @@ function Timeline({ data }: { data: RecordData }) {
         <span className="truncate text-sm font-semibold">{only ? ONLY[only].label : L("타임라인", "Timeline")}</span>
         <Badge variant="secondaryStatic" size="tag" className="tabular-nums">{shown.length}</Badge>
       </Header>
+      <SessionFacts data={data} />
       <div className="flex shrink-0 flex-wrap gap-1.5 px-3 pb-3">
         {(Object.keys(ONLY) as Only[]).map((k) => (
           <Chip key={k} label={ONLY[k].label} n={data.steps.filter(ONLY[k].is).length} on={only === k} tone={CHIP_TONE[k]} onClick={() => setOnly(only === k ? null : k)} />
