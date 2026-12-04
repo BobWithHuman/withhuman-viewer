@@ -341,7 +341,9 @@ pub fn serve() -> i32 {
     let started = passwords().and_then(|(pg_password, viewer)| {
         let program = binaries()?.join(exe_name(ENGINE));
         fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
-        let mut command = std::process::Command::new(program);
+        // The app's binary has no console on Windows: withhuman-local, which is a console
+        // program, would be given a window of its own, and closing it would stop the engine.
+        let mut command = crate::hooks::command(program);
         command
             .env_remove("JEV_API_KEY")
             .envs(environment(jev.as_deref(), &pg_password, &viewer))
@@ -464,7 +466,7 @@ pub fn pause() -> Result<(), String> {
 #[cfg(not(target_os = "macos"))]
 fn stop_process() {
     #[cfg(windows)]
-    let _ = std::process::Command::new("taskkill")
+    let _ = crate::hooks::command("taskkill")
         .args(["/IM", "withhuman-local.exe", "/F"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -486,7 +488,7 @@ fn stop_store() {
     for version in versions.flatten() {
         let program = version.path().join("bin").join(exe_name("pg_ctl"));
         if program.is_file() {
-            let _ = std::process::Command::new(program)
+            let _ = crate::hooks::command(program)
                 .args(["stop", "-m", "fast", "-D"])
                 .arg(dir().join("pg"))
                 .stdout(Stdio::null())

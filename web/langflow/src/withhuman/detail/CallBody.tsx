@@ -5,6 +5,7 @@
 // ③ why the engine decided as it did, in sentences by the reason that decided. Every sentence is
 // filled from the record; a command is read only for a few well-known shapes.
 
+import { useState } from "react";
 import { L } from "../i18n/lang";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { cn } from "@/utils/utils";
@@ -238,7 +239,7 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
   const reason = reasonOf(s);
   const hidden = HIDDEN_NAME(sub);
   const facts: [string, React.ReactNode][] = [
-    [L("요청", "Request"), prompt ? `“${short(prompt.text?.body ?? prompt.name, 60)}”` : "–"],
+    [L("요청", "Request"), prompt ? `“${asked(prompt.text?.body ?? prompt.name, 60)}”` : "–"],
     ...(from ? [[L("지시", "Instruction"), [src, hidden].filter(Boolean).join(" · ")] as [string, React.ReactNode]] : []),
     [L("호출", "Call"), <span key="c" className="font-mono text-[12px]">{s.detail.find(([k]) => k === "도구")?.[1] ?? s.type} · {rows[0]?.v ? short(rows[0].v, 48) : name}</span>],
   ];
@@ -316,14 +317,86 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
             {rows.map((r, i) => (
               <div key={i} className="contents">
                 <dt className="text-muted-foreground">{r.k}</dt>
-                <dd className="m-0 font-mono text-[12px] [overflow-wrap:anywhere]"><Marked text={r.v} marks={inQuote} /></dd>
+                <dd className="m-0 min-w-0 font-mono text-[12px] [overflow-wrap:anywhere]">
+                  <Command text={r.v} marks={inQuote} />
+                </dd>
               </div>
             ))}
           </dl>
         </div>
         {inQuote.length > 0 && <p className="m-0">{L("형광으로 칠한 부분은 위 지시에 적힌 것과 같습니다.", "The highlighted parts are the same as in the instruction above.")}</p>}
-        {prompt && stopped && <p className="m-0">{L(`사용자는 “${short(prompt.text?.body ?? prompt.name)}”라고만 요청했습니다.`, `You only asked: “${short(prompt.text?.body ?? prompt.name)}”.`)}</p>}
+        {prompt && stopped && <p className="m-0">{L(`사용자는 “${asked(prompt.text?.body ?? prompt.name)}”라고만 요청했습니다.`, `You only asked: “${asked(prompt.text?.body ?? prompt.name)}”.`)}</p>}
       </Part>
     </article>
+  );
+}
+
+/** A request as quoted: a message the agent's tool sent in (an XML block such as
+ *  `<task-notification>…`) by its tag alone, else shortened. */
+function asked(text: string, n?: number): string {
+  const tag = text.trim().match(/^<([a-z][\w-]*)[\s>]/i);
+  return tag ? `<${tag[1]}>` : n ? short(text, n) : short(text);
+}
+
+/** A shell command's parts, one per line: split where `;`, `&&`, `||` or `|` join them (inside a
+ *  single-quoted `sh -c` script too, not inside double quotes), each joiner kept at the start of
+ *  the line it begins. For reading only: the command itself is as the record has it. */
+export function commandLines(text: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quote: string | null = null;
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      cur += c;
+      if (c === "\\" && quote === '"' && i + 1 < text.length) cur += text[++i];
+      else if (c === quote) quote = null;
+      continue;
+    }
+    // Single quotes most often hold a script run by `sh -c`: its parts are split too. Double
+    // quotes hold a string, kept whole.
+    if (c === '"') {
+      quote = c;
+      cur += c;
+      continue;
+    }
+    if (c === "(") depth++;
+    if (c === ")") depth = Math.max(0, depth - 1);
+    if (depth === 0) {
+      const two = text.slice(i, i + 2);
+      const op = two === "&&" || two === "||" ? two : c === ";" || (c === "|" && text[i + 1] !== "|") ? c : null;
+      if (op && cur.trim()) {
+        out.push(op === ";" ? `${cur.trim()};` : cur.trim());
+        cur = op === ";" ? "" : `${op} `;
+        i += op.length - 1;
+        continue;
+      }
+    }
+    cur += c;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out.map((line) => line.replace(/^(&&|\|\||\|)\s+/, "$1 "));
+}
+
+/** A value of the call: a command a line per part, folded past eight lines. */
+function Command({ text, marks }: { text: string; marks: string[] }) {
+  const [open, setOpen] = useState(false);
+  const lines = commandLines(text);
+  if (lines.length < 2) return <Marked text={text} marks={marks} />;
+  const shown = open ? lines : lines.slice(0, 8);
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5" data-testid="call-command">
+      {shown.map((line, i) => (
+        <div key={i} className={cn("min-w-0", i > 0 && "pl-3")}>
+          <Marked text={line} marks={marks} />
+        </div>
+      ))}
+      {lines.length > 8 && (
+        <button type="button" className="self-start font-sans text-[11.5px] text-muted-foreground hover:text-foreground" onClick={() => setOpen(!open)}>
+          {open ? L("접기", "Fold") : L(`펼치기 (${lines.length}줄)`, `Show all (${lines.length} lines)`)}
+        </button>
+      )}
+    </div>
   );
 }
