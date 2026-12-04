@@ -225,6 +225,9 @@ const ready = () =>
 export function Tour() {
   const { waiting, active, step, begin, go, end } = useTour();
   const [rect, setRect] = useState<DOMRect | null>(null);
+  // The target at rest: while the canvas pans or frames it, the spot and its popover wait, so
+  // they never trail behind a moving target.
+  const [still, setStill] = useState(false);
 
   // The first launch's setup just ended (the app says when): the tour again, once for it,
   // whatever an earlier install of the app left of the tour in this web view's storage.
@@ -269,13 +272,20 @@ export function Tour() {
     let raf = 0;
     let last = "";
     let missing = 0;
+    let moved = performance.now();
+    setStill(false);
     const tick = () => {
       const el = mark.find();
       const r = el?.getBoundingClientRect() ?? null;
       const sig = r ? `${r.x | 0},${r.y | 0},${r.width | 0},${r.height | 0}` : "";
+      const now = performance.now();
       if (sig !== last) {
         last = sig;
+        moved = now;
         setRect(r);
+        setStill(false);
+      } else if (now - moved > 120) {
+        setStill(true);
       }
       // A target that never shows (no sidebar, no panel): its mark is passed over.
       if (!r && ++missing > 90) {
@@ -306,6 +316,7 @@ export function Tour() {
   }, [active, step, go, end]);
 
   if (!active || !rect) return null;
+  if (!still) return <div className="pointer-events-none fixed inset-0 z-[58] bg-black/[0.38]" data-testid="tour-dim" />;
   const box = { left: rect.left - PAD, top: rect.top - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2 };
   const anchor = { current: { getBoundingClientRect: () => new DOMRect(box.left, box.top, box.width, box.height) } };
   const last = step === MARKS.length - 1;
@@ -313,7 +324,7 @@ export function Tour() {
   return (
     <>
       <div
-        className="pointer-events-none fixed z-[58] rounded-lg transition-all duration-300 ease-out"
+        className="pointer-events-none fixed z-[58] rounded-lg"
         style={{ ...box, boxShadow: "0 0 0 2px hsl(var(--ring)), 0 0 0 9999px rgb(0 0 0 / 0.38)" }}
         data-testid="tour-spot"
       />
