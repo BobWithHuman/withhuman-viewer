@@ -584,9 +584,33 @@ fn setup(args: &[String], admin: bool) -> Result<String, String> {
             .map(str::trim)
             .rfind(|l| !l.is_empty())
             .unwrap_or("설치가 실패했습니다.");
-        return Err(said.to_owned());
+        return Err(reason(said));
     }
     Ok(out)
+}
+
+/// What the setup said it failed on, without the command it ran in front: an agent too old for
+/// the plugin says which version it needs.
+fn reason(said: &str) -> String {
+    let said = match said.split_once("` failed: ") {
+        Some((command, rest)) if command.starts_with('`') => rest,
+        _ => said,
+    };
+    // OpenClaw: `plugin "withhuman" requires plugin API >=2026.11.7, but this OpenClaw runtime
+    // exposes 2026.9.4. Upgrade OpenClaw ...`
+    if let Some((_, rest)) = said.split_once("requires plugin API >=")
+        && let Some((need, rest)) = rest.split_once(',')
+        && let Some((_, rest)) = rest.split_once("exposes ")
+    {
+        let have = rest.split(|c: char| c.is_whitespace()).next().unwrap_or("");
+        let have = have.trim_end_matches('.');
+        return if crate::lang::en() {
+            format!("Update OpenClaw · {have} → {need} or later")
+        } else {
+            format!("OpenClaw 업데이트 필요 · {have} → {need} 이상")
+        };
+    }
+    said.to_owned()
 }
 
 /// What a run of the setup ended with: whether it succeeded, and what it printed and said.
@@ -1005,6 +1029,18 @@ pub fn installed(folders: &[String]) -> Vec<Install> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_says_its_reason_not_the_command() {
+        let said = "`openclaw plugins install /x --force` failed: plugin \"withhuman\" requires plugin API >=2026.11.7, but this OpenClaw runtime exposes 2026.9.4. Upgrade OpenClaw or install a compatible plugin version and retry.";
+        assert!(
+            reason(said).contains("2026.9.4 → 2026.11.7"),
+            "{}",
+            reason(said)
+        );
+        assert_eq!(reason("`openclaw x` failed: no output"), "no output");
+        assert_eq!(reason("hook not found"), "hook not found");
+    }
 
     #[test]
     fn an_agent_with_no_folder_is_set_up_for_every_folder() {

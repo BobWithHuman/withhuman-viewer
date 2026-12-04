@@ -53,7 +53,9 @@ export function wantTour() {
   useTour.setState({ waiting: true, active: false, step: 0 });
 }
 
-/** The engine menu's 둘러보기: again, as soon as a session's canvas is ready. */
+/** The engine menu's 둘러보기, or 체험 with no session yet: again, as soon as a session's canvas
+ *  is ready (kept, like the onboarding's, through a reload while the try session comes). */
 export function startTour() {
+  write("want");
   useTour.setState({ waiting: true, active: false, step: 0 });
 }
