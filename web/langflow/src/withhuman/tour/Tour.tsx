@@ -226,14 +226,25 @@ export function Tour() {
   const { waiting, active, step, begin, go, end } = useTour();
   const [rect, setRect] = useState<DOMRect | null>(null);
 
-  // The first launch's setup just finished (the app's shell leaves "onboard"): the tour again,
-  // whatever an earlier install of the app left of it in this web view's storage.
-  const page = useWithHuman().record?.shell?.page;
-  const [before, setBefore] = useState(page);
+  // The first launch's setup just ended (the app says when): the tour again, once for it,
+  // whatever an earlier install of the app left of the tour in this web view's storage.
+  const ended = useWithHuman().record?.shell?.setup_ended ?? 0;
   useEffect(() => {
-    if (before === "onboard" && page && page !== "onboard") startTour();
-    setBefore(page);
-  }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!ended) return;
+    let seen = 0;
+    try {
+      seen = Number(window.localStorage.getItem("withhuman.tour.setup") ?? 0);
+    } catch {
+      // No storage: played once per setup all the same.
+    }
+    if (ended <= seen) return;
+    try {
+      window.localStorage.setItem("withhuman.tour.setup", String(ended));
+    } catch {
+      // As above.
+    }
+    startTour();
+  }, [ended]);
 
   // Wanted: wait for the canvas (and a moment for Langflow's fit and the panel's framing).
   useEffect(() => {

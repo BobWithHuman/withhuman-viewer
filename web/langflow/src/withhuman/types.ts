@@ -250,6 +250,8 @@ export type AgentLogo = "claude" | "codex" | "cursor" | "copilot" | "antigravity
 export interface Shell {
   /** The page open: 기록, the hooks, the app's own engine's settings, or the first launch's setup. */
   page?: "record" | "hooks" | "settings" | "onboard";
+  /** When the first launch's setup ended in this run (ms), 0 before: the tour plays once for it. */
+  setup_ended?: number;
   /** The settings are the app's own engine's, a page here; else the app's sheet. */
   own?: boolean;
   sessions: ShellSession[];
