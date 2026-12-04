@@ -63,15 +63,41 @@ rm -f "$pg/$archive" "$pg/$archive.sha256"
     ! -name pg_dump ! -name pg_restore -delete
 )
 # Every program and library in it signed as the app is (Developer ID, hardened runtime, a
-# timestamp: notarization asks it of each), else ad hoc for a local package.
+# timestamp: notarization asks it of each), else ad hoc for a local package. On the release
+# runner the certificate is in no keychain yet (cargo-packager imports it later, from
+# APPLE_CERTIFICATE): it goes in a keychain of its own for this, taken away again after, so
+# cargo-packager does not find the same identity twice.
+sign_keychain=""
+if [ -n "${SIGNING_IDENTITY:-}" ] && [ -n "${APPLE_CERTIFICATE:-}" ] &&
+   ! security find-identity -v -p codesigning | grep -qF "$SIGNING_IDENTITY"; then
+  sign_keychain="${RUNNER_TEMP:-/tmp}/withhuman-pg-sign.keychain-db"
+  sign_password=$(openssl rand -hex 16)
+  searched=$(security list-keychains -d user | tr -d '"')
+  security create-keychain -p "$sign_password" "$sign_keychain"
+  security set-keychain-settings -lut 3600 "$sign_keychain"
+  security unlock-keychain -p "$sign_password" "$sign_keychain"
+  printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "${RUNNER_TEMP:-/tmp}/withhuman-pg-sign.p12"
+  security import "${RUNNER_TEMP:-/tmp}/withhuman-pg-sign.p12" -k "$sign_keychain" \
+    -P "${APPLE_CERTIFICATE_PASSWORD:-}" -T /usr/bin/codesign >/dev/null
+  rm -f "${RUNNER_TEMP:-/tmp}/withhuman-pg-sign.p12"
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$sign_password" "$sign_keychain" >/dev/null
+  # shellcheck disable=SC2086
+  security list-keychains -d user -s "$sign_keychain" $searched
+fi
 find "$pg/$pg_version" -type f | while read -r f; do
   file -b "$f" | grep -q Mach-O || continue
   if [ -n "${SIGNING_IDENTITY:-}" ]; then
-    codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$f"
+    codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" \
+      ${sign_keychain:+--keychain "$sign_keychain"} "$f"
   else
     codesign --force --sign - "$f"
   fi
 done
+if [ -n "$sign_keychain" ]; then
+  # shellcheck disable=SC2086
+  security list-keychains -d user -s $searched
+  security delete-keychain "$sign_keychain"
+fi
 du -sh "$pg/$pg_version"
 
 # The first launch's native window (native/setup, SwiftUI): beside the app, where it looks for
