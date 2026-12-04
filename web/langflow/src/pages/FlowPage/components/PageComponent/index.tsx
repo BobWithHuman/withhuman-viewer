@@ -36,6 +36,7 @@ import DuplicateFlowModal from "@/components/core/flowConflict/DuplicateFlowModa
 import RestoreDraftBanner from "@/components/core/flowConflict/RestoreDraftBanner";
 import FlowToolbar from "@/components/core/flowToolbarComponent";
 import {
+  IS_MAC,
   NOTE_NODE_MIN_HEIGHT,
   NOTE_NODE_MIN_WIDTH,
 } from "@/constants/constants";
@@ -1111,9 +1112,11 @@ export default function Page({
               tabIndex={effectiveLocked ? -1 : undefined}
               minZoom={MIN_ZOOM}
               maxZoom={MAX_ZOOM}
-              // withhuman: two fingers move the canvas as a map does; a pinch (or ⌘/Ctrl and the wheel) zooms.
-              panOnScroll={!view}
-              zoomOnScroll={false}
+              // withhuman: on a Mac two fingers move the canvas as a map does; a pinch (or ⌘ and the
+              // wheel) zooms. Elsewhere the scroll is a mouse's wheel, which zooms, as Ctrl and the
+              // wheel does; dragging moves the canvas.
+              panOnScroll={!view && IS_MAC}
+              zoomOnScroll={!view && !IS_MAC}
               zoomOnPinch={!view}
               selectNodesOnDrag={false}
               panOnDrag={!view}
