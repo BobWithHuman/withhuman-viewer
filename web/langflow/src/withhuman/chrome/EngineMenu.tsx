@@ -15,10 +15,11 @@ import {
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useCustomNavigate } from "@/customization/hooks/use-custom-navigate";
 import { cn } from "@/utils/utils";
-import { send, useWithHuman } from "../bridge";
+import { send, setDemo, useWithHuman } from "../bridge";
 import { startTour } from "../tour/store";
 import { PAGES } from "./app";
 import { MODES, modeOf } from "./mode";
+import { L, getLang } from "../i18n/lang";
 
 const MODE_ICON = { enforce: Hand, shadow: Eye, record: Inbox };
 
@@ -26,7 +27,7 @@ export function EngineMenu() {
   const { record, views } = useWithHuman();
   const navigate = useCustomNavigate();
   const shell = record?.shell;
-  const engine = shell?.engine ?? { label: "엔진", up: false, jev: false };
+  const engine = shell?.engine ?? { label: L("엔진", "Engine"), up: false, jev: false };
   const mode = modeOf(engine.mode);
   const ModeIcon = MODE_ICON[mode];
   const modeLabel = MODES.find((m) => m.value === mode)!.label;
@@ -65,7 +66,7 @@ export function EngineMenu() {
                 <HeaderMenuItemButton onClick={() => navigate(PAGES.hooks)} icon="Webhook">
                   <span className="flex items-center gap-2 font-medium" data-testid="menu_nudge_hooks">
                     <i className="h-2 w-2 rounded-full bg-destructive" />
-                    훅 연결
+                    {L("훅 연결", "Connect hooks")}
                   </span>
                 </HeaderMenuItemButton>
               )}
@@ -73,7 +74,7 @@ export function EngineMenu() {
                 <HeaderMenuItemButton onClick={openEngine} icon="KeyRound">
                   <span className="flex items-center gap-2 font-medium" data-testid="menu_nudge_key">
                     <i className="h-2 w-2 rounded-full bg-accent-amber-foreground" />
-                    키 등록
+                    {L("키 등록", "Add key")}
                   </span>
                 </HeaderMenuItemButton>
               )}
@@ -82,22 +83,41 @@ export function EngineMenu() {
 
           <div>
             <HeaderMenuItemButton onClick={() => navigate(PAGES.hooks)} icon="Webhook">
-              <span data-testid="menu_hooks_button">훅</span>
+              <span data-testid="menu_hooks_button">{L("훅", "Hooks")}</span>
             </HeaderMenuItemButton>
             <HeaderMenuItemButton onClick={openEngine} icon="Server">
               <span data-testid="menu_settings_button" id="menu_settings_button">
-                엔진
+                {L("엔진", "Engine")}
               </span>
             </HeaderMenuItemButton>
             <HeaderMenuItemButton onClick={startTour} icon="Compass">
-              <span data-testid="menu_tour_button">둘러보기</span>
+              <span data-testid="menu_tour_button">{L("둘러보기", "Tour")}</span>
             </HeaderMenuItemButton>
           </div>
 
           <div className="flex items-center justify-between px-4 py-[6.5px] text-sm">
-            <span>테마</span>
+            <span>{L("테마", "Theme")}</span>
             <div className="relative top-[1px] float-right">
               <ThemeButtons />
+            </div>
+          </div>
+          <div className="flex items-center justify-between px-4 py-[6.5px] text-sm">
+            <span>{L("언어", "Language")}</span>
+            <div className="flex rounded-md border border-border p-0.5 text-xs" data-testid="menu_lang">
+              {(["ko", "en"] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => {
+                    send({ do: "lang", lang: code });
+                    // Opened on its own: the demo's frame says it, as the app would.
+                    setDemo((st) => (st.record?.shell ? { ...st, record: { ...st.record, shell: { ...st.record.shell, lang: code } } } : st));
+                  }}
+                  className={cn("rounded px-2 py-0.5", getLang() === code ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:text-foreground")}
+                >
+                  {code === "ko" ? "한국어" : "English"}
+                </button>
+              ))}
             </div>
           </div>
         </div>

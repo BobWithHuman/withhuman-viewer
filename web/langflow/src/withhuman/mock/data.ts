@@ -1,6 +1,7 @@
 // Static data for the mock backend: the user, the one project ("기록") and the component
 // palette (`/all`). The flows are the app's sessions (../flow/sessions.ts).
 
+import { L } from "../i18n/lang";
 import { componentTypes } from "../flow/convert";
 import { PROJECT_ID, PROJECT_NAME, USER_ID } from "../flow/sessions";
 
@@ -32,7 +33,8 @@ export function initialProjects(): Json[] {
   return [
     {
       id: PROJECT_ID,
-      name: PROJECT_NAME,
+      // Shown as the breadcrumb: in the language the page opened in.
+      name: L(PROJECT_NAME, "Record"),
       description: "",
       parent_id: null,
       auth_settings: null,

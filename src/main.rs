@@ -21,6 +21,7 @@ mod graph;
 // The developer's hooks, installed from the app with the engine's own setup.
 #[cfg(not(feature = "admin"))]
 mod hooks;
+mod lang;
 mod layout;
 // Each client ID's machine, by serial, else host name, from the inventory.
 #[cfg_attr(not(feature = "admin"), allow(dead_code))]
@@ -53,6 +54,7 @@ fn main() {
         std::process::exit(own::serve());
     }
     api::set_launch(std::env::args().skip(1));
+    lang::set(&prefs::Prefs::load().lang);
     let backend = Arc::new(api::Backend::load());
     // The developer's own engine runs whenever the app is open, and after it on a Mac.
     #[cfg(not(feature = "admin"))]

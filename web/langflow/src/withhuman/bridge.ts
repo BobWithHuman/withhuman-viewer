@@ -6,6 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import { DEMO_PERSONAL, DEMO_VIEWS, type RecordData } from "./types";
+import { setLang } from "./i18n/lang";
 import type { OnboardData } from "./onboard/data";
 
 export * from "./types";
@@ -68,7 +69,12 @@ export const onDemoSend = (f: (m: Record<string, unknown>) => void) => { demoHan
 export const setDemo = (f: (s: State) => State) => { if (!inApp) set(f(state)); };
 export const standalone = !inApp;
 const subs = new Set<() => void>();
-const set = (next: State) => { state = next; subs.forEach((f) => f()); };
+const set = (next: State) => {
+  // The app's language first, so what renders next is said in it.
+  if (next.record?.shell?.lang) setLang(next.record.shell.lang);
+  state = next;
+  subs.forEach((f) => f());
+};
 
 window.WHRecord = {
   render: (d) => set({ ...state, record: d }),

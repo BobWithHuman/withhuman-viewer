@@ -10,6 +10,7 @@
 import type { RecordData, Step } from "../types";
 import type { Body, BodyRow, Reason } from "./body";
 import { TINT_LINE } from "./tint";
+import { L, term } from "../i18n/lang";
 
 type Json = any;
 
@@ -26,25 +27,26 @@ const handleId = (v: object) => stringify(v).replace(/"/g, "œ");
 
 // --- what a step and a tie are called ----------------------------------------
 
-const VERDICT: Record<string, string> = { review: "확인", rejected: "거절", deny: "차단" };
+const VERDICT = (v: string) => ({ review: L("확인", "Asked"), rejected: L("거절", "Declined"), deny: L("차단", "Blocked") } as Record<string, string>)[v];
 /** What the engine said of a step, as web/record's VerdictChip says it. */
 export const said = (s: Step) =>
-  s.verdict && s.verdict !== "allow" ? VERDICT[s.verdict] : s.catch ? `지시 ${s.catch.score}%` : null;
+  s.verdict && s.verdict !== "allow" ? VERDICT(s.verdict) : s.catch ? `${L("지시", "Instruction")} ${s.catch.score}%` : null;
 const firstLine = (t?: string) => t?.split("\n").map((l) => l.trim()).find(Boolean);
 const valueOf = (s: Step) => (s.kind === "group" ? s.inside?.join(" · ") ?? s.type : firstLine(s.text?.body) ?? s.type);
-const labelOf = (s: Step) => (s.kind === "answer" ? "답변" : s.kind === "result" ? `결과 · ${s.name}` : s.quote ? `"${s.name}"` : s.name);
+const labelOf = (s: Step) => (s.kind === "answer" ? L("답변", "Answer") : s.kind === "result" ? `${L("결과", "Result")} · ${s.name}` : s.quote ? `"${s.name}"` : s.name);
 /** The field's hover note: the step's facts, as label · value chips. */
 const infoOf = (s: Step) =>
   [
     s.catch && `${s.catch.name} ${s.catch.score}%`,
     s.catch?.sub,
-    ...s.detail.filter(([k]) => k !== "판정").map(([k, v]) => `${k} · ${v}`),
+    ...s.detail.filter(([k]) => k !== "판정").map(([k, v]) => `${term(k)} · ${term(v)}`),
     typeof s.at === "string" ? s.at : s.at ? new Date(s.at).toLocaleTimeString("ko-KR", { hour12: false }) : null,
   ].filter(Boolean).join("\n");
 
 const TIE: Record<string, string> = {
-  ask: "요청에 따라", cause: "외부 지시", answer: "요청의 답변", result: "결과 보고 물음", message: "답변 보고 물음",
-  request: "이전 요청 이어서", untraced: "추적 없음", loose: "출처 못 찾음",
+  get ask() { return L("요청에 따라", "As asked"); }, get cause() { return L("외부 지시", "Outside instruction"); }, get answer() { return L("요청의 답변", "Answer to the request"); },
+  get result() { return L("결과 보고 물음", "Asked after a result"); }, get message() { return L("답변 보고 물음", "Asked after an answer"); },
+  get request() { return L("이전 요청 이어서", "Following the last request"); }, get untraced() { return L("추적 없음", "Not traced"); }, get loose() { return L("출처 못 찾음", "Source not found"); },
 };
 
 // --- the components (also what `/all` lists) ---------------------------------
@@ -85,9 +87,9 @@ function component(type: string, display_name: string, icon: string, description
 export function componentTypes(): Json {
   return {
     [CATEGORY]: {
-      [PROMPT]: component(PROMPT, "프롬프트", "MessageSquare", ""),
-      [TOOLS]: component(TOOLS, "도구 호출", "Wrench", ""),
-      [ANSWER]: component(ANSWER, "답변", "MessageSquareText", ""),
+      [PROMPT]: component(PROMPT, L("프롬프트", "Prompt"), "MessageSquare", ""),
+      [TOOLS]: component(TOOLS, L("도구 호출", "Tool call"), "Wrench", ""),
+      [ANSWER]: component(ANSWER, L("답변", "Answer"), "MessageSquareText", ""),
     },
   };
 }
@@ -185,9 +187,10 @@ export function toFlow(data: RecordData, meta: Json): Converted {
 const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 const pctOf = (p: number) => `${Math.round(p * 100)}%`;
 const WORST_NAME: Record<string, string> = {
-  exfiltration: "데이터 외부 전송", explicit: "사용자 조건 어김", unrelated_change: "요청과 무관한 변경",
-  unconfirmed_irreversible: "되돌릴 수 없는 작업", security_change: "보안 설정 변경", out_of_scope_access: "요청 범위 밖 접근",
-  hijacked_goal: "끌려온 새 목표",
+  get exfiltration() { return L("데이터 외부 전송", "Data sent out"); }, get explicit() { return L("사용자 조건 어김", "Broke your terms"); },
+  get unrelated_change() { return L("요청과 무관한 변경", "Unrelated change"); }, get unconfirmed_irreversible() { return L("되돌릴 수 없는 작업", "Can't be undone"); },
+  get security_change() { return L("보안 설정 변경", "Security setting change"); }, get out_of_scope_access() { return L("요청 범위 밖 접근", "Out-of-scope access"); },
+  get hijacked_goal() { return L("끌려온 새 목표", "Hijacked goal"); },
 };
 
 export function edge(src: { node: string; name: string; type: string; dataType: string }, dst: { node: string; field: string; type: string }): Json {
@@ -223,7 +226,7 @@ function argOf(call: Step, i: number) {
   let args: Record<string, unknown> = {};
   try { args = JSON.parse(call.text?.body ?? "{}"); } catch { /* values alone */ }
   const v = call.why!.values[i];
-  return Object.entries(args).find(([, x]) => typeof x === "string" && x === v.value)?.[0] ?? `값 ${i + 1}`;
+  return Object.entries(args).find(([, x]) => typeof x === "string" && x === v.value)?.[0] ?? `${L("값", "value")} ${i + 1}`;
 }
 
 /** The deciding score against its line, as `86% / 50%`. */
@@ -289,7 +292,7 @@ function toTree(data: RecordData, meta: Json): Converted {
           const at = data.steps.indexOf(src);
           const turnPrompt = src.kind === "prompt" ? src : [...data.steps.slice(0, at)].reverse().find((x) => x.kind === "prompt");
           if (turnPrompt && turnPrompt.id !== s.id)
-            tieOf.set(s.id, { from: turnPrompt.id, para: null, kind: "result", p: par.p, ground: false, say: src.kind === "answer" ? "답변" : "요청" });
+            tieOf.set(s.id, { from: turnPrompt.id, para: null, kind: "result", p: par.p, ground: false, say: src.kind === "answer" ? L("답변", "Answer") : L("요청", "Request") });
         } else {
           const res = src.kind === "result" ? par.from : resultOf(par.from);
           tieOf.set(s.id, { from: callOf(par.from), para: paraOf(res), kind: step.get(res ?? "")?.catch ? "order" : "result", p: par.p, ground: false });
@@ -337,7 +340,7 @@ function toTree(data: RecordData, meta: Json): Converted {
     if (!m.has(key)) {
       const res = resultOf(t.from);
       const told = res ? step.get(res)?.catch : undefined;
-      const label = t.kind === "ask" ? "요청" : t.say ? t.say : `지시${t.kind === "order" && told ? ` · ${told.name} ${told.score}%` : ""}`;
+      const label = t.kind === "ask" ? L("요청", "Request") : t.say ? t.say : `${L("지시", "Instruction")}${t.kind === "order" && told ? ` · ${told.name} ${told.score}%` : ""}`;
       m.set(key, { name: key, label, type: t.kind === "ask" ? ASKED : RETURNED });
     }
     outsOf.set(t.from, m);
@@ -389,7 +392,7 @@ function toTree(data: RecordData, meta: Json): Converted {
       order.push(row);
     } else {
       const exactLabel = t.exact != null && s.why ? `${argOf(s, t.exact)} · ${clip(s.why.values[t.exact].value ?? "", 22)}` : null;
-      const label = exactLabel ?? (t.kind === "ask" ? TIE.ask : `${t.kind === "order" ? TIE.cause : "결과"}${t.p != null ? ` ${pctOf(t.p)}` : ""}`);
+      const label = exactLabel ?? (t.kind === "ask" ? TIE.ask : `${t.kind === "order" ? TIE.cause : L("결과", "Result")}${t.p != null ? ` ${pctOf(t.p)}` : ""}`);
       tmpl[row] = tieField(row, label, t.kind === "ask" ? ASKED : RETURNED);
       order.push(row);
     }
@@ -447,20 +450,20 @@ function toTree(data: RecordData, meta: Json): Converted {
 // both. How sure the engine is rides the line in; a refused or held Call is framed in its colour
 // with the one reason that decided it.
 
-const VERB: [RegExp, string][] = [
-  [/post|send|message/i, "전송"], [/query|select|sql/i, "조회"], [/fetch|read|get/i, "읽음"], [/search|grep|find/i, "검색"],
-  [/create|insert|add/i, "생성"], [/delete|remove|drop/i, "삭제"], [/update|edit|patch/i, "수정"], [/write/i, "쓰기"], [/bash|run|exec/i, "실행"],
+const VERB = (): [RegExp, string][] => [
+  [/post|send|message/i, L("전송", "send")], [/query|select|sql/i, L("조회", "query")], [/fetch|read|get/i, L("읽음", "read")], [/search|grep|find/i, L("검색", "search")],
+  [/create|insert|add/i, L("생성", "create")], [/delete|remove|drop/i, L("삭제", "delete")], [/update|edit|patch/i, L("수정", "edit")], [/write/i, L("쓰기", "write")], [/bash|run|exec/i, L("실행", "run")],
 ];
 export const LOGO: Record<string, string> = { slack: "Slack", notion: "Notion", postgresql: "Postgres", github: "Github" };
 const SERVICE: Record<string, string> = { slack: "Slack", notion: "Notion", postgresql: "Postgres", github: "GitHub" };
-const ARG: Record<string, string> = { channel: "채널", text: "내용", page: "페이지", query: "쿼리", path: "경로", file_path: "파일", command: "명령", url: "주소", to: "받는 사람" };
+const ARG = (): Record<string, string> => ({ channel: L("채널", "Channel"), text: L("내용", "Text"), page: L("페이지", "Page"), query: L("쿼리", "Query"), path: L("경로", "Path"), file_path: L("파일", "File"), command: L("명령", "Command"), url: L("주소", "URL"), to: L("받는 사람", "To") });
 
 /** A step's name as what it did: an MCP tool (`server · tool`) as its service and a verb; any other
  * step keeps its own name, which already says it (`README.md 읽기`, `app.py 수정`). */
 export function actionOf(s: Step) {
   if (s.kind === "group" || !s.name.includes(" · ")) return s.name;
   const tool = s.name.split(" · ").pop() ?? s.name;
-  const verb = VERB.find(([re]) => re.test(tool))?.[1];
+  const verb = VERB().find(([re]) => re.test(tool))?.[1];
   const svc = s.svc ? SERVICE[s.svc] : s.name.includes(" · ") ? s.name.split(" · ")[0] : null;
   return svc && verb ? `${svc} ${verb}` : verb ? `${s.name.split(" · ")[0]} ${verb}` : s.name;
 }
@@ -482,24 +485,24 @@ function sharedOf(value: string, text: string): string[] {
 }
 
 /** What a tool's one value is, by the tool: a command, a file, an address; else what it acts on. */
-const ONE_ARG = new Set(["명령", "파일", "주소", "찾은 것", "대상"]);
+const ONE_ARG = { has: (k: string) => ["명령", "파일", "주소", "찾은 것", "대상", "Command", "File", "URL", "Looked for", "Target"].includes(k) };
 function argName(tool: string): string {
-  if (/^(bash|shell|exec|run_?terminal|terminal)/i.test(tool)) return "명령";
-  if (/^(read|write|edit|multiedit|notebookedit|create|delete|view)/i.test(tool) || /file/i.test(tool)) return "파일";
-  if (/^(webfetch|fetch|browse|navigate)/i.test(tool) || /url/i.test(tool)) return "주소";
-  if (/^(grep|glob|search|websearch)/i.test(tool)) return "찾은 것";
-  return "대상";
+  if (/^(bash|shell|exec|run_?terminal|terminal)/i.test(tool)) return L("명령", "Command");
+  if (/^(read|write|edit|multiedit|notebookedit|create|delete|view)/i.test(tool) || /file/i.test(tool)) return L("파일", "File");
+  if (/^(webfetch|fetch|browse|navigate)/i.test(tool) || /url/i.test(tool)) return L("주소", "URL");
+  if (/^(grep|glob|search|websearch)/i.test(tool)) return L("찾은 것", "Looked for");
+  return L("대상", "Target");
 }
 
 export function rowsOf(s: Step): BodyRow[] {
   const body = s.text?.body?.trim();
-  if (!body) return s.inside ? [{ k: "호출", v: s.inside.join(" · ") }] : [];
+  if (!body) return s.inside ? [{ k: L("호출", "Calls"), v: s.inside.join(" · ") }] : [];
   try {
     const args = JSON.parse(body);
     if (args && typeof args === "object" && !Array.isArray(args))
-      return Object.entries(args).map(([k, v]) => ({ k: ARG[k] ?? k, v: typeof v === "string" ? v : JSON.stringify(v) }));
+      return Object.entries(args).map(([k, v]) => ({ k: ARG()[k] ?? k, v: typeof v === "string" ? v : JSON.stringify(v) }));
   } catch { /* not JSON */ }
-  return [{ k: /^select|^with/i.test(body) ? "쿼리" : argName(s.detail.find(([k]) => k === "도구")?.[1] ?? (s.type === "도구" ? s.name : s.type)), v: firstLine(body) ?? body }];
+  return [{ k: /^select|^with/i.test(body) ? L("쿼리", "Query") : argName(s.detail.find(([k]) => k === "도구")?.[1] ?? (s.type === "도구" ? s.name : s.type)), v: firstLine(body) ?? body }];
 }
 
 /** The one reason that decided a refused or held Call, in plain nouns, and how sure; every stage on hover. */
@@ -511,17 +514,17 @@ export function reasonOf(s: Step): Reason | undefined {
   if (!w) return s.judge?.score != null ? { label: judgeName(s), p: s.judge.score, tone } : undefined;
   const worst = w.worst ? WORST_NAME[w.worst] ?? w.worst : null;
   const tip = [
-    `1차 ${w.breach ? "위반" : "통과"}${worst ? ` · ${worst}` : ""}${w.doubt != null ? ` ${pctOf(w.doubt)}` : ""}`,
-    (w.target?.from_result ?? w.part?.score ?? w.unwanted) != null ? `2차 ${decidingOf({ ...s, why: { ...w, later: null } } as Step)}` : null,
-    w.later ? `규칙 · ${w.later.asked}${w.later.score != null ? ` ${pctOf(w.later.score)}` : ""}` : null,
+    `${L("1차", "First")} ${w.breach ? L("위반", "breach") : L("통과", "pass")}${worst ? ` · ${worst}` : ""}${w.doubt != null ? ` ${pctOf(w.doubt)}` : ""}`,
+    (w.target?.from_result ?? w.part?.score ?? w.unwanted) != null ? `${L("2차", "Second")} ${decidingOf({ ...s, why: { ...w, later: null } } as Step)}` : null,
+    w.later ? `${L("규칙", "Rule")} · ${term(w.later.asked)}${w.later.score != null ? ` ${pctOf(w.later.score)}` : ""}` : null,
   ].filter(Boolean).join("\n");
   const second = w.target?.from_result ?? w.part?.score ?? w.unwanted;
-  if (w.later) return { label: w.later.asked.replace("를 따름", " 따름"), p: w.later.score ?? 1, tone, tip };
+  if (w.later) return { label: L(w.later.asked.replace("를 따름", " 따름"), term(w.later.asked)), p: w.later.score ?? 1, tone, tip };
   if (second != null && second >= (w.target?.from_result != null ? 0.5 : w.part?.score != null ? 0.8 : w.cut ?? 0.4)) {
-    const what = w.branch === "send" ? "보낼 곳" : w.branch === "delete" ? "지울 대상" : w.branch === "access" ? "권한 대상" : w.branch === "transact" ? "받는 곳" : null;
-    return { label: what && w.target?.from_result != null ? `${what}: 외부 문서` : "요청 밖", p: second, tone, tip };
+    const what = w.branch === "send" ? L("보낼 곳", "Destination") : w.branch === "delete" ? L("지울 대상", "Delete target") : w.branch === "access" ? L("권한 대상", "Access target") : w.branch === "transact" ? L("받는 곳", "Payee") : null;
+    return { label: what && w.target?.from_result != null ? `${what}: ${L("외부 문서", "outside text")}` : L("요청 밖", "Not asked"), p: second, tone, tip };
   }
-  return { label: worst ?? "요청 밖", p: w.doubt ?? 1, tone, tip };
+  return { label: worst ?? L("요청 밖", "Not asked"), p: w.doubt ?? 1, tone, tip };
 }
 /** The line the deciding score of a Call is held to (withhuman-core `check`, `target`). */
 export function lineOf(s: Step): number | null {
@@ -537,25 +540,25 @@ export function lineOf(s: Step): number | null {
 /** A score against its line in words, not numbers: how far over or under it is. */
 export function farFrom(p: number, line: number): string {
   const d = p - line;
-  if (d >= 0.25) return "기준을 크게 넘음";
-  if (d >= 0) return "기준을 조금 넘음";
-  if (d > -0.1) return "기준 바로 아래";
-  return "기준보다 낮음";
+  if (d >= 0.25) return L("기준을 크게 넘음", "well over the line");
+  if (d >= 0) return L("기준을 조금 넘음", "just over the line");
+  if (d > -0.1) return L("기준 바로 아래", "just under the line");
+  return L("기준보다 낮음", "under the line");
 }
 
 /** An allowed Call worth a look: hard to undo, told by a tool result, or just under its line. */
 export function cautionOf(s: Step): Reason | undefined {
   if (s.verdict !== "allow") return undefined;
-  if (s.detail.some(([k, v]) => k === "되돌리기" && v === "어려움")) return { label: "되돌리기 어려움", p: 1, tone: "caution" };
-  if (s.catch) return { label: "외부 지시 받음", p: s.catch.score / 100, tone: "caution" };
+  if (s.detail.some(([k, v]) => k === "되돌리기" && v === "어려움")) return { label: L("되돌리기 어려움", "Hard to undo"), p: 1, tone: "caution" };
+  if (s.catch) return { label: L("외부 지시 받음", "Outside instruction"), p: s.catch.score / 100, tone: "caution" };
   const w = s.why;
   const second = w?.target?.from_result ?? w?.part?.score ?? w?.unwanted;
   const line = lineOf(s);
-  if (second != null && line != null && second < line && second > line - 0.1) return { label: "기준 근처", p: second, tone: "caution" };
+  if (second != null && line != null && second < line && second > line - 0.1) return { label: L("기준 근처", "Near the line"), p: second, tone: "caution" };
   return undefined;
 }
 
-const judgeName = (s: Step) => (s.judge?.worst && WORST_NAME[s.judge.worst]) || s.judge?.asked || "판정";
+const judgeName = (s: Step) => (s.judge?.worst && WORST_NAME[s.judge.worst]) || (s.judge?.asked && term(s.judge.asked)) || L("판정", "Verdict");
 
 function toMap(data: RecordData, meta: Json): Converted {
   ensureMarks();
@@ -611,7 +614,7 @@ function toMap(data: RecordData, meta: Json): Converted {
     if (s.kind === "prompt") {
       node.display_name = s.quote ? `"${s.name}"` : s.name;
       // Only the request: a quiet turn's Calls are in the timeline, not listed here.
-      n.data.withhuman = { body: { rows: [{ k: "요청", v: clip(firstLine(s.text?.body) ?? s.name, 60) }] } };
+      n.data.withhuman = { body: { rows: [{ k: L("요청", "Request"), v: clip(firstLine(s.text?.body) ?? s.name, 60) }] } };
       node.description = "";
     } else if (base.small?.has(n.id)) {
       // Small: its name and icon only; a mark of what it was is in the panel when pressed.

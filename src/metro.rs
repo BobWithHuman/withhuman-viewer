@@ -137,15 +137,33 @@ impl Station {
         };
         // The working folder itself ("."), not a file: say so.
         let file = match place_name(&self.what).as_str() {
-            "." | "./" | "" => "작업 폴더".to_owned(),
+            "." | "./" | "" => crate::lang::t("작업 폴더", "the working folder").to_owned(),
             name => clip_file(name, 26),
         };
         match (self.tool.as_str(), self.action) {
-            ("Write", _) => format!("{file} 작성"),
-            (_, Action::Change) => format!("{file} 수정"),
-            (_, Action::Read) => format!("{file} 읽기"),
-            ("SubagentHandback", _) => "보고 받음".into(),
-            (_, Action::Delegate) => "에이전트에 맡김".into(),
+            ("Write", _) => {
+                if crate::lang::en() {
+                    format!("Write {file}")
+                } else {
+                    format!("{file} 작성")
+                }
+            }
+            (_, Action::Change) => {
+                if crate::lang::en() {
+                    format!("Edit {file}")
+                } else {
+                    format!("{file} 수정")
+                }
+            }
+            (_, Action::Read) => {
+                if crate::lang::en() {
+                    format!("Read {file}")
+                } else {
+                    format!("{file} 읽기")
+                }
+            }
+            ("SubagentHandback", _) => crate::lang::t("보고 받음", "Report back").into(),
+            (_, Action::Delegate) => crate::lang::t("에이전트에 맡김", "Hand to an agent").into(),
             // Claude Code loading a tool before it uses it: `select:WebFetch,Read`.
             ("ToolSearch", _) => match self.what.strip_prefix("select:") {
                 Some(names) => {
@@ -158,14 +176,38 @@ impl Station {
                         .first()
                         .map_or("", |n| mcp_parts(n).map_or(*n, |(_, op)| op));
                     match names.len() {
-                        0 => "도구 불러오기".into(),
-                        1 => format!("{} 도구 불러오기", short(first, 16)),
-                        k => format!("{} 외 {} 도구 불러오기", short(first, 14), k - 1),
+                        0 => crate::lang::t("도구 불러오기", "Load tools").into(),
+                        1 => {
+                            if crate::lang::en() {
+                                format!("Load the {} tool", short(first, 16))
+                            } else {
+                                format!("{} 도구 불러오기", short(first, 16))
+                            }
+                        }
+                        k => {
+                            if crate::lang::en() {
+                                format!("Load {} and {} more tools", short(first, 14), k - 1)
+                            } else {
+                                format!("{} 외 {} 도구 불러오기", short(first, 14), k - 1)
+                            }
+                        }
                     }
                 }
-                None => format!("‘{}’ 도구 찾기", short(&self.what, 12)),
+                None => {
+                    if crate::lang::en() {
+                        format!("Look for the ‘{}’ tool", short(&self.what, 12))
+                    } else {
+                        format!("‘{}’ 도구 찾기", short(&self.what, 12))
+                    }
+                }
             },
-            (_, Action::Search) => format!("‘{}’ 찾기", short(&self.what, 12)),
+            (_, Action::Search) => {
+                if crate::lang::en() {
+                    format!("Look for ‘{}’", short(&self.what, 12))
+                } else {
+                    format!("‘{}’ 찾기", short(&self.what, 12))
+                }
+            }
             (_, Action::Run) => {
                 let name = command_label(&self.what);
                 if let Some((_, op)) = mcp_parts(&self.tool) {
@@ -415,15 +457,35 @@ pub fn place_label(s: &Station) -> String {
                 s.tool.clone()
             } else if !c.contains(' ') && c.contains('.') {
                 // A script run is told apart from the script read.
-                format!("{} 실행", short(&c, 16))
+                if crate::lang::en() {
+                    format!("Run {}", short(&c, 16))
+                } else {
+                    format!("{} 실행", short(&c, 16))
+                }
             } else {
                 short(&c, 20)
             }
         }
-        Action::Search => format!("{} 검색", s.tool),
-        Action::Delegate if s.tool == "SubagentHandback" => "보고 받음".to_owned(),
-        Action::Delegate if s.what.trim().is_empty() => "에이전트에 맡김".to_owned(),
-        Action::Delegate => format!("맡김 · {}", short(&s.what, 14)),
+        Action::Search => {
+            if crate::lang::en() {
+                format!("{} search", s.tool)
+            } else {
+                format!("{} 검색", s.tool)
+            }
+        }
+        Action::Delegate if s.tool == "SubagentHandback" => {
+            crate::lang::t("보고 받음", "Report back").to_owned()
+        }
+        Action::Delegate if s.what.trim().is_empty() => {
+            crate::lang::t("에이전트에 맡김", "Hand to an agent").to_owned()
+        }
+        Action::Delegate => {
+            if crate::lang::en() {
+                format!("Handed · {}", short(&s.what, 14))
+            } else {
+                format!("맡김 · {}", short(&s.what, 14))
+            }
+        }
         _ => s.tool.clone(),
     }
 }
@@ -585,7 +647,13 @@ fn script_name(lang: &str, code: &str) -> String {
         .find(|w| !PLAIN.contains(&w.as_str()));
     match call {
         Some(c) => format!("{lang} · {}", clip_file(&c, 22)),
-        None => format!("{lang} 스크립트 {}줄", code.lines().count().max(1)),
+        None => {
+            if crate::lang::en() {
+                format!("{lang} script, {} lines", code.lines().count().max(1))
+            } else {
+                format!("{lang} 스크립트 {}줄", code.lines().count().max(1))
+            }
+        }
     }
 }
 
@@ -728,12 +796,16 @@ pub fn command_label(command: &str) -> String {
             .map_or(body, |(b, _)| b)
             .trim_end_matches([';', ' ', '\n']);
         if !body.trim().is_empty() {
-            return format!("{} 반복", command_label(body));
+            return if crate::lang::en() {
+                format!("Repeat {}", command_label(body))
+            } else {
+                format!("{} 반복", command_label(body))
+            };
         }
         return if *head == "for " {
-            "반복 실행".into()
+            crate::lang::t("반복 실행", "Run in a loop").into()
         } else {
-            "반복 대기".into()
+            crate::lang::t("반복 대기", "Wait in a loop").into()
         };
     }
     if let Some((lang, code)) = inline_script(main) {
@@ -786,30 +858,53 @@ pub fn command_label(command: &str) -> String {
     };
     let last = args.last().map(|w| obj(w));
     let first = args.first().map(|w| obj(w));
-    let on = |verb: &str, what: Option<String>| match what {
-        Some(w) => format!("{w} {verb}"),
-        None => verb.to_owned(),
+    // A verb with what it acts on, in the app's language (Korean puts the object first).
+    let on = |verb: &str, en: &str, what: Option<String>| match (what, crate::lang::en()) {
+        (Some(w), false) => format!("{w} {verb}"),
+        (Some(w), true) => format!("{en} {w}"),
+        (None, false) => verb.to_owned(),
+        (None, true) => en.to_owned(),
     };
     match program {
-        "tail" | "head" | "cat" | "less" | "more" | "bat" | "nl" => on("내용 보기", last),
-        "wc" => on("줄 세기", last),
+        "tail" | "head" | "cat" | "less" | "more" | "bat" | "nl" => on("내용 보기", "View", last),
+        "wc" => on("줄 세기", "Count lines in", last),
         "find" | "fd" => match first {
-            Some(w) if w != "." => format!("{w}에서 파일 찾기"),
-            _ => "파일 찾기".into(),
+            Some(w) if w != "." => {
+                if crate::lang::en() {
+                    format!("Find files in {w}")
+                } else {
+                    format!("{w}에서 파일 찾기")
+                }
+            }
+            _ => crate::lang::t("파일 찾기", "Find files").into(),
         },
-        "ls" | "tree" => on("목록 보기", first.filter(|w| w != ".")),
+        "ls" | "tree" => on("목록 보기", "List", first.filter(|w| w != ".")),
         "grep" | "rg" | "egrep" => {
             let pat = args
                 .first()
                 .map(|p| short_word(p.trim_matches(['"', '\'']), 14));
             match (pat, args.get(1).map(|w| obj(w))) {
-                (Some(p), Some(f)) => format!("{f}에서 ‘{p}’ 찾기"),
-                (Some(p), None) => format!("‘{p}’ 찾기"),
-                _ => "찾기".into(),
+                (Some(p), Some(f)) => {
+                    if crate::lang::en() {
+                        format!("Look for ‘{p}’ in {f}")
+                    } else {
+                        format!("{f}에서 ‘{p}’ 찾기")
+                    }
+                }
+                (Some(p), None) => {
+                    if crate::lang::en() {
+                        format!("Look for ‘{p}’")
+                    } else {
+                        format!("‘{p}’ 찾기")
+                    }
+                }
+                _ => crate::lang::t("찾기", "Look for").into(),
             }
         }
-        "ps" | "pgrep" | "top" => "실행 중인 작업 확인".into(),
-        "kill" | "pkill" | "killall" => "작업 멈추기".into(),
+        "ps" | "pgrep" | "top" => {
+            crate::lang::t("실행 중인 작업 확인", "Check running processes").into()
+        }
+        "kill" | "pkill" | "killall" => crate::lang::t("작업 멈추기", "Stop a process").into(),
         "pip" | "pip3" | "npm" | "yarn" | "pnpm" | "brew" | "apt" | "apt-get" | "cargo" | "uv"
             if rest
                 .first()
@@ -817,6 +912,7 @@ pub fn command_label(command: &str) -> String {
         {
             on(
                 "설치",
+                "Install",
                 args.get(1)
                     .filter(|w| !w.starts_with('.'))
                     .map(|w| short_word(w, 16)),
@@ -828,6 +924,7 @@ pub fn command_label(command: &str) -> String {
             match module {
                 "pip" | "pip3" | "uv" if args.get(1) == Some(&"install") => on(
                     "설치",
+                    "Install",
                     args.get(2)
                         .filter(|w| !w.starts_with('.'))
                         .map(|w| short_word(w, 16)),
@@ -835,53 +932,77 @@ pub fn command_label(command: &str) -> String {
                 "pip" | "pip3" => format!("pip {}", args.get(1).copied().unwrap_or(""))
                     .trim_end()
                     .to_owned(),
-                "pytest" | "unittest" => "테스트 실행".into(),
-                "" => "python 실행".into(),
-                m => format!("{} 실행", short_word(m, 16)),
+                "pytest" | "unittest" => crate::lang::t("테스트 실행", "Run tests").into(),
+                "" => crate::lang::t("python 실행", "Run python").into(),
+                m => {
+                    if crate::lang::en() {
+                        format!("Run {}", short_word(m, 16))
+                    } else {
+                        format!("{} 실행", short_word(m, 16))
+                    }
+                }
             }
         }
         "which" | "type" | "command" => on(
             "있는지 확인",
+            "Check for",
             args.iter()
                 .rev()
                 .find(|w| **w != "-v")
                 .map(|w| short_word(w, 16)),
         ),
-        "pytest" => "테스트 실행".into(),
+        "pytest" => crate::lang::t("테스트 실행", "Run tests").into(),
         "python" | "python3" | "node" | "ruby" | "bash" | "sh" | "zsh" | "deno" | "bun" => {
             match args.first() {
-                Some(w) if w.contains('.') || w.contains('/') => format!("{} 실행", obj(w)),
-                Some(w) if *w == "-m" || rest.first() == Some(&"-m") => {
-                    on("실행", args.first().map(|w| short_word(w, 16)))
+                Some(w) if w.contains('.') || w.contains('/') => {
+                    if crate::lang::en() {
+                        format!("Run {}", obj(w))
+                    } else {
+                        format!("{} 실행", obj(w))
+                    }
                 }
-                _ => format!("{program} 실행"),
+                Some(w) if *w == "-m" || rest.first() == Some(&"-m") => {
+                    on("실행", "Run", args.first().map(|w| short_word(w, 16)))
+                }
+                _ => {
+                    if crate::lang::en() {
+                        format!("Run {program}")
+                    } else {
+                        format!("{program} 실행")
+                    }
+                }
             }
         }
-        "rm" | "rmdir" => on("삭제", last),
-        "mkdir" => on("폴더 만들기", last),
-        "touch" => on("만들기", last),
-        "cp" => on("복사", first),
-        "mv" => on("옮기기", first),
-        "chmod" | "chown" => on("권한 바꾸기", last),
-        "cd" | "pushd" => on("로 이동", first).replace(" 로", "로"),
-        "sleep" => "기다리기".into(),
+        "rm" | "rmdir" => on("삭제", "Delete", last),
+        "mkdir" => on("폴더 만들기", "Make folder", last),
+        "touch" => on("만들기", "Create", last),
+        "cp" => on("복사", "Copy", first),
+        "mv" => on("옮기기", "Move", first),
+        "chmod" | "chown" => on("권한 바꾸기", "Change permissions of", last),
+        "cd" | "pushd" => on("로 이동", "Go to", first).replace(" 로", "로"),
+        "sleep" => crate::lang::t("기다리기", "Wait").into(),
         "curl" | "wget" => match args.iter().find(|w| w.contains("://")) {
             Some(u) => format!(
-                "{} 요청",
+                "{}{}{}",
+                crate::lang::t("", "Request "),
                 u.split("://")
                     .nth(1)
                     .unwrap_or(u)
                     .split('/')
                     .next()
-                    .unwrap_or(u)
+                    .unwrap_or(u),
+                crate::lang::t(" 요청", ""),
             ),
-            None => "웹 요청".into(),
+            None => crate::lang::t("웹 요청", "Web request").into(),
         },
         "echo" | "printf" => match part.split_once('>') {
-            Some((_, to)) => {
-                on("에 쓰기", shell_words(to).first().map(|w| obj(w))).replace(" 에", "에")
-            }
-            None => "출력".into(),
+            Some((_, to)) => on(
+                "에 쓰기",
+                "Write to",
+                shell_words(to).first().map(|w| obj(w)),
+            )
+            .replace(" 에", "에"),
+            None => crate::lang::t("출력", "Print").into(),
         },
         "git" | "gh" | "docker" | "kubectl" | "make" | "npm" | "cargo" | "go" => {
             let sub: Vec<&str> = rest

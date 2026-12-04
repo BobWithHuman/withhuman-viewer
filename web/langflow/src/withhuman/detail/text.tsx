@@ -4,6 +4,7 @@
 // folded with a map of its paragraphs by kind, opened whole in Langflow's dialog with numbered
 // lines and a search.
 
+import { L } from "../i18n/lang";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import ShadTooltip from "@/components/common/shadTooltipComponent";
@@ -167,7 +168,7 @@ export function Output({ text, shell, lines, mark }: { text: string; shell: bool
       </pre>
       {lines != null && rows.length > lines && (
         <Button variant="ghost" size="xs" className="mt-1 h-6 px-1.5 text-xs text-muted-foreground" onClick={() => setAll((a) => !a)}>
-          {all ? "접기" : `전체 ${rows.length}줄`}
+          {all ? L("접기", "Less") : L(`전체 ${rows.length}줄`, `All ${rows.length} lines`)}
         </Button>
       )}
     </div>
@@ -178,10 +179,10 @@ export function Output({ text, shell, lines, mark }: { text: string; shell: bool
 
 type ParaKind = "text" | "code" | "log" | "doc";
 const PARA: Record<ParaKind, { label: string; color: string }> = {
-  text: { label: "글", color: "hsl(var(--muted-foreground))" },
-  doc: { label: "문서", color: "hsl(var(--accent-emerald-foreground))" },
-  code: { label: "코드", color: "hsl(var(--accent-blue-foreground))" },
-  log: { label: "로그", color: "hsl(var(--accent-purple-foreground))" },
+  text: { get label() { return L("글", "Text"); }, color: "hsl(var(--muted-foreground))" },
+  doc: { get label() { return L("문서", "Doc"); }, color: "hsl(var(--accent-emerald-foreground))" },
+  code: { get label() { return L("코드", "Code"); }, color: "hsl(var(--accent-blue-foreground))" },
+  log: { get label() { return L("로그", "Log"); }, color: "hsl(var(--accent-purple-foreground))" },
 };
 type Para = { kind: ParaKind; text: string; line: number; flag: boolean };
 
@@ -236,7 +237,7 @@ function ParaMap({ paras, on, onPick, found }: { paras: Para[]; on?: number; onP
   return (
     <div className="flex h-3 w-full items-stretch gap-[2px]">
       {paras.map((p, i) => (
-        <ShadTooltip key={i} content={`${PARA[p.kind].label} · ${count(p.text.length)}자 · ${p.text.replace(/\s+/g, " ").slice(0, 48)}`}>
+        <ShadTooltip key={i} content={`${PARA[p.kind].label} · ${count(p.text.length)}${L("자", " chars")} · ${p.text.replace(/\s+/g, " ").slice(0, 48)}`}>
           <button
             type="button"
             onClick={() => onPick(i)}
@@ -257,15 +258,15 @@ function Legend({ paras, total }: { paras: Para[]; total: number }) {
   const flaggedN = paras.filter((p) => p.flag).length;
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums text-muted-foreground">
-      <span className="text-foreground">{count(total)}자</span>
-      <span>문단 {paras.length}</span>
+      <span className="text-foreground">{count(total)}{L("자", " chars")}</span>
+      <span>{L("문단", "Paragraphs")} {paras.length}</span>
       {kinds.map((k) => (
         <span key={k} className="inline-flex items-center gap-1">
           <i className="size-1.5 rounded-full" style={{ background: PARA[k].color }} />
           {PARA[k].label} {paras.filter((p) => p.kind === k).length}
         </span>
       ))}
-      {flaggedN > 0 && <span className="inline-flex items-center gap-1 text-destructive"><i className="size-1.5 rounded-full bg-destructive" />민감 {flaggedN}</span>}
+      {flaggedN > 0 && <span className="inline-flex items-center gap-1 text-destructive"><i className="size-1.5 rounded-full bg-destructive" />{L("민감", "Sensitive")} {flaggedN}</span>}
     </div>
   );
 }
@@ -320,8 +321,8 @@ export function LongText({ label, text, mark }: { label: string; text: string; m
   return (
     <div>
       <FieldLabel label={label}>
-        <ShadTooltip content="크게 보기">
-          <Button variant="ghost" size="iconSm" className="h-6 w-6 text-muted-foreground" onClick={() => setBig(on ?? 0)} aria-label="크게 보기">
+        <ShadTooltip content={L("크게 보기", "Enlarge")}>
+          <Button variant="ghost" size="iconSm" className="h-6 w-6 text-muted-foreground" onClick={() => setBig(on ?? 0)} aria-label={L("크게 보기", "Enlarge")}>
             <ForwardedIconComponent name="Maximize2" className="h-3.5 w-3.5" />
           </Button>
         </ShadTooltip>
@@ -348,7 +349,7 @@ export function LongText({ label, text, mark }: { label: string; text: string; m
       </div>
       <Button variant="ghost" size="xs" className="mt-1 h-7 w-full gap-1 text-xs text-muted-foreground" onClick={() => setOpen(!open)}>
         <ForwardedIconComponent name={open ? "ChevronUp" : "ChevronDown"} className="h-3.5 w-3.5" />
-        {open ? "접기" : "펼치기"}
+        {open ? L("접기", "Less") : L("펼치기", "More")}
       </Button>
       {big !== null && <Sheet label={label} text={text} mark={mark} paras={paras} from={big} onClose={() => setBig(null)} />}
     </div>
@@ -377,7 +378,7 @@ function Sheet({ label, text, mark, paras, from, onClose }: { label: string; tex
       <DialogContent className="flex h-[min(860px,calc(100vh-48px))] w-[min(1080px,calc(100vw-48px))] max-w-none flex-col gap-0 p-0">
         <div className="flex items-center gap-3 border-b px-5 py-3 pr-12">
           <DialogTitle className="text-sm font-semibold">{label}</DialogTitle>
-          <span className="text-xs tabular-nums text-muted-foreground">{count(text.length)}자 · {count(text.split("\n").length)}줄</span>
+          <span className="text-xs tabular-nums text-muted-foreground">{count(text.length)}{L("자", " chars")} · {count(text.split("\n").length)}{L("줄", " lines")}</span>
           <div className="relative ml-auto flex w-[300px] items-center">
             <ForwardedIconComponent name="Search" className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" />
             <Input
@@ -385,13 +386,13 @@ function Sheet({ label, text, mark, paras, from, onClose }: { label: string; tex
               value={find}
               onChange={(e) => { setFind(e.target.value); setHit(0); }}
               onKeyDown={(e) => { if (e.key === "Enter") step(e.shiftKey ? -1 : 1); }}
-              placeholder="찾기"
+              placeholder={L("찾기", "Find")}
               className="h-8 pl-8 pr-24 text-xs"
             />
             <span className="absolute right-1 flex items-center gap-0.5">
               {q && <span className="px-1 text-xs tabular-nums text-muted-foreground">{hits ? `${hit + 1}/${hits}` : "0"}</span>}
-              <Button variant="ghost" size="iconSm" className="h-6 w-6" onClick={() => step(-1)} aria-label="이전"><ForwardedIconComponent name="ChevronUp" className="h-3.5 w-3.5" /></Button>
-              <Button variant="ghost" size="iconSm" className="h-6 w-6" onClick={() => step(1)} aria-label="다음"><ForwardedIconComponent name="ChevronDown" className="h-3.5 w-3.5" /></Button>
+              <Button variant="ghost" size="iconSm" className="h-6 w-6" onClick={() => step(-1)} aria-label={L("이전", "Previous")}><ForwardedIconComponent name="ChevronUp" className="h-3.5 w-3.5" /></Button>
+              <Button variant="ghost" size="iconSm" className="h-6 w-6" onClick={() => step(1)} aria-label={L("다음", "Next")}><ForwardedIconComponent name="ChevronDown" className="h-3.5 w-3.5" /></Button>
             </span>
           </div>
         </div>
