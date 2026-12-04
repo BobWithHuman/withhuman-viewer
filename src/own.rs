@@ -454,6 +454,15 @@ pub fn pause() -> Result<(), String> {
             fs::remove_file(&path).map_err(|e| format!("launchd 파일을 지우지 못했습니다: {e}"))?;
         }
     }
+    #[cfg(not(target_os = "macos"))]
+    stop_process();
+    Ok(())
+}
+
+/// Stops the engine where it is a process of its own (not on a Mac), and the PostgreSQL it ran:
+/// killing withhuman-local leaves its server running, holding the port and the data folder.
+#[cfg(not(target_os = "macos"))]
+fn stop_process() {
     #[cfg(windows)]
     let _ = std::process::Command::new("taskkill")
         .args(["/IM", "withhuman-local.exe", "/F"])
@@ -462,11 +471,29 @@ pub fn pause() -> Result<(), String> {
         .status();
     #[cfg(target_os = "linux")]
     systemd::stop();
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     let _ = crate::hooks::system_command("pkill")
         .args(["-x", ENGINE])
         .status();
-    Ok(())
+    stop_store();
+}
+
+/// Stops a PostgreSQL the engine left running on its data folder, with the server's own pg_ctl.
+fn stop_store() {
+    let Ok(versions) = fs::read_dir(dir().join("postgresql")) else {
+        return;
+    };
+    for version in versions.flatten() {
+        let program = version.path().join("bin").join(exe_name("pg_ctl"));
+        if program.is_file() {
+            let _ = std::process::Command::new(program)
+                .args(["stop", "-m", "fast", "-D"])
+                .arg(dir().join("pg"))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
 }
 
 /// Turns the engine on again: started, and the hooks asking it again.
@@ -711,19 +738,11 @@ pub fn restart() -> Result<(), String> {
         ensure_started()?;
         return systemd::restart();
     }
+    // A process of its own: stopped with its PostgreSQL, so the next start reads the new key or
+    // model (a second engine would find the ports taken and the old one, with the old key, on).
     #[cfg(not(target_os = "macos"))]
     {
-        // A process of its own: stopped, so the next start reads the new key or model.
-        #[cfg(unix)]
-        let _ = crate::hooks::system_command("pkill")
-            .args(["-x", ENGINE])
-            .status();
-        #[cfg(windows)]
-        let _ = std::process::Command::new("taskkill")
-            .args(["/IM", "withhuman-local.exe", "/F"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        stop_process();
         for _ in 0..30 {
             if !engine_answers() {
                 break;
@@ -745,34 +764,12 @@ pub fn uninstall() -> Result<(), String> {
             fs::remove_file(&path).map_err(|e| format!("launchd 파일을 지우지 못했습니다: {e}"))?;
         }
     }
-    #[cfg(target_os = "linux")]
-    systemd::stop();
-    // Elsewhere the engine is a process of its own, started when the app opened.
-    #[cfg(windows)]
-    let _ = std::process::Command::new("taskkill")
-        .args(["/IM", "withhuman-local.exe", "/F"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = crate::hooks::system_command("pkill")
-        .args(["-x", ENGINE])
-        .status();
+    // Elsewhere systemd's service, or a process of its own started when the app opened.
+    #[cfg(not(target_os = "macos"))]
+    stop_process();
     // A server the engine left running holds the data folder: stopped before it is removed.
-    let pg_ctl = dir().join("postgresql");
-    if let Ok(versions) = fs::read_dir(&pg_ctl) {
-        for version in versions.flatten() {
-            let program = version.path().join("bin").join(exe_name("pg_ctl"));
-            if program.is_file() {
-                let _ = std::process::Command::new(program)
-                    .args(["stop", "-m", "fast", "-D"])
-                    .arg(dir().join("pg"))
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
-            }
-        }
-    }
+    #[cfg(target_os = "macos")]
+    stop_store();
     match fs::remove_dir_all(dir()) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
