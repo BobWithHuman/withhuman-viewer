@@ -6,19 +6,30 @@ jobs:
   winget:
     runs-on: windows-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
-      - name: winget
-        shell: pwsh
+      - name: Get winget
+        timeout-minutes: 10
         run: |
-          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-            Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery -Scope CurrentUser
-            Repair-WinGetPackageManager -AllUsers -Latest
-          }
+          $ProgressPreference = 'SilentlyContinue'
+          if (Get-Command winget -ErrorAction SilentlyContinue) { winget --version; exit 0 }
+          Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name Microsoft.WinGet.Client -Force -Scope CurrentUser -AllowClobber
+          Repair-WinGetPackageManager -AllUsers -Latest -Force
           winget --version
+      - name: Validate
+        timeout-minutes: 5
+        run: |
           winget settings --enable LocalManifestFiles
           winget validate --manifest winget
+      - name: Install from the manifest
+        timeout-minutes: 10
+        run: |
           winget install --manifest winget --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
           Get-ChildItem "$env:LOCALAPPDATA\WithHuman"
-          winget list --name WithHuman --accept-source-agreements --disable-interactivity
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHuman' | Select-Object DisplayName,DisplayVersion,Publisher
+          winget list --name WithHuman --accept-source-agreements --disable-interactivity
