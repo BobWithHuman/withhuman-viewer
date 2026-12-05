@@ -143,9 +143,17 @@ cat > "$config" <<JSON
   "resources": [{ "src": "$pg/$pg_version", "target": "postgresql/$pg_version" }],
   "beforePackagingCommand": "cargo build --release --locked --target $target",
   "icons": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns"],
-  "macos": { $signing "minimumSystemVersion": "11.0" }
+  "macos": { $signing "minimumSystemVersion": "11.0" },
+  "dmg": {
+    "windowSize": { "width": 600, "height": 400 },
+    "appPosition": { "x": 180, "y": 170 },
+    "appFolderPosition": { "x": 420, "y": 170 }
+  }
 }
 JSON
-cargo packager --release --target "$target" --config "$config"
+# Without CI: cargo-packager then skips Finder laying out the disk image's window (create-dmg's
+# --skip-jenkins), and the image opened as Finder's default view, Applications first and the
+# window wide (withhuman-core#261).
+env -u CI cargo packager --release --target "$target" --config "$config"
 ls "dist/WithHuman.app/Contents/MacOS"
 test -x "dist/WithHuman.app/Contents/Resources/postgresql/$pg_version/bin/postgres"
