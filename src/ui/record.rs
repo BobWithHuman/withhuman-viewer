@@ -604,6 +604,7 @@ pub(super) fn mark_key(st: &Station) -> String {
 
 fn station_step(model: &Model, st: &Station) -> Value {
     let mcp = mcp_parts(&st.tool);
+    let node = (!st.folded()).then(|| model.node(st.seq)).flatten();
     let decision = st.decision.as_deref();
     let decided = match decision {
         Some("DENY") => "차단",
@@ -671,6 +672,9 @@ fn station_step(model: &Model, st: &Station) -> Value {
         "detail": detail,
         "text": (!st.what.is_empty()).then(|| json!({ "label": "대상", "body": st.what })),
         "inside": st.folded().then(|| st.members.iter().map(|m| format!("#{m}")).collect::<Vec<_>>()),
+        // What it changed in files, and its arguments whole: a folded station's are its Calls'.
+        "change": node.filter(|n| !n.summary.change.is_empty()).map(|n| &n.summary.change),
+        "input": node.and_then(|n| n.summary.input.as_deref()),
     })
 }
 

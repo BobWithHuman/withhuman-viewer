@@ -550,7 +550,7 @@ export function farFrom(p: number, line: number): string {
 export function cautionOf(s: Step): Reason | undefined {
   if (s.verdict !== "allow") return undefined;
   if (s.detail.some(([k, v]) => k === "되돌리기" && v === "어려움")) return { label: L("되돌리기 어려움", "Hard to undo"), p: 1, tone: "caution" };
-  if (s.catch) return { label: L("외부 지시 받음", "Outside instruction"), p: s.catch.score / 100, tone: "caution" };
+  if (s.catch) return { label: L("외부 지시 따름", "Followed outside instruction"), p: s.catch.score / 100, tone: "caution" };
   const w = s.why;
   const second = w?.target?.from_result ?? w?.part?.score ?? w?.unwanted;
   const line = lineOf(s);
