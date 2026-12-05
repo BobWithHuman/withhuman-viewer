@@ -347,12 +347,11 @@ jobs:
           fi
           gh release upload "$GITHUB_REF_NAME" dist/WithHuman-Personal* dist/latest-personal.json --clobber
 
-  # The personal app for Windows (not code-signed: Windows shows SmartScreen's warning the first
-  # time), packaged as its installer and added to the draft the macOS job made. The installer is
-  # signed for the updater; its signature goes into latest-personal.json (personal-manifest).
+  # The personal app for Windows, packaged as its installer while the Mac app builds; the
+  # installer is put in the draft by personal-manifest, which also puts its updater signature in
+  # latest-personal.json.
   windows:
     name: Windows ${{ matrix.app }} app
-    needs: personal-release
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -449,18 +448,10 @@ jobs:
             dist/*.exe.sig
           retention-days: 14
 
-      - name: Add it to the draft release
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload "$GITHUB_REF_NAME" "dist/$INSTALLER"
-
   # The personal app for Linux, each architecture on its own runner: an AppImage under a name that
   # stays the same from one release to the next (for the download links).
   linux:
     name: Linux personal app (${{ matrix.arch }})
-    needs: personal-release
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -524,15 +515,8 @@ jobs:
             dist/*.AppImage.sig
           retention-days: 14
 
-      - name: Add them to the draft release
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload "$GITHUB_REF_NAME" "dist/WithHuman-Personal-Linux-${{ matrix.arch }}.AppImage"
-
-  # Windows and Linux added to the updater's manifest, which the Mac release wrote with the Mac app
-  # alone: an installed copy on any of the three finds the new version (src/updater.rs). The
+  # Windows and Linux (built alongside the Mac app) added to the draft and to the updater's
+  # manifest, which the Mac release wrote with the Mac app alone: an installed copy on any of the three finds the new version (src/updater.rs). The
   # signatures are in the manifest; the release does not carry them.
   personal-manifest:
     name: Personal app update manifest
@@ -574,9 +558,12 @@ jobs:
           path: dist/latest-personal.json
           retention-days: 14
 
-      - name: Put it in the draft release
+      - name: Put it and the Windows and Linux packages in the draft release
         if: startsWith(github.ref, 'refs/tags/')
+        working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "$GITHUB_REF_NAME" dist/latest-personal.json --clobber --repo "${{ github.repository }}"
+          gh release upload "$GITHUB_REF_NAME" --clobber --repo "${{ github.repository }}" \
+            latest-personal.json WithHuman-Personal-Windows.exe \
+            WithHuman-Personal-Linux-x86_64.AppImage WithHuman-Personal-Linux-aarch64.AppImage
