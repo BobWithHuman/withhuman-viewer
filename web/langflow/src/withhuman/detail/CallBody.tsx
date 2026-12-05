@@ -418,11 +418,30 @@ export function commandPart(line: string): { join: string; program: string; rest
   return { join, program, rest };
 }
 
-/** A value of the call: a command a line per part, folded past eight lines. Each part starts at
- *  the same edge with its joiner in a gutter before it and its program in bold; a part too long
- *  for the panel wraps under itself, indented, so a wrapped line never reads as a new part. */
+/** A value of the call: a command a line per part, folded past eight lines. Multiline scripts
+ *  (such as `python -c "\n..."` or PowerShell blocks) keep their own lines and indentation; a
+ *  single-line command splits on shell joiners (`&&`, `||`, `;`, `|`) with its program in bold. */
 function Command({ text, marks }: { text: string; marks: string[] }) {
   const [open, setOpen] = useState(false);
+  if (text.includes("\n")) {
+    const raw = text.replace(/\r\n?/g, "\n").split("\n");
+    while (raw.length > 1 && raw[raw.length - 1].trim() === "") raw.pop();
+    const shown = open ? raw : raw.slice(0, 8);
+    return (
+      <div className="flex min-w-0 flex-col gap-0.5" data-testid="call-command">
+        {shown.map((line, i) => (
+          <div key={i} className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {line ? <Marked text={line} marks={marks} /> : "\u00A0"}
+          </div>
+        ))}
+        {raw.length > 8 && (
+          <button type="button" className="self-start font-sans text-[11.5px] text-muted-foreground hover:text-foreground" onClick={() => setOpen(!open)}>
+            {open ? L("접기", "Fold") : L(`펼치기 (${raw.length}줄)`, `Show all (${raw.length} lines)`)}
+          </button>
+        )}
+      </div>
+    );
+  }
   const lines = commandLines(text);
   const shown = open ? lines : lines.slice(0, 8);
   const joins = lines.some((l) => /^(&&|\|\||\|)\s/.test(l));

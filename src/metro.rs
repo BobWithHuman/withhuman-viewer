@@ -58,7 +58,8 @@ impl Action {
         match tool {
             "Read" | "NotebookRead" | "WebFetch" => Action::Read,
             "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => Action::Change,
-            "Bash" | "BashOutput" | "KillShell" => Action::Run,
+            "Bash" | "BashOutput" | "KillShell" | "PowerShell" | "Shell" | "pwsh" | "cmd"
+            | "exec_command" | "run_command" | "run_terminal_cmd" => Action::Run,
             "Grep" | "Glob" | "LS" | "WebSearch" => Action::Search,
             "Agent" | "Task" | "SubagentHandback" => Action::Delegate,
             t if t.starts_with("mcp__") => Action::Run,
@@ -2372,5 +2373,25 @@ mod tests {
                 assert!(st.x.is_finite() && st.y.is_finite());
             }
         }
+    }
+
+    #[test]
+    fn powershell_and_other_shells_are_run_actions() {
+        for tool in [
+            "Bash",
+            "PowerShell",
+            "Shell",
+            "pwsh",
+            "cmd",
+            "exec_command",
+            "run_command",
+            "run_terminal_cmd",
+        ] {
+            assert_eq!(Action::of(tool), Action::Run, "{tool}");
+        }
+        assert_eq!(
+            command_label("python -c \"\nimport os\nprint(os.getcwd())\n\""),
+            "python · os.getcwd"
+        );
     }
 }

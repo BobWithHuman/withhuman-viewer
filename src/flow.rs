@@ -414,7 +414,8 @@ impl Glyph {
             "Read" | "NotebookRead" => Glyph::Doc,
             "Grep" | "Glob" | "LS" | "WebSearch" | "ToolSearch" => Glyph::Search,
             "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => Glyph::Edit,
-            "Bash" | "BashOutput" | "KillShell" => Glyph::Run,
+            "Bash" | "BashOutput" | "KillShell" | "PowerShell" | "Shell" | "pwsh" | "cmd"
+            | "exec_command" | "run_command" | "run_terminal_cmd" => Glyph::Run,
             "WebFetch" => Glyph::Web,
             "Agent" | "Task" | "SubagentHandback" => Glyph::Agent,
             _ => Glyph::Other,

@@ -793,7 +793,8 @@ fn attempt(payload: &Value) -> (Vec<(char, String)>, Option<String>) {
             lines(&input["content"], '+').into_iter().take(12).collect(),
             None,
         ),
-        "Bash" => (Vec::new(), input["command"].as_str().map(str::to_owned)),
+        "Bash" | "PowerShell" | "Shell" | "pwsh" | "cmd" | "exec_command" | "run_command"
+        | "run_terminal_cmd" => (Vec::new(), input["command"].as_str().map(str::to_owned)),
         _ => (
             Vec::new(),
             ["file_path", "path", "pattern", "url", "query"]

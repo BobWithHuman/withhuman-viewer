@@ -529,7 +529,7 @@ function sharedOf(value: string, text: string): string[] {
 /** What a tool's one value is, by the tool: a command, a file, an address; else what it acts on. */
 const ONE_ARG = { has: (k: string) => ["명령", "파일", "주소", "찾은 것", "대상", "Command", "File", "URL", "Looked for", "Target"].includes(k) };
 function argName(tool: string): string {
-  if (/^(bash|shell|exec|run_?terminal|terminal)/i.test(tool)) return L("명령", "Command");
+  if (/^(bash|shell|sh|zsh|powershell|pwsh|cmd|exec|run_?terminal|terminal|run_?command)/i.test(tool)) return L("명령", "Command");
   if (/^(read|write|edit|multiedit|notebookedit|create|delete|view)/i.test(tool) || /file/i.test(tool)) return L("파일", "File");
   if (/^(webfetch|fetch|browse|navigate)/i.test(tool) || /url/i.test(tool)) return L("주소", "URL");
   if (/^(grep|glob|search|websearch)/i.test(tool)) return L("찾은 것", "Looked for");
@@ -544,7 +544,7 @@ export function rowsOf(s: Step): BodyRow[] {
     if (args && typeof args === "object" && !Array.isArray(args))
       return Object.entries(args).map(([k, v]) => ({ k: ARG()[k] ?? k, v: typeof v === "string" ? v : JSON.stringify(v) }));
   } catch { /* not JSON */ }
-  return [{ k: /^select|^with/i.test(body) ? L("쿼리", "Query") : argName(s.detail.find(([k]) => k === "도구")?.[1] ?? (s.type === "도구" ? s.name : s.type)), v: firstLine(body) ?? body }];
+  return [{ k: /^select|^with/i.test(body) ? L("쿼리", "Query") : argName(s.detail.find(([k]) => k === "도구")?.[1] ?? (s.type === "도구" ? s.name : s.type)), v: body }];
 }
 
 /** The one reason that decided a refused or held Call, in plain nouns, and how sure; every stage on hover. */
