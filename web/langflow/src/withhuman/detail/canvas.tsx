@@ -1,7 +1,7 @@
 // The record panel's hold on Langflow's canvas, without touching its flow store (setting nodes
 // there would count as an unsaved change):
 // - `CanvasLight`: one <style> element. The node holding the picked step is outlined as Langflow
-//   outlines a selected node, the step's field row is marked; on 경로 the nodes and edges on the way
+//   outlines a selected node, the step's field row is marked; the nodes and edges on its way back
 //   are lit (edges in their tie's colour) and the rest dimmed, and in a lit node the rows off the
 //   way are dimmed. Removing the element restores the canvas.
 // - `useCanvasPicking`: a click on a step's field row (`data-withhuman-field`, set by Langflow's
@@ -57,15 +57,15 @@ const q = (v: string) => JSON.stringify(v);
 const nodeSel = (id: string) => `${P} .react-flow__node[data-id=${q(id)}]`;
 const rowSel = (step: string) => `[data-withhuman-field=${q(fieldKey(step))}]`;
 
-/** The rules for what is picked and, on 경로, the way. */
+/** The rules for what is picked and its way back. */
 function rules(conv: Converted, byId: Map<string, Step>, node: string | null, row: string | null, way: Way | null) {
   const out: string[] = [];
   if (node) {
     out.push(
       `${nodeSel(node)} .generic-node-div { box-shadow: 0 0 0 3px hsl(var(--background)), 0 0 0 6px hsl(var(--foreground)), 0 16px 32px -12px hsl(var(--foreground) / 0.45) !important; }`,
     );
-    // Off 경로, the rest steps back so the picked node is the one that reads first; the edges
-    // into and out of it stay (on 경로 the way does this instead).
+    // With no way (a node shown with none of its steps opened), the rest steps back so the picked
+    // node is the one that reads first; the edges into and out of it stay (a way does this instead).
     if (!way?.ids.length) {
       const touching = conv.edges.filter((e) => e.source === node || e.target === node).map((e) => e.id);
       const not = (attr: string, ids: Iterable<string>) => [...ids].map((id) => `:not([${attr}=${q(id)}])`).join("");
@@ -103,7 +103,7 @@ function rules(conv: Converted, byId: Map<string, Step>, node: string | null, ro
   return out.join("\n");
 }
 
-/** The picked node and row and, on 경로, the way, drawn on the canvas while mounted. */
+/** The picked node and row and its way back, drawn on the canvas while mounted. */
 export function CanvasLight({ conv, data, node, row, way }: { conv: Converted; data: RecordData; node: string | null; row: string | null; way: Way | null }) {
   const byId = useMemo(() => new Map(data.steps.map((s) => [s.id, s])), [data]);
   const css = useMemo(() => rules(conv, byId, node, row, way), [conv, byId, node, row, way]);

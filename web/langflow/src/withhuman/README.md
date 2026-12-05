@@ -176,8 +176,8 @@ The flow page's right-hand panel (mounted beside the canvas in
   with numbered lines and a search.
 - `canvas.tsx` - the canvas without touching Langflow's flow store: one
   `<style>` element outlines the node holding the picked step (as Langflow
-  outlines a selected node), marks the step's row, and on 경로 lights the way's
-  nodes and edges (edges in the hop's colour) and dims the rest and the rows
+  outlines a selected node), marks the step's row, and lights its way back's
+  nodes and edges (on 상세 too, so a node pressed shows how it was reached) (edges in the hop's colour) and dims the rest and the rows
   off the way; it goes away with the panel or the tab. Another gives a locked
   flow's nodes their pointer events back (React Flow sets `none` inline). A
   click on a row (`data-withhuman-field`) picks that step; elsewhere on a node,

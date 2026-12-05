@@ -473,6 +473,10 @@ export function RecordPanel() {
   const picked = data && st.view === "step" && st.picked ? byId.get(st.picked) : undefined;
   const way = useMemo(() => (data && picked ? wayBack(data, picked.id) : { ids: [], hops: [] }), [data, picked]);
   const onPath = !!picked && st.tab === "path" && way.ids.length > 0;
+  // The way lit on the canvas, on either tab: back from the step picked, or from the one opened in
+  // a node's list, so a node pressed shows the steps that led to it (#169).
+  const inner = st.view === "node" ? st.inner : null;
+  const lit = useMemo(() => (data && inner && byId.has(inner) ? wayBack(data, inner) : way), [data, inner, byId, way]);
 
   // Asked to bring steps into view: on 경로 the whole way, else the steps' nodes.
   useEffect(() => {
@@ -512,7 +516,7 @@ export function RecordPanel() {
       data-testid="record-panel"
     >
       <ResizeHandle />
-      <CanvasLight conv={conv} data={data} node={innerNode} row={row} way={onPath ? way : null} />
+      <CanvasLight conv={conv} data={data} node={innerNode} row={row} way={lit.ids.length ? lit : null} />
       {st.view === "node" && st.node ? (
         <NodeView data={data} conv={conv} find={find} go={go} />
       ) : picked ? (
