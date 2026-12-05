@@ -633,13 +633,49 @@ const INSPECTOR_WIDTH: (f64, f64, f64) = (300.0, 380.0, 760.0);
 /// What the menu items and their shortcuts do.
 fn use_menu(backend: Arc<Backend>, state: AppState) {
     // The menu bar's items come here too: muda takes one handler for every menu, the first set.
+    let win = dioxus::desktop::window();
     dioxus::desktop::use_muda_event_handler(move |event| {
         #[cfg(all(not(feature = "admin"), target_os = "macos"))]
         if tray::on_menu(event.id().as_ref(), state) {
             return;
         }
+        // Linux's lines for what the system does not do there (`menu::build`).
+        if let Some(builtin) = menu::Builtin::from_id(event.id().as_ref()) {
+            builtin_action(&win, builtin);
+            return;
+        }
         menu_action(&backend, state, event.id().as_ref());
     });
+}
+
+/// What the app does for one of the system's lines where the system does not: Windows's top bar,
+/// and Linux's menu bar for what muda has no line for there. About is the caller's.
+pub(crate) fn builtin_action(win: &dioxus::desktop::DesktopContext, builtin: menu::Builtin) {
+    use menu::Builtin;
+    match builtin {
+        Builtin::Undo => edit("undo"),
+        Builtin::Redo => edit("redo"),
+        Builtin::Cut => edit("cut"),
+        Builtin::Copy => edit("copy"),
+        Builtin::Paste => edit("paste"),
+        Builtin::SelectAll => edit("selectAll"),
+        Builtin::FullScreen => win.set_fullscreen(win.fullscreen().is_none()),
+        Builtin::Minimize => win.set_minimized(true),
+        Builtin::Maximize => win.set_maximized(!win.is_maximized()),
+        Builtin::CloseWindow | Builtin::Quit => win.close(),
+        // A Mac's own, and About, which the caller shows.
+        Builtin::About | Builtin::Hide | Builtin::HideOthers | Builtin::ShowAll => {}
+    }
+}
+
+/// An edit done where the person is: the focused page, or the frame inside it that has the focus.
+fn edit(command: &str) {
+    document::eval(&format!(
+        "(function () {{ let d = document;\
+           while (d.activeElement && d.activeElement.tagName === 'IFRAME' && d.activeElement.contentDocument)\
+             d = d.activeElement.contentDocument;\
+           d.execCommand('{command}'); }})();"
+    ));
 }
 
 /// What one of the app's own menu items does, from the menu bar, its shortcut or Windows's top

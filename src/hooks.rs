@@ -161,11 +161,14 @@ impl Agent {
     }
 
     /// Whether it is on this machine: its command on `PATH` or where installers put one, or
-    /// one of its folders in the home.
+    /// one of its folders in the home. OpenClaw only by its command: its hooks are installed by
+    /// running it (`openclaw plugins install`), and its folder alone is there where it runs
+    /// elsewhere (on Windows, in WSL behind OpenClawTray), with nothing here to run (#141).
     pub fn found(self) -> bool {
         let (commands, folders) = self.marks();
         let home = dirs::home_dir();
         if let Some(home) = &home
+            && self != Agent::OpenClaw
             && folders.iter().any(|f| home.join(f).is_dir())
         {
             return true;

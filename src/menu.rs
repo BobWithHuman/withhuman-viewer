@@ -36,6 +36,62 @@ pub enum Builtin {
     CloseWindow,
 }
 
+impl Builtin {
+    /// Whether the system does it on Linux, where muda has no minimize, maximize, close, quit,
+    /// full screen, undo or redo: there the app does them, as Windows's top bar does. A Window
+    /// menu of the system's own lines alone was empty there, and did not open (#132).
+    pub fn native_on_linux(self) -> bool {
+        matches!(
+            self,
+            Builtin::About | Builtin::Cut | Builtin::Copy | Builtin::Paste | Builtin::SelectAll
+        )
+    }
+
+    /// The id it has as one of the app's own items (Linux).
+    pub fn id(self) -> &'static str {
+        match self {
+            Builtin::About => "builtin-about",
+            Builtin::Hide => "builtin-hide",
+            Builtin::HideOthers => "builtin-hide-others",
+            Builtin::ShowAll => "builtin-show-all",
+            Builtin::Quit => "builtin-quit",
+            Builtin::Undo => "builtin-undo",
+            Builtin::Redo => "builtin-redo",
+            Builtin::Cut => "builtin-cut",
+            Builtin::Copy => "builtin-copy",
+            Builtin::Paste => "builtin-paste",
+            Builtin::SelectAll => "builtin-select-all",
+            Builtin::FullScreen => "builtin-full-screen",
+            Builtin::Minimize => "builtin-minimize",
+            Builtin::Maximize => "builtin-maximize",
+            Builtin::CloseWindow => "builtin-close-window",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Builtin> {
+        use Builtin::*;
+        [
+            About,
+            Hide,
+            HideOthers,
+            ShowAll,
+            Quit,
+            Undo,
+            Redo,
+            Cut,
+            Copy,
+            Paste,
+            SelectAll,
+            FullScreen,
+            Minimize,
+            Maximize,
+            CloseWindow,
+        ]
+        .into_iter()
+        .find(|b| b.id() == id)
+    }
+}
+
 /// One line of a menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entry {
@@ -162,6 +218,11 @@ pub fn build() -> Menu {
                         shortcut.map(|s| Accelerator::from_str(s).expect("valid shortcut"));
                     sub.append(&MenuItem::with_id(id, text, true, accelerator))
                 }
+                Entry::Builtin(builtin, text)
+                    if cfg!(target_os = "linux") && !builtin.native_on_linux() =>
+                {
+                    sub.append(&MenuItem::with_id(builtin.id(), text, true, None))
+                }
                 Entry::Builtin(builtin, text) => sub.append(&native(builtin, text)),
                 Entry::Separator => sub.append(&PredefinedMenuItem::separator()),
             };
@@ -278,6 +339,21 @@ mod tests {
         assert_eq!(key_code("F"), None);
         assert_eq!(key_label("CmdOrCtrl+Comma"), "Ctrl+,");
         assert_eq!(key_label("CmdOrCtrl+R"), "Ctrl+R");
+    }
+
+    #[test]
+    fn a_builtin_is_found_by_its_id() {
+        use super::Builtin;
+        for b in [
+            Builtin::Minimize,
+            Builtin::Maximize,
+            Builtin::CloseWindow,
+            Builtin::Quit,
+        ] {
+            assert_eq!(Builtin::from_id(b.id()), Some(b));
+            assert!(!b.native_on_linux());
+        }
+        assert_eq!(Builtin::from_id("settings"), None);
     }
 
     #[test]
