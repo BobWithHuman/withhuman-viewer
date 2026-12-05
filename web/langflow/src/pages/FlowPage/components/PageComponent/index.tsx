@@ -44,7 +44,6 @@ import { useIsFlowReadOnly } from "@/contexts/permissionsContext";
 import { api } from "@/controllers/API/api";
 import { getURL } from "@/controllers/API/helpers/constants";
 import { useGetBuildsQuery } from "@/controllers/API/queries/_builds";
-import CustomLoader from "@/customization/components/custom-loader";
 import { track } from "@/customization/utils/analytics";
 import useApplyFlowToCanvas from "@/hooks/flows/use-apply-flow-to-canvas";
 import useAutoSaveFlow from "@/hooks/flows/use-autosave-flow";
@@ -1174,9 +1173,8 @@ export default function Page({
           </div>
         </>
       ) : (
-        <div className="flex h-full w-full items-center justify-center">
-          <CustomLoader remSize={20} />
-        </div>
+        // withhuman: moving between sessions, nothing while the next one comes (no mark flashing).
+        <div className="h-full w-full" />
       )}
       <ExportModal open={openExportModal} setOpen={setOpenExportModal} />
       <DuplicateFlowModal />
