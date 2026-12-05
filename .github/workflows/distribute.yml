@@ -56,13 +56,9 @@ jobs:
         run: |
           mkdir dist
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D dist \
-            -p 'WithHuman-Personal*' -p 'SHA256SUMS-personal' -p 'latest-personal.json' \
-            -p '*Personal*_x64-setup.exe' -p 'WithHuman-Personal-Windows.exe' -p 'SHA256SUMS-windows-personal' \
-            -p 'WithHuman-Personal_*.AppImage' -p 'WithHuman-Personal_*.deb' \
-            -p 'WithHuman-Personal-Linux-*.AppImage' -p 'SHA256SUMS-linux-*'
+            -p 'WithHuman-Personal-*' -p 'latest-personal.json'
           ls -la dist
-          test -f "dist/WithHuman-Personal_${VERSION}_aarch64.dmg"
-          test -f "dist/WithHuman-Personal_${VERSION}_x86_64.dmg"
+          test -f dist/WithHuman-Personal-AppleSilicon.dmg
 
       - name: Release them on withhuman-core
         if: env.HAS_TOKEN == 'true'
@@ -72,9 +68,9 @@ jobs:
           engine=$(tr -d '[:space:]' < engine.ref)
           notes="WithHuman $VERSION: the personal app with this engine inside (withhuman-core ${engine:0:7}).
 
-          - macOS: \`brew install --cask bobwithhuman/tap/withhuman\`, or WithHuman-Personal.dmg below
-          - Windows: the *_x64-setup.exe installer below (unsigned: SmartScreen warns the first time)
-          - Linux: the AppImage (chmod +x, then run it) or the .deb for Debian and Ubuntu, x86_64 or aarch64
+          - macOS (Apple silicon): \`brew install --cask bobwithhuman/tap/withhuman\`, or WithHuman-Personal-AppleSilicon.dmg below
+          - Windows: WithHuman-Personal-Windows.exe below (unsigned: SmartScreen warns the first time)
+          - Linux: WithHuman-Personal-Linux-x86_64.AppImage or -aarch64.AppImage (chmod +x, then run it)
 
           Built and signed in $GITHUB_REPOSITORY ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)."
           if gh release view "$TAG" -R "$CORE" >/dev/null 2>&1; then
@@ -89,11 +85,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.DISTRIBUTE_TOKEN }}
         run: |
-          arm=$(sha256sum "dist/WithHuman-Personal_${VERSION}_aarch64.dmg" | cut -d' ' -f1)
-          intel=$(sha256sum "dist/WithHuman-Personal_${VERSION}_x86_64.dmg" | cut -d' ' -f1)
+          sha=$(sha256sum dist/WithHuman-Personal-AppleSilicon.dmg | cut -d' ' -f1)
           git clone --quiet "https://x-access-token:${GH_TOKEN}@github.com/${TAP}.git" tap
           cd tap
-          sed -i -E "s/^  version \".*\"/  version \"$VERSION\"/; s/^  sha256 arm: \"[^\"]*\", intel: \"[^\"]*\"$/  sha256 arm: \"$arm\", intel: \"$intel\"/" Casks/withhuman.rb
+          sed -i -E "s/^  version \".*\"/  version \"$VERSION\"/; s/^  sha256 \"[^\"]*\"$/  sha256 \"$sha\"/" Casks/withhuman.rb
           if git diff --quiet; then echo "The cask is at $VERSION already"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -qam "withhuman $VERSION"
