@@ -33,7 +33,13 @@ jobs:
           $url = (Select-String -Path winget\*.installer.yaml -Pattern 'InstallerUrl:\s*(\S+)').Matches[0].Groups[1].Value
           Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\setup.exe"
           $p = Start-Process "$env:RUNNER_TEMP\setup.exe" -ArgumentList '/S' -PassThru
-          if ($p.WaitForExit(120000)) { "exited $($p.ExitCode)"; exit 0 }
+          if ($p.WaitForExit(120000)) {
+            "exited $($p.ExitCode)"
+            Get-ChildItem "$env:LOCALAPPDATA\WithHuman" -ErrorAction SilentlyContinue | Select-Object Name,Length | Out-String
+            Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHuman' -ErrorAction SilentlyContinue | Select-Object DisplayName,DisplayVersion,UninstallString | Out-String
+            Get-Process | Where-Object { $_.ProcessName -match 'withhuman|setup|msedgewebview' } | Select-Object Id,ProcessName | Out-String
+            exit 0
+          }
           "still running after 2 minutes"
           Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | Format-Table -AutoSize -Wrap | Out-String -Width 400
           Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Id,ProcessName,MainWindowTitle | Format-Table -AutoSize | Out-String -Width 400
@@ -51,10 +57,15 @@ jobs:
           name: screen
           path: ${{ runner.temp }}/screen.png
           if-no-files-found: ignore
-      - name: Install from the manifest
-        timeout-minutes: 10
+      - name: Install from the manifest, and see what it waits on
+        timeout-minutes: 8
         run: |
-          winget install --manifest winget --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
-          Get-ChildItem "$env:LOCALAPPDATA\WithHuman"
-          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHuman' | Select-Object DisplayName,DisplayVersion,Publisher
-          winget list --name WithHuman --accept-source-agreements --disable-interactivity
+          $log = "$env:RUNNER_TEMP\winget.log"
+          $p = Start-Process winget -ArgumentList 'install','--manifest','winget','--accept-package-agreements','--accept-source-agreements','--silent','--disable-interactivity','--verbose-logs','--log',$log -PassThru -NoNewWindow
+          if ($p.WaitForExit(180000)) { "winget exited $($p.ExitCode)" } else {
+            "winget still running after 3 minutes"
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -notmatch '^(svchost|conhost|RuntimeBroker|csrss|wininit|services|lsass|smss|dwm|fontdrvhost|winlogon|System|Idle|Registry|Memory Compression)' } | Select-Object ProcessId,ParentProcessId,Name,CommandLine | Format-Table -AutoSize -Wrap | Out-String -Width 400
+          }
+          Get-Content $log -Tail 60 -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:LOCALAPPDATA\WithHuman" -ErrorAction SilentlyContinue | Select-Object Name | Out-String
+          Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 60
