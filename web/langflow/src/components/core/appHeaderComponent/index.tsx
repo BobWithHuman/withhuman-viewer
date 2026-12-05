@@ -47,7 +47,7 @@ export default function AppHeader(): JSX.Element {
 
   return (
     <header
-      className={`z-10 flex h-[48px] w-full items-center justify-between border-b pr-5 pl-[80px] dark:bg-background`}
+      className={`z-10 grid h-[48px] w-full grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-3 border-b pr-5 pl-[80px] dark:bg-background`}
       data-testid="app-header"
       {...dragProps}
     >
@@ -62,14 +62,15 @@ export default function AppHeader(): JSX.Element {
         <CustomOrgSelector />
       </div>
 
-      {/* Middle Section */}
-      <div className="absolute left-1/2 -translate-x-1/2">
+      {/* Middle Section: its own column between the two sides, so a long name
+          truncates instead of running under them (and under Windows' menu bar). */}
+      <div className="min-w-0" data-testid="header_middle_section_wrapper">
         <FlowMenu />
       </div>
 
       {/* Right Section */}
       <div
-        className={`relative left-3 z-30 flex shrink-0 items-center gap-3`}
+        className={`relative left-3 z-30 flex shrink-0 items-center justify-self-end gap-3`}
         data-testid="header_right_section_wrapper"
       >
         {/* withhuman: no counts, notifications or separator; the engine menu only. */}
