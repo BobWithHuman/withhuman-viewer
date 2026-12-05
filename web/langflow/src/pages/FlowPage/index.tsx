@@ -45,6 +45,7 @@ import { saveBeforeLeaving } from "./save-before-leaving";
 import { SessionSidebar } from "@/withhuman/chrome/SessionSidebar";
 import { RecordPanel } from "@/withhuman/detail/RecordPanel";
 import { CanvasMark } from "@/withhuman/chrome/CanvasMark";
+import { TurnStrip } from "@/withhuman/chrome/TurnStrip";
 
 function FlowPageMainContent({
   flowId,
@@ -359,7 +360,9 @@ export default function FlowPage({ view }: { view?: boolean }): JSX.Element {
                           "rounded-xl m-2 mr-0",
                       )}
                     >
-                      <div className="h-full w-full">
+                      <div className="relative h-full w-full">
+                        {/* withhuman: a long session's turns over its canvas. */}
+                        <TurnStrip />
                         <FlowPageMainContent
                           flowId={id}
                           setIsLoading={setIsLoading}

@@ -116,13 +116,13 @@ export const MenuBar = memo((): JSX.Element => {
       open={openSettings && !isReadOnly && !WITHHUMAN_VIEW_ONLY}
       onOpenChange={(open) => setOpenSettings(open && !isReadOnly)}
     >
-      <PopoverAnchor>
+      <PopoverAnchor className="min-w-0 max-w-full">
         <div
-          className="relative flex w-full items-center justify-center gap-2"
+          className="relative flex min-w-0 max-w-full items-center justify-center gap-2"
           data-testid="menu_bar_wrapper"
         >
           <div
-            className="header-menu-bar hidden max-w-40 justify-end md:flex xl:max-w-full"
+            className="header-menu-bar hidden max-w-40 shrink-0 justify-end whitespace-nowrap md:flex xl:max-w-60"
             data-testid="menu_flow_bar"
             id="menu_flow_bar_navigation"
           >
@@ -166,7 +166,7 @@ export const MenuBar = memo((): JSX.Element => {
               unstyled
               aria-label={flowDetailsLabel}
               className={cn(
-                "group relative -mr-5 flex shrink-0 cursor-pointer items-center gap-2 rounded-md text-sm sm:whitespace-normal",
+                "group relative -mr-5 flex min-w-0 shrink cursor-pointer items-center gap-2 rounded-md text-sm sm:whitespace-normal",
                 headerTriggerFocusClass,
               )}
               data-testid="menu_bar_display"
@@ -181,7 +181,7 @@ export const MenuBar = memo((): JSX.Element => {
             >
               <span
                 ref={measureRef}
-                className="w-fit max-w-[35vw] truncate whitespace-pre text-mmd font-semibold sm:max-w-full sm:text-sm"
+                className="min-w-0 truncate whitespace-pre text-mmd font-semibold sm:text-sm"
                 aria-hidden="true"
                 data-testid="flow_name"
               >

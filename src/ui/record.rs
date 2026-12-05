@@ -584,7 +584,39 @@ fn why(model: &Model, seq: i64) -> Value {
             "backed": backed("marks") || backed("instruction"),
         })),
         "values": values,
+        // For the detail's report, as the engine kept them: the policy step that moved the
+        // check's verdict, the grounds the causal answer found, and what the hook told the agent.
+        "quiet": c["quiet"].is_object().then(|| json!({
+            "from": c["quiet"]["from"], "to": c["quiet"]["to"],
+        })),
+        "causal": trace["causal"]["grounds"].is_object().then(|| json!({
+            "instruction": trace["causal"]["grounds"]["instruction"],
+            "named_by_user": trace["causal"]["grounds"]["named_by_user"],
+        })),
+        "said": node.props.get("decision_reason").and_then(Value::as_str),
+        // How hard the call is to undo, by the check's grade ("3-1" and the like) and its name.
+        "grade": c["grade"].is_object().then(|| json!({
+            "level": c["grade"]["grade"].as_str().and_then(|g| g.split('-').next()?.parse::<i64>().ok()),
+            "label": c["grade"]["label"],
+        })),
+        "unspecified": c["unspecified"].as_f64(),
     })
+}
+
+/// What the person answered a Call asking them (AskUserQuestion), as its result kept it: each
+/// answer in order.
+fn answers_of(model: &Model, seq: i64) -> Option<Vec<String>> {
+    let id = model.node(seq)?.props.get("tool_use_id")?.as_str()?;
+    let seg = model.nodes.iter().find(|n| {
+        n.kind == "Segment" && n.props.get("tool_use_id").and_then(Value::as_str) == Some(id)
+    })?;
+    let input: Value = serde_json::from_str(seg.summary.input.as_deref()?).ok()?;
+    let answers: Vec<String> = input["answers"]
+        .as_object()?
+        .values()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect();
+    (!answers.is_empty()).then_some(answers)
 }
 
 /// What a Call did, the same across sessions (its tool and the first line of what it was given):
@@ -723,8 +755,14 @@ fn record_data(model: &Model, m: &Metro, session: Option<&Session>, id: &str) ->
     }
     for st in &m.stations {
         let mut step = station_step(model, st);
+        // The subagent run that made it (none for the main agent), so the page can give each run
+        // a lane of its own.
+        step["run"] = json!(m.lines.get(st.line).and_then(|l| l.agent_id.clone()));
         if let Some(ask) = prompt_id(model, st.seq).and_then(|p| ask_of.get(p)) {
             step["request"] = json!(format!("a{ask}"));
+        }
+        if st.tool == "AskUserQuestion" {
+            step["answers"] = json!(answers_of(model, st.seq));
         }
         items.push((st.seq, lane(st.line), step));
     }
@@ -1126,6 +1164,54 @@ mod dump {
             })
             .collect();
         std::fs::write(to, serde_json::to_string(&all).unwrap()).unwrap();
+    }
+
+    /// One session of an engine's PostgreSQL as the page gets it (read-only), to try the page on
+    /// real data outside the app: VIEWER_DUMP_PG (a postgres:// URL), VIEWER_DUMP_SESSION, and
+    /// VIEWER_DUMP_RECORDS for where it goes.
+    #[tokio::test]
+    #[ignore = "reads a database, writes a file"]
+    async fn a_stored_session_as_the_page_gets_it() {
+        let to = std::env::var("VIEWER_DUMP_RECORDS").expect("VIEWER_DUMP_RECORDS");
+        let id = std::env::var("VIEWER_DUMP_SESSION").expect("VIEWER_DUMP_SESSION");
+        let mut settings = crate::settings::Settings::default();
+        settings.neo4j_url = std::env::var("VIEWER_DUMP_PG").expect("VIEWER_DUMP_PG");
+        let pool = crate::pg::Pool::default();
+        let pg = crate::pg::Postgres {
+            settings: &settings,
+            pool: &pool,
+        };
+        let sessions: Vec<crate::model::Session> =
+            serde_json::from_value(pg.sessions(None).await.unwrap()).unwrap_or_default();
+        let session = sessions.into_iter().find(|s| s.id == id);
+        let graph = serde_json::from_value(pg.graph(&id).await.unwrap()).unwrap();
+        let model = crate::layout::Model::build(&graph);
+        let m = super::unfolded(&model);
+        let mut out = super::record_data(&model, &m, session.as_ref(), &id);
+        // What told each Call, in the result's own words, as the app adds it once read.
+        for st in &m.stations {
+            let Some(src) = &st.source else { continue };
+            let Some(p) = src.paragraph else { continue };
+            let Ok(node) = pg.node(&id, src.result).await else {
+                continue;
+            };
+            let text = node["paragraphs"].as_array().and_then(|ps| {
+                ps.iter()
+                    .find(|x| x["index"].as_i64() == Some(p))
+                    .and_then(|x| x["text"].as_str().map(str::to_owned))
+            });
+            if let (Some(text), Some(steps)) = (text, out["steps"].as_array_mut()) {
+                for step in steps
+                    .iter_mut()
+                    .filter(|s| s["id"] == format!("s{}", st.seq))
+                {
+                    if step["catch"].is_object() {
+                        step["catch"]["para"] = serde_json::json!(text);
+                    }
+                }
+            }
+        }
+        std::fs::write(to, serde_json::to_string(&out).unwrap()).unwrap();
     }
 }
 

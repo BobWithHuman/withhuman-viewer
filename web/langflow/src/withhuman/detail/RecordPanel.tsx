@@ -26,6 +26,8 @@ import { LOGO, actionOf, rowsOf } from "../flow/convert";
 import { type Hop, ONLY, type Only, TIE, TONE, type Way, clock, flagged, judgeLabel, opening, pct, toneOf, wayBack } from "./model";
 import { DEFAULT_W, type Tab, useRecordPanel } from "./store";
 import { Output } from "./text";
+import { isBig, loudCalls, subagentOf } from "../flow/turns";
+import { titleOf } from "./plain";
 
 /** The open session's record, while its canvas is the one shown. */
 export function useOpenRecord() {
@@ -398,7 +400,27 @@ function WayList({ way, find, go }: { way: Way; find: (id: string) => Step | und
   );
 }
 
+/** A long session's refused and held Calls one after another, as the text sheet steps through
+ * what it found: up, `i/n`, down. */
+function LoudStepper({ id }: { id: string }) {
+  const data = useOpenRecord();
+  const pickStep = useRecordPanel((x) => x.pickStep);
+  if (!data || !isBig(data)) return null;
+  const all = loudCalls(data);
+  if (!all.length) return null;
+  const at = all.indexOf(id);
+  const step = (by: number) => pickStep(all[at < 0 ? (by > 0 ? 0 : all.length - 1) : (at + by + all.length) % all.length]);
+  return (
+    <span className="flex shrink-0 items-center gap-0.5" data-testid="record-loud-stepper">
+      <Button variant="ghost" size="iconSm" className="h-6 w-6" onClick={() => step(-1)} aria-label={L("이전", "Previous")}><ForwardedIconComponent name="ChevronUp" className="h-3.5 w-3.5" /></Button>
+      <span className="px-0.5 text-xs tabular-nums text-muted-foreground">{at < 0 ? `–/${all.length}` : `${at + 1}/${all.length}`}</span>
+      <Button variant="ghost" size="iconSm" className="h-6 w-6" onClick={() => step(1)} aria-label={L("다음", "Next")}><ForwardedIconComponent name="ChevronDown" className="h-3.5 w-3.5" /></Button>
+    </span>
+  );
+}
+
 function StepView({ s, way, find, go, mode, led }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string; led: string[] }) {
+  const data = useOpenRecord();
   const tab = useRecordPanel((x) => x.tab);
   const setTab = useRecordPanel((x) => x.setTab);
   const back = useRecordPanel((x) => x.back);
@@ -419,8 +441,9 @@ function StepView({ s, way, find, go, mode, led }: { s: Step; way: Way; find: (i
         ) : (
           <KindTile s={s} size="md" />
         )}
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{call ? actionOf(s) : nameOf(s)}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{call ? (data ? titleOf(s, data.steps.slice(0, data.steps.indexOf(s))) : null) ?? actionOf(s) : nameOf(s)}</span>
         <VerdictBadge s={s} quiet />
+        <LoudStepper id={s.id} />
       </Header>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-3 pb-2 text-xs tabular-nums text-muted-foreground">
         <span className="font-mono">{call ? tool : term(s.type)}</span>
@@ -443,7 +466,7 @@ function StepView({ s, way, find, go, mode, led }: { s: Step; way: Way; find: (i
       </Tabs>
       <div ref={body} className="custom-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3" data-testid={`record-${shownTab}`}>
         {shownTab === "detail" ? (
-          call ? <CallBody s={s} way={way} find={find} go={go} mode={mode} led={led} /> : <DetailBody s={s} find={find} go={go} />
+          call ? <CallBody s={s} way={way} find={find} go={go} mode={mode} led={led} steps={data?.steps} who={data ? subagentOf(data, s.id) : null} /> :<DetailBody s={s} find={find} go={go} />
         ) : (
           <WayList way={way} find={find} go={go} />
         )}
@@ -512,7 +535,8 @@ export function RecordPanel() {
       data-testid="record-panel"
     >
       <ResizeHandle />
-      <CanvasLight conv={conv} data={data} node={innerNode} row={row} way={onPath ? way : null} />
+      {/* A picked step lights its way back on the canvas whichever tab is open (#169). */}
+      <CanvasLight conv={conv} data={data} node={innerNode} row={row} way={picked && way.ids.length ? way : null} />
       {st.view === "node" && st.node ? (
         <NodeView data={data} conv={conv} find={find} go={go} />
       ) : picked ? (

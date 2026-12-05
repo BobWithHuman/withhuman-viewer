@@ -81,7 +81,7 @@ export function Changes({ changes }: { changes: Change[] }) {
 }
 
 /** A text kept whole but folded: a Call's arguments as the agent gave them, a long command. */
-export function Folded({ text, label }: { text: string; label: string }) {
+export function Folded({ text, label, children }: { text?: string; label: string; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="overflow-hidden rounded-md border border-border">
@@ -89,7 +89,7 @@ export function Folded({ text, label }: { text: string; label: string }) {
         <ForwardedIconComponent name={open ? "ChevronDown" : "ChevronRight"} className="h-3.5 w-3.5" />
         {label}
       </button>
-      {open && <pre className="m-0 max-h-[360px] overflow-auto whitespace-pre-wrap px-2.5 py-2 font-mono text-[12px] [overflow-wrap:anywhere]">{text}</pre>}
+      {open && (children ? <div className="px-2.5 py-2">{children}</div> : <pre className="m-0 max-h-[360px] overflow-auto whitespace-pre-wrap px-2.5 py-2 font-mono text-[12px] [overflow-wrap:anywhere]">{text}</pre>)}
     </div>
   );
 }

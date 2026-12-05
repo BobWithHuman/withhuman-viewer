@@ -16,6 +16,7 @@ import { current, embedded, subscribe } from "../bridge";
 import { useRecordPanel } from "../detail/store";
 import { router } from "../router";
 import { openFlow, sessions, settle, wasAsked } from "./sessions";
+import { isBig, turnOfStep, useTurn } from "./turns";
 
 const signature = (v: unknown) => JSON.stringify(v);
 
@@ -69,6 +70,25 @@ subscribe(() => {
     return;
   }
   if (id && useFlowsManagerStore.getState().currentFlowId === id) applyInPlace();
+});
+
+// A long session's turn changed (the turn picker, or a step of another turn picked): its canvas
+// in place, then the picked step framed if it is in it, else the whole turn.
+useTurn.subscribe((next, prev) => {
+  if (next.turn === prev.turn || next.session !== prev.session || !next.session) return;
+  if (useFlowsManagerStore.getState().currentFlowId !== next.session) return;
+  applyInPlace();
+  const picked = useRecordPanel.getState().picked;
+  const rec = current().record;
+  const inTurn = !!picked && !!rec && turnOfStep(rec, picked) === next.turn;
+  window.setTimeout(() => useFlowStore.getState().requestFitView(() => { if (inTurn) useRecordPanel.getState().bring([picked!]); }), 0);
+});
+// A step of another turn picked (the stepper, the timeline): that turn shown.
+useRecordPanel.subscribe((next, prev) => {
+  const rec = current().record;
+  if (!rec || next.picked === prev.picked || !next.picked || !isBig(rec)) return;
+  const t = turnOfStep(rec, next.picked);
+  if (t && t !== useTurn.getState().turn) useTurn.getState().pick(t);
 });
 
 // A session's canvas opened: remember its graph, open the record panel on its focus (else its
