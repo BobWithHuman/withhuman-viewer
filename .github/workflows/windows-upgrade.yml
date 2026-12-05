@@ -1,0 +1,82 @@
+name: Windows upgrade
+
+# The personal app's Windows installer over the last release's: WithHuman Dev (before 1.0.4)
+# is taken away and one WithHuman is left, the engine's folder kept. Runs when the installer's
+# settings change.
+on:
+  pull_request:
+    paths:
+      - scripts/package-windows.sh
+      - scripts/windows/**
+      - .github/workflows/windows-upgrade.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    name: Install over WithHuman Dev
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install WithHuman Dev (1.0.3)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.3 -R BobWithHuman/withhuman-core -p WithHuman-Personal-Windows.exe -D old
+          ./old/WithHuman-Personal-Windows.exe //S
+          old="$LOCALAPPDATA/WithHuman Dev"
+          for _ in $(seq 1 60); do [ -f "$old/withhuman-viewer.exe" ] && break; sleep 2; done
+          ls "$old"
+          reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHuman Dev' //v DisplayName
+          # The engine's folder and something in it that must outlive the upgrade.
+          mkdir -p "$APPDATA/WithHuman/engine"
+          echo kept > "$APPDATA/WithHuman/engine/upgrade-marker"
+          # The old app running, as on a machine where it is open.
+          ("$old/withhuman-viewer.exe" > /dev/null 2>&1 &)
+          sleep 5
+          tasklist | grep -i withhuman || true
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: personal
+
+      - name: Install cargo-packager
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-packager@0.11.8
+
+      - name: Package the new installer
+        run: scripts/package-windows.sh personal
+
+      - name: Install it over WithHuman Dev
+        run: |
+          installer=$(ls dist/WithHuman-Personal_*_x64-setup.exe)
+          "./$installer" //S
+          new="$LOCALAPPDATA/WithHuman"
+          for _ in $(seq 1 60); do [ -f "$new/withhuman-viewer.exe" ] && break; sleep 2; done
+
+      - name: One WithHuman is left
+        run: |
+          set -x
+          test -f "$LOCALAPPDATA/WithHuman/withhuman-viewer.exe"
+          test -f "$LOCALAPPDATA/WithHuman/withhuman-local.exe"
+          test ! -e "$LOCALAPPDATA/WithHuman Dev"
+          reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHuman' //v DisplayName
+          ! reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHuman Dev' 2>/dev/null
+          start="$APPDATA/Microsoft/Windows/Start Menu/Programs"
+          find "$start" -iname '*withhuman*'
+          test -z "$(find "$start" -iname 'WithHuman Dev*')"
+          test -n "$(find "$start" -iname 'WithHuman.lnk')"
+          test "$(cat "$APPDATA/WithHuman/engine/upgrade-marker")" = kept

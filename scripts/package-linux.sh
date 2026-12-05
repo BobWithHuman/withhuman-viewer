@@ -31,7 +31,7 @@ trap 'rm -f "$config"' EXIT
 cat > "$config" <<JSON
 {
   "name": "withhuman-viewer",
-  "productName": "WithHuman Personal",
+  "productName": "WithHuman",
   "version": "$version",
   "identifier": "dev.withhuman.personal",
   "description": "WithHuman personal app",
@@ -51,6 +51,16 @@ cat > "$config" <<JSON
   "deb": { "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "python3"] }
 }
 JSON
+# cargo-packager fetches AppRun with mode 0764 and copies it into the AppDir as it is (0744 after
+# the umask); appimagetool then refuses an AppRun the people who run the AppImage cannot execute.
+# Fetched here first at 0755: cargo-packager uses a file already in its cache.
+tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+mkdir -p "$tools"
+if [ ! -s "$tools/AppRun-$arch" ]; then
+  curl -fsSL --retry 5 -o "$tools/AppRun-$arch" \
+    "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
+fi
+chmod 755 "$tools/AppRun-$arch"
 cargo packager --release --config "$config"
 # The packages under the personal app's own name, as the Mac's and Windows' files are.
 appimage=$(ls dist/*.AppImage | head -1)
