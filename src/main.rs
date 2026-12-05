@@ -74,9 +74,15 @@ fn main() {
     // The developer's own engine runs whenever the app is open, and after it on a Mac.
     #[cfg(not(feature = "admin"))]
     // Unless the person turned it off (menu bar or 엔진 menu): then it waits for them.
-    if backend.settings().engine == settings::Engine::Own && !own::paused() {
+    if backend.settings().engine == settings::Engine::Own {
         std::thread::spawn(|| {
-            if let Err(e) = own::ensure_started() {
+            // The http hooks follow the switch, whichever app version turned it.
+            let done = if own::paused() {
+                own::set_aside_http_hooks()
+            } else {
+                own::ensure_started().and(own::put_back_http_hooks())
+            };
+            if let Err(e) = done {
                 eprintln!("withhuman engine: {e}");
             }
         });
