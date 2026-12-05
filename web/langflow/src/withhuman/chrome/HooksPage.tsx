@@ -13,6 +13,7 @@ import SettingsPageHeader from "@/pages/SettingsPage/components/SettingsPageHead
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { type HooksData, type Scope, send as sendUp, useWithHuman } from "../bridge";
 import { AgentIcon } from "./agent-icon";
+import { stalled, TrustButton, TrustChip } from "./codex-trust";
 import { Dot, Loading, Note, Row, Section, Spin, useAppPage } from "./settings-parts";
 
 const send = (m: Record<string, unknown>) => sendUp({ page: "hooks", ...m });
@@ -36,8 +37,9 @@ const baseName = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
 
 function Machine({ d }: { d: HooksData }) {
   const h = d.health;
-  const state = d.record?.stopped ? L("단말 차단", "Device blocked") : d.installs.length ? L("보호됨", "Protected") : L("훅 없음", "No hooks");
-  const tone = d.record?.stopped ? "errorStatic" : d.installs.length ? "successStatic" : "secondaryStatic";
+  const trust = d.installs.some(stalled);
+  const state = d.record?.stopped ? L("단말 차단", "Device blocked") : trust ? L("신뢰 필요", "Trust needed") : d.installs.length ? L("보호됨", "Protected") : L("훅 없음", "No hooks");
+  const tone = d.record?.stopped || trust ? "errorStatic" : d.installs.length ? "successStatic" : "secondaryStatic";
   return (
     <Section
       title={L("이 기기", "This device")}
@@ -188,10 +190,13 @@ function Installs({ d }: { d: HooksData }) {
             icon={<AgentIcon kind={i.agent} />}
             label={i.agent_name}
             chip={
-              <Badge variant="secondaryStatic" size="tag" className="gap-1">
-                <ForwardedIconComponent name={s.icon} className="h-3 w-3" />
-                {s.label}
-              </Badge>
+              <span className="flex items-center gap-1">
+                <Badge variant="secondaryStatic" size="tag" className="gap-1">
+                  <ForwardedIconComponent name={s.icon} className="h-3 w-3" />
+                  {s.label}
+                </Badge>
+                <TrustChip i={i} />
+              </span>
             }
             sub={
               <span className="font-mono" title={i.file}>
@@ -202,9 +207,12 @@ function Installs({ d }: { d: HooksData }) {
               d.busy === i.file ? (
                 <Spin />
               ) : (
-                <Button variant="ghost" size="md" className="text-destructive" disabled={!!d.busy} onClick={() => send({ do: "remove", file: i.file })}>
-                  {L("제거", "Remove")}
-                </Button>
+                <span className="flex items-center gap-1">
+                  <TrustButton i={i} busy={d.busy} />
+                  <Button variant="ghost" size="md" className="text-destructive" disabled={!!d.busy} onClick={() => send({ do: "remove", file: i.file })}>
+                    {L("제거", "Remove")}
+                  </Button>
+                </span>
               )
             }
           />

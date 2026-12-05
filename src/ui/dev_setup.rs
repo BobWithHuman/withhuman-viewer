@@ -8,12 +8,33 @@ use dioxus::prelude::*;
 
 use super::AppState;
 use crate::api::Backend;
+use crate::codex::Trust;
 use crate::hooks::{self, Scope};
 use serde_json::{Value, json};
 
 /// Whether hooks for `server` report to the app's own engine on this machine.
 pub fn own_engine(server: &str) -> bool {
     server.trim().trim_end_matches('/') == crate::own::collector_url()
+}
+
+/// Where Codex's setup is: its hooks file and, for a project's, the folder.
+fn codex_place(install: &hooks::Install) -> Option<(PathBuf, Option<PathBuf>)> {
+    if install.agent != hooks::Agent::Codex {
+        return None;
+    }
+    let folder = match &install.at {
+        hooks::Where::Folder(f) => Some(f.clone()),
+        _ => None,
+    };
+    Some((install.file.clone(), folder))
+}
+
+/// What an install ended with, said: Codex's hooks not run yet say so.
+fn installed_note(done: &hooks::Done) -> (bool, String) {
+    match done.trust.and_then(Trust::after_install) {
+        Some((ok, text)) => (ok, text.into()),
+        None => (true, "설치됨".into()),
+    }
 }
 
 /// The hooks' own page, drawn by the console page (`web/console`, `pages/hooks.tsx`) in its frame: the
@@ -35,6 +56,25 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
     let found = use_memo(move || {
         let _ = looked();
         hooks::installed(&state.prefs.read().hook_folders)
+    });
+    // Whether Codex runs each of its setups' hooks, by hooks file: asked of Codex, which takes a
+    // moment, so after the list is drawn.
+    let trust = use_resource(move || {
+        let places: Vec<(PathBuf, Option<PathBuf>)> =
+            found().iter().filter_map(codex_place).collect();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                places
+                    .into_iter()
+                    .map(|(file, folder)| {
+                        let t = crate::codex::status(&file, folder.as_deref());
+                        (file.display().to_string(), t)
+                    })
+                    .collect::<std::collections::HashMap<String, Trust>>()
+            })
+            .await
+            .unwrap_or_default()
+        }
     });
     let machine = use_hook(hooks::this_machine);
     let agents = use_hook(|| hooks::Agent::ALL.to_vec());
@@ -85,7 +125,13 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                     hooks::Where::Folder(f) => ("folder", f.display().to_string()),
                     hooks::Where::Profile => ("profile", i.file.display().to_string()),
                 };
-                json!({"agent": i.agent.kind(), "agent_name": i.agent.name(), "at": at, "place": place, "file": i.file.display().to_string(), "engine": i.engine, "installed_at": i.at_ms, "removable": true})
+                let file = i.file.display().to_string();
+                let trust = trust
+                    .read()
+                    .as_ref()
+                    .and_then(|t| t.get(&file))
+                    .map(|t| t.key());
+                json!({"agent": i.agent.kind(), "agent_name": i.agent.name(), "at": at, "place": place, "file": file, "engine": i.engine, "installed_at": i.at_ms, "removable": true, "trust": trust})
             })
             .collect();
         json!({
@@ -194,7 +240,7 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                             }
                             note.set(Some(match done {
                                 // The machine's ID shows in its card above.
-                                Ok(_) => (true, "설치됨".into()),
+                                Ok(done) => installed_note(&done),
                                 Err(e) => (false, e),
                             }));
                             busy.set(None);
@@ -291,6 +337,7 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                         note.set(None);
                         spawn(async move {
                             let mut failed = Vec::new();
+                            let mut waiting = None;
                             for agent in agents {
                                 let (server, into) = (server.clone(), at.clone());
                                 let claude_into = claude_at.clone();
@@ -323,7 +370,18 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                                 .map_err(|e| e.to_string())
                                 .and_then(|r| r);
                                 match done {
-                                    Ok(_) => {
+                                    Ok(done) => {
+                                        match installed_note(&done) {
+                                            (false, text) => {
+                                                failed.push(format!("{} · {text}", agent.name()))
+                                            }
+                                            (true, text)
+                                                if done.trust.is_some_and(|t| t != Trust::Runs) =>
+                                            {
+                                                waiting = Some(text)
+                                            }
+                                            _ => {}
+                                        }
                                         let kept = if agent == hooks::Agent::Claude {
                                             claude_at.as_ref()
                                         } else {
@@ -342,11 +400,40 @@ pub fn HookPage(#[props(default)] inline: bool) -> Element {
                                 looked += 1;
                             }
                             note.set(Some(if failed.is_empty() {
-                                (true, "설치됨".into())
+                                (true, waiting.unwrap_or_else(|| "설치됨".into()))
                             } else {
                                 (false, failed.join(" / "))
                             }));
                             busy.set(None);
+                        });
+                    }
+                    // Codex's hooks trusted again: after Codex said they changed, or the trust
+                    // at install could not be done.
+                    Some("trust") => {
+                        note_at.set("setup");
+                        let file = m["file"].as_str().unwrap_or_default().to_owned();
+                        let Some((path, folder)) = found
+                            .peek()
+                            .iter()
+                            .find(|i| i.file.display().to_string() == file)
+                            .and_then(codex_place)
+                        else {
+                            continue;
+                        };
+                        busy.set(Some(file));
+                        note.set(None);
+                        spawn(async move {
+                            let t = tokio::task::spawn_blocking(move || {
+                                crate::codex::trust(&path, folder.as_deref())
+                            })
+                            .await
+                            .unwrap_or(Trust::Unknown);
+                            note.set(Some(match t.after_install() {
+                                Some((ok, text)) => (ok, text.into()),
+                                None => (true, crate::lang::t("신뢰됨", "Trusted").into()),
+                            }));
+                            busy.set(None);
+                            looked += 1;
                         });
                     }
                     Some("remove_agent") => {

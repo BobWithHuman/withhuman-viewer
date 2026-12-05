@@ -270,13 +270,18 @@ pub fn rehearsal() -> bool {
 /// What a rehearsed setup ends with, after the moment a real one takes.
 fn rehearsed() -> Result<Done, String> {
     std::thread::sleep(std::time::Duration::from_millis(700));
-    Ok(Done { client_id: None })
+    Ok(Done {
+        client_id: None,
+        trust: None,
+    })
 }
 
-/// What a setup ended with: the device's client ID, when it printed one.
+/// What a setup ended with: the device's client ID, when it printed one, and Codex's trust in
+/// the hooks put in for it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Done {
     pub client_id: Option<String>,
+    pub trust: Option<crate::codex::Trust>,
 }
 
 /// A program to run, with no console window flashing up for it on Windows.
@@ -341,7 +346,7 @@ pub fn outside_appimage(command: &mut Command) {
 /// `PATH` for the setup, which runs agents' own commands (`openclaw plugins install`, `hermes
 /// plugins enable`): an app opened from the Finder gets a short one, without the folders those
 /// commands are installed in, so they are added after it.
-fn agent_path() -> std::ffi::OsString {
+pub(crate) fn agent_path() -> std::ffi::OsString {
     let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
     let mut dirs: Vec<PathBuf> =
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
@@ -579,13 +584,15 @@ pub fn run(
     let out = setup(&args, scope == Scope::Device)?;
     Ok(Done {
         client_id: client_id(&out),
+        trust: None,
     })
 }
 
 /// Sets up an agent other than Claude Code, or takes its setup out (`uninstall`): in `folder`
 /// for one set up per project folder, in the user's own profile of it otherwise. Blocks while the
 /// setup runs. Its hooks deny while the engine is away: only Claude Code's setup of every folder
-/// may let calls go on.
+/// may let calls go on. Codex's hooks are trusted in Codex once in: installing them here is the
+/// user's yes to them.
 pub fn run_agent(
     agent: Agent,
     folder: Option<&Path>,
@@ -598,8 +605,18 @@ pub fn run_agent(
     }
     let args = agent_arguments(agent, folder, server, key, uninstall)?;
     let out = setup(&args, false)?;
+    let trust = (agent == Agent::Codex && !uninstall)
+        .then(|| {
+            let file = match folder {
+                Some(folder) => agent.folder_file(folder),
+                None => crate::codex::home()?.join("hooks.json"),
+            };
+            Some(crate::codex::trust(&file, folder))
+        })
+        .flatten();
     Ok(Done {
         client_id: client_id(&out),
+        trust,
     })
 }
 
@@ -1095,7 +1112,11 @@ fn found_profile(agent: Agent) -> Option<Install> {
 
 /// The user's setup of an agent for every folder, in its own settings in the home.
 fn found_user(agent: Agent) -> Option<Install> {
-    let file = dirs::home_dir()?.join(agent.user_file()?);
+    // Codex's is in its home, which `CODEX_HOME` may move (the setup writes it there).
+    let file = match agent {
+        Agent::Codex => crate::codex::home()?.join("hooks.json"),
+        _ => dirs::home_dir()?.join(agent.user_file()?),
+    };
     let text = std::fs::read_to_string(&file).ok()?;
     if !text.contains("withhuman") {
         return None;

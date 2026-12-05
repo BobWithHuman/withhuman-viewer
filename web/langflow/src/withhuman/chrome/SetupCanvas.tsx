@@ -19,6 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { useCustomNavigate } from "@/customization/hooks/use-custom-navigate";
 import { type EngineData, type HookAgent, type HooksData, send, useWithHuman } from "../bridge";
 import { AGENT_ICON } from "./agent-icon";
+import { stalled, TrustButton, TrustChip, waiting } from "./codex-trust";
 import { type Mode, MODES, modeOf } from "./mode";
 import { Spin } from "./settings-parts";
 import { Board, GAP, Head, Line, ModeTabs, node, On, Part, PART, PartState, wire, X } from "./setup-parts";
@@ -34,6 +35,14 @@ const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
 function picture(h: HooksData, g: EngineData) {
   const agents = h.agents.filter(here);
   const count = (kind: string) => h.installs.filter((i) => i.agent === kind).length;
+  // An agent whose hooks are in but not run (Codex's, not trusted in it) sends nothing on.
+  const runs = (kind: string) => count(kind) > 0 && !h.installs.some((i) => i.agent === kind && stalled(i));
+  const word = (kind: string) => {
+    const mine = h.installs.filter((i) => i.agent === kind);
+    if (mine.some(stalled)) return { label: L("신뢰 필요", "Trust needed"), tone: "deny" as const };
+    if (mine.some(waiting)) return { label: L("폴더 신뢰 대기", "Folder trust pending"), tone: "review" as const };
+    return undefined;
+  };
   const up = g.parts.filter((p) => p.up).length;
   const all = up === g.parts.length;
   const mode = MODES.find((m) => m.value === modeOf(g.mode))!;
@@ -46,14 +55,14 @@ function picture(h: HooksData, g: EngineData) {
       return node(
         `agent:${a.kind}`, a.name, AGENT_ICON[a.kind] ?? "Bot", X, i * GAP,
         n ? [{ k: L("범위", "Scope"), v: where.join(" · ") }] : [{ k: L("범위", "Scope"), v: a.per_profile ? L("프로필", "Profile") : L("모든 폴더 · 폴더", "All folders · folders") }],
-        L("훅", "Hooks"), L("이벤트", "Events"), n ? undefined : { label: L("꺼짐", "Off"), tone: "caution" },
+        L("훅", "Hooks"), L("이벤트", "Events"), n ? word(a.kind) : { label: L("꺼짐", "Off"), tone: "caution" },
       );
     }),
     node("engine", L("이 기기 엔진", "This Mac's engine"), "ShieldCheck", 2 * X, mid, [{ k: L("동작", "Mode"), v: mode.label }, { k: L("판정", "Verdict"), v: g.jev ? "Jev" : L("이 기기 규칙", "This device's rules") }], L("이벤트", "Events"), L("질문", "Asks"), all ? undefined : { label: `${g.parts.length - up}곳 멈춤`, tone: "deny" }),
     node("jev", "Jev", "Sparkles", 3 * X, mid, [{ k: L("모델", "Model"), v: g.model }, { k: L("키", "Key"), v: g.has_key ? L("저장됨", "Saved") : L("없음", "None") }], L("질문", "Asks"), null, !g.jev ? { label: L("꺼짐", "Off"), tone: "caution" } : !g.has_key ? { label: L("키 없음", "No key"), tone: "review" } : undefined),
   ];
   const edges: Edge[] = [
-    ...agents.flatMap((a) => [wire("mac", `agent:${a.kind}`, count(a.kind) > 0), wire(`agent:${a.kind}`, "engine", count(a.kind) > 0 && all)]),
+    ...agents.flatMap((a) => [wire("mac", `agent:${a.kind}`, count(a.kind) > 0), wire(`agent:${a.kind}`, "engine", runs(a.kind) && all)]),
     wire("engine", "jev", g.jev && g.has_key && all),
   ];
   const dim = [...agents.filter((a) => !count(a.kind)).map((a) => `agent:${a.kind}`), ...(g.jev ? [] : ["jev"])];
@@ -66,7 +75,7 @@ function MacPanel({ h }: { h: HooksData }) {
   const ok = !!h.health?.ok;
   return (
     <>
-      <Head icon="Laptop" name={h.machine.name} chip={<On on={h.installs.length > 0} yes={L("보호됨", "Protected")} no={L("훅 없음", "No hooks")} />} />
+      <Head icon="Laptop" name={h.machine.name} chip={h.installs.some(stalled) ? <Badge variant="errorStatic" size="tag">{L("신뢰 필요", "Trust needed")}</Badge> : <On on={h.installs.length > 0} yes={L("보호됨", "Protected")} no={L("훅 없음", "No hooks")} />} />
       <Separator />
       <Part label={L("기기", "Device")}>
         <Line k="OS" v={h.machine.os} />
@@ -95,11 +104,15 @@ function Where({ h, i, agent }: { h: HooksData; i: HooksData["installs"][number]
     <div className="flex items-center gap-2.5 rounded-md border border-border px-2.5 py-2" data-testid={`where-${i.agent}`}>
       <ForwardedIconComponent name={icon} className="h-4 w-4 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium">{name}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-sm font-medium">{name}</span>
+          <TrustChip i={i} />
+        </span>
         <span className="truncate font-mono text-[11px] text-muted-foreground" title={sub}>
           {sub}
         </span>
       </div>
+      {h.busy !== i.file && <TrustButton i={i} busy={h.busy} size="xs" />}
       {i.removable && (
         h.busy === i.file ? <Spin /> : (
           <Button variant="ghost" size="iconSm" className="h-6 w-6 shrink-0" aria-label={L("빼기", "Remove")} disabled={!!h.busy} onClick={() => hooks({ do: "remove", file: i.file })}>
