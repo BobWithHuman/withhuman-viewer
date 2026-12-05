@@ -65,7 +65,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.DISTRIBUTE_TOKEN }}
         run: |
-          engine=$(tr -d '[:space:]' < engine.ref)
+          # engine.ref may name a tag (v1.0.5 on): the release's target is the commit it names.
+          engine=$(gh api "repos/$CORE/commits/$(tr -d '[:space:]' < engine.ref)" --jq .sha)
           notes="WithHuman $VERSION: the personal app with this engine inside (withhuman-core ${engine:0:7}).
 
           - macOS (Apple silicon): \`brew install --cask bobwithhuman/tap/withhuman\`, or WithHuman-Personal-AppleSilicon.dmg below
