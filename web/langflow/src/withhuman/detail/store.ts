@@ -7,6 +7,7 @@ import { create } from "zustand";
 import type { RecordData } from "../types";
 import { embedded } from "../bridge";
 import { type Only, opening } from "./model";
+import { isBig, openingOf } from "../flow/turns";
 
 export type View = "timeline" | "node" | "step";
 export type Tab = "detail" | "path";
@@ -66,7 +67,7 @@ export const useRecordPanel = create<State>((set, get) => ({
   want: null,
 
   start: (data) => {
-    const first = opening(data);
+    const first = isBig(data) ? openingOf(data) : opening(data);
     set({
       session: data.session.id,
       view: first ? "step" : "timeline",

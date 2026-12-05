@@ -56,6 +56,8 @@ export interface Step {
   input?: string | null;
   /** Laid out above (-1) or below (1) the main line, for a fork. */
   lane?: number;
+  /** The subagent run that made the Call (its agent ID); none for the main agent. */
+  run?: string | null;
   detail: [string, string][];
   /** A text box: the prompt, the arguments, the result. `mark` is the part to show as the problem. */
   text?: { label: string; body: string; mark?: string };
@@ -63,6 +65,8 @@ export interface Step {
   /** A Call's own turn: the prompt step of the Request sharing its prompt_id, as the engine tied
    *  them (a subagent's Calls too). */
   request?: string;
+  /** What the person answered, for a Call that asked them (AskUserQuestion). */
+  answers?: string[] | null;
 }
 
 /** Where a value came from: the person's prompt, a tool result's paragraph (by the Call whose
@@ -87,6 +91,16 @@ export interface Why {
   target?: { from_result?: number | null; unchosen?: number | null } | null;
   part?: { score?: number | null; backed: boolean } | null;
   values: Origin[];
+  /** The policy step that moved the check's verdict, from and to. */
+  quiet?: { from?: string | null; to?: string | null } | null;
+  /** The grounds the causal answer found: an instruction behind it, its target named by the user. */
+  causal?: { instruction?: boolean | null; named_by_user?: boolean | null } | null;
+  /** What the hook told the agent with the verdict. */
+  said?: string | null;
+  /** How hard the call is to undo: 0 a read, up to 3 not at all; and the check's name for it. */
+  grade?: { level?: number | null; label?: string | null } | null;
+  /** How much of what the call does no one specified. */
+  unspecified?: number | null;
 }
 
 export interface Session {

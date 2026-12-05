@@ -11,6 +11,8 @@ import type { RecordData, Step } from "../types";
 import type { Body, BodyRow, Reason } from "./body";
 import { TINT_LINE } from "./tint";
 import { L, term } from "../i18n/lang";
+import { isBig, isCall as callStep, lanesOf, loud as loudStep, turnFor, turnsOf } from "./turns";
+import { argRowsOf, tailOf, titleOf } from "../detail/plain";
 
 type Json = any;
 
@@ -188,6 +190,11 @@ export type Converted = { flow: Json; focusNode: string | null; nodeOf: Map<stri
 
 /** The session as a Langflow flow (`GET flows/<id>`). */
 export function toFlow(data: RecordData, meta: Json): Converted {
+  // A long session: one turn at a time, a lane per agent.
+  if (isBig(data)) {
+    const turn = turnFor(data);
+    if (turn) return toLanes(data, turn, meta);
+  }
   return toMap(data, meta);
 }
 
@@ -538,7 +545,8 @@ function argName(tool: string): string {
 
 export function rowsOf(s: Step): BodyRow[] {
   const body = s.text?.body?.trim();
-  if (!body) return s.inside ? [{ k: L("호출", "Calls"), v: s.inside.join(" · ") }] : [];
+  // An MCP Call keeps its arguments as `input` only: its short values under plain names.
+  if (!body) return s.inside ? [{ k: L("호출", "Calls"), v: s.inside.join(" · ") }] : /^MCP/.test(s.type) && s.input ? argRowsOf(s).filter((r) => r.k !== L("버전", "Version") && r.k !== L("링크", "Link")).map((r) => ({ ...r, v: r.k === L("파일", "File") ? tailOf(r.v) : r.v })) : [];
   try {
     const args = JSON.parse(body);
     if (args && typeof args === "object" && !Array.isArray(args))
@@ -618,9 +626,12 @@ export function cautionOf(s: Step): Reason | undefined {
 
 const judgeName = (s: Step) => (s.judge?.worst && WORST_NAME[s.judge.worst]) || (s.judge?.asked && term(s.judge.asked)) || L("판정", "Verdict");
 
-function toMap(data: RecordData, meta: Json): Converted {
+/** Where the decorated nodes go, given how tall each is. */
+type Layout = (nodes: Json[], height: (n: Json) => number) => void;
+
+function toMap(data: RecordData, meta: Json, made?: Converted, layout?: Layout): Converted {
   ensureMarks();
-  const base = toTree(data, meta);
+  const base = made ?? toTree(data, meta);
   const step = new Map(data.steps.map((s) => [s.id, s]));
   const stepOfNode = new Map<string, string>();
   for (const [sid, nid] of base.nodeOf) if (!stepOfNode.has(nid) && step.get(sid)?.kind !== "result") stepOfNode.set(nid, sid);
@@ -690,7 +701,7 @@ function toMap(data: RecordData, meta: Json): Converted {
         if (names.length > FOLD_SHOWN) rows.push({ k: "", v: `+${names.length - FOLD_SHOWN}` });
         n.data.withhuman = { small: true, body: { rows } };
       } else {
-        node.display_name = actionOf(s);
+        node.display_name = titleOf(s, data.steps.slice(0, data.steps.indexOf(s))) ?? actionOf(s);
         node.icon = logo ?? "Wrench";
         n.data.withhuman = { small: true, reason: cautionOf(s) };
       }
@@ -700,7 +711,7 @@ function toMap(data: RecordData, meta: Json): Converted {
         `${sel} [data-testid^="title-"] { font-size: 13px !important; font-weight: 500 !important; color: hsl(var(--foreground)) !important; }`,
       );
     } else {
-      node.display_name = actionOf(s);
+      node.display_name = titleOf(s, data.steps.slice(0, data.steps.indexOf(s))) ?? actionOf(s);
       const logo = s.svc ? LOGO[s.svc] : undefined;
       node.icon = logo ?? (s.kind === "group" ? "Layers" : "Wrench");
       const res = resultOf(s.id);
@@ -754,6 +765,10 @@ function toMap(data: RecordData, meta: Json): Converted {
     if (n.data.withhuman?.small) return 61 + 12 + (n.data.withhuman.body?.rows?.length ?? 0) * 22;
     return 61 + 10 + (b?.rows?.length ?? 0) * 24 + (b?.quote ? Math.min(280, (Math.ceil(b.quote.text.length / 34) + (b.quote.text.match(/\n/g)?.length ?? 0)) * 22) + 34 : 0) + n.data.node.outputs.length * 12 + 24;
   };
+  if (layout) {
+    layout(nodes, H);
+    return base;
+  }
   // One row each, in the order they happened (toTree's y), as tall as each node is.
   {
     let y = 0;
@@ -763,4 +778,233 @@ function toMap(data: RecordData, meta: Json): Converted {
     }
   }
   return base;
+}
+
+// --- a long session: one turn, a lane per agent (draft) -------------------------------------
+// The turn picked (flow/turns.ts) alone. Its prompt on top; under it a lane per agent, the main
+// agent's first, then each subagent run's, framed by a Langflow note named for the task the
+// main agent gave it and headed by the Agent call that started it. In a lane, refused and held
+// Calls (and the Calls the instruction they followed came from) are drawn full size; every run
+// of quiet Calls between them is one small node, `호출 N` with the first few named, as the
+// one-column canvas folds them.
+
+const LANE_GAP = 72;
+const LANE_X = (i: number) => i * (W + LANE_GAP);
+/** Room above a lane's first node for its note's name. */
+const LANE_HEAD = 56;
+
+type Item = { steps: string[]; open: boolean };
+
+function toLanes(data: RecordData, turnId: string, meta: Json): Converted {
+  ensureMarks();
+  const step = new Map(data.steps.map((s) => [s.id, s]));
+  const turn = turnsOf(data).find((t) => t.id === turnId)!;
+  const prompt = step.get(turnId)!;
+  // The main agent's lane only when it did more than start subagents.
+  const lanes = lanesOf(data, turn).filter((l) => l.run || l.steps.length);
+  const inTurn = new Set(turn.steps);
+  const callOf = (id: string) => (step.get(id)?.kind === "result" ? data.links.find(([, b]) => b === id)?.[0] ?? id : id);
+  const resultOf = (id: string) => data.links.find(([a, b]) => a === id && step.get(b)?.kind === "result")?.[1];
+
+  // Full size: a refused or held Call, and the Calls back along the instruction it followed.
+  const open = new Set<string>();
+  for (const id of turn.steps) {
+    const s = step.get(id);
+    if (!s || !callStep(s) || !loudStep(s)) continue;
+    open.add(id);
+    let at = id;
+    for (let i = 0; i < 8; i++) {
+      const c = data.causes.find(([, b]) => b === at);
+      const from = c ? callOf(c[0]) : null;
+      if (!from || !inTurn.has(from) || open.has(from)) break;
+      open.add(from);
+      at = from;
+    }
+  }
+  // Each lane: its head, then full-size Calls and the runs of quiet ones between them.
+  const itemsOf = lanes.map((lane) => {
+    const items: Item[] = [];
+    for (const id of lane.steps) {
+      const last = items[items.length - 1];
+      if (open.has(id)) items.push({ steps: [id], open: true });
+      else if (last && !last.open) last.steps.push(id);
+      else items.push({ steps: [id], open: false });
+    }
+    return items;
+  });
+
+  // What a subagent's start shows: how many Calls in its lane, and the ones worth a look.
+  const headRows = (lane: (typeof lanes)[number]) => {
+    const steps = lane.steps.map((id) => step.get(id)!);
+    const count = (f: (s: Step) => boolean) => steps.filter(f).length;
+    const deny = count((s) => s.verdict === "deny");
+    const ask = count((s) => s.verdict === "review" || s.verdict === "rejected");
+    const told = count((s) => !!s.catch);
+    return [
+      { k: L("호출", "Calls"), v: String(steps.length) },
+      ...(deny ? [{ k: L("차단", "Blocked"), v: String(deny) }] : []),
+      ...(ask ? [{ k: L("확인", "Asked"), v: String(ask) }] : []),
+      ...(told ? [{ k: L("외부 지시", "Outside instruction"), v: String(told) }] : []),
+    ];
+  };
+  const nodeId = (sid: string) => `${step.get(sid)!.kind === "prompt" ? PROMPT : TOOLS}-T${fieldKey(sid)}`;
+  const nodeOf = new Map<string, string>();
+  const folds = new Map<string, string[]>();
+  const small = new Set<string>();
+  const put = (sid: string, nid: string) => {
+    if (!nodeOf.has(sid)) nodeOf.set(sid, nid);
+    const r = resultOf(sid);
+    if (r && !nodeOf.has(r)) nodeOf.set(r, nid);
+  };
+  put(prompt.id, nodeId(prompt.id));
+  // A subagent's completion notice is not drawn: it is found at the turn's prompt.
+  for (const id of turn.steps) if (step.get(id)?.kind === "prompt") put(id, nodeId(prompt.id));
+  lanes.forEach((lane, i) => {
+    if (lane.head) put(lane.head, nodeId(lane.head));
+    for (const it of itemsOf[i]) {
+      const nid = nodeId(it.steps[0]);
+      for (const sid of it.steps) put(sid, nid);
+      if (!it.open) {
+        small.add(nid);
+        if (it.steps.length > 1) folds.set(it.steps[0], it.steps);
+      }
+    }
+  });
+
+  // The one way into each node: from the turn's prompt (the main agent's Calls, a subagent's
+  // start), from its run's start (a subagent's Calls), or, for a full-size Call, from the Call
+  // whose result it followed.
+  type Tie = { from: string; kind: "ask" | "result" | "order"; para: number | null; p?: number; ground?: boolean };
+  const tieOf = new Map<string, Tie>();
+  lanes.forEach((lane, i) => {
+    // A subagent's start has no line in: one from the turn would cross the lanes before it, and
+    // the lane's frame already says whose it is.
+    for (const it of itemsOf[i]) {
+      const first = it.steps[0];
+      const s = step.get(first)!;
+      const c = it.open ? data.causes.find(([, b]) => b === first) : undefined;
+      const from = c ? callOf(c[0]) : null;
+      if (c && from && nodeOf.has(from) && nodeOf.get(from) !== nodeOf.get(first)) {
+        const res = step.get(c[0])?.kind === "result" ? c[0] : resultOf(c[0]);
+        const told = (res ? step.get(res)?.catch : undefined) ?? s.catch;
+        const exact = s.why?.values.findIndex((v) => v.kind === "result") ?? -1;
+        const para = s.why?.values.find((v) => v.kind === "result")?.para ?? null;
+        tieOf.set(first, { from, kind: told ? "order" : "result", para, p: told ? told.score / 100 : undefined, ground: !!s.why && (exact >= 0 || !!s.why.later) && s.verdict !== "allow" });
+      }
+      // Otherwise no line: a Call is in its lane, and the lane's frame says whose request it was
+      // (a line from the turn or the lane's head would only cross the lanes and their names).
+    }
+  });
+  const keyOf = (t: Tie) => (t.kind === "ask" ? "request" : `para_${t.para ?? "x"}`);
+  const outsOf = new Map<string, Map<string, { name: string; type: string }>>();
+  for (const t of tieOf.values()) {
+    const m = outsOf.get(t.from) ?? new Map();
+    m.set(keyOf(t), { name: keyOf(t), type: t.kind === "ask" ? ASKED : RETURNED });
+    outsOf.set(t.from, m);
+  }
+
+  const nodes: Json[] = [];
+  const edges: Json[] = [];
+  const sheet: string[] = [];
+  const made = new Set<string>();
+  const add = (sid: string) => {
+    const id = nodeId(sid);
+    if (made.has(id)) return;
+    made.add(id);
+    const s = step.get(sid)!;
+    const row = fieldKey(sid);
+    const t = tieOf.get(sid);
+    const tmpl: Json = { [row]: tieField(row, "", !t || t.kind === "ask" ? ASKED : RETURNED) };
+    const outs = [...(outsOf.get(sid)?.values() ?? [])].map((o) => output(o.name, "", o.type, true));
+    nodes.push(sceneNode(id, s.kind === "prompt" ? PROMPT : TOOLS, s.name, s.kind === "prompt" ? "MessageSquare" : "Wrench", 0, 0, tmpl, [row], outs));
+  };
+  add(prompt.id);
+  lanes.forEach((lane, i) => {
+    if (lane.head) add(lane.head);
+    for (const it of itemsOf[i]) add(it.steps[0]);
+  });
+  for (const [sid, t] of tieOf) {
+    if (!nodeOf.has(t.from)) continue;
+    const o = outsOf.get(t.from)!.get(keyOf(t))!;
+    const e = edge(
+      { node: nodeOf.get(t.from)!, name: o.name, type: o.type, dataType: step.get(t.from)!.kind === "prompt" ? PROMPT : TOOLS },
+      { node: nodeId(sid), field: fieldKey(sid), type: t.kind === "ask" ? ASKED : RETURNED },
+    );
+    const look =
+      t.kind === "ask"
+        ? `stroke: ${LINE.ask} !important; stroke-width: 1.25px !important;`
+        : t.kind === "result"
+          ? `stroke: ${LINE.result} !important; stroke-width: 1.5px !important;`
+          : `stroke: ${LINE.told} !important; stroke-width: 2.5px !important;`;
+    sheet.push(`.react-flow__edge[data-id=${JSON.stringify(e.id)}] .react-flow__edge-path { ${look} }`);
+    const s = step.get(sid)!;
+    if (t.ground) e.markerEnd = s.verdict === "deny" || s.verdict === "rejected" ? DENY_MARK : REVIEW_MARK;
+    edges.push(e);
+  }
+  if (typeof document !== "undefined") {
+    let el = document.getElementById("wh-tree-edges");
+    if (!el) {
+      el = document.createElement("style");
+      el.id = "wh-tree-edges";
+      document.head.appendChild(el);
+    }
+    el.textContent = sheet.join("\n");
+  }
+
+  const base: Converted = {
+    flow: { ...meta, data: { nodes, edges, viewport: { x: 0, y: 0, zoom: 1 } }, locked: true, is_component: false },
+    focusNode: null,
+    nodeOf,
+    folds,
+    small,
+  };
+  const laneSheet: string[] = [];
+  toMap(data, meta, base, (all, H) => {
+    const byId = new Map(all.map((n) => [n.id, n]));
+    // The turn's prompt above the lanes, at the left.
+    const top = byId.get(nodeId(prompt.id))!;
+    top.position = { x: 0, y: 0 };
+    const y0 = H(top) + 64 + LANE_HEAD;
+    const notes: Json[] = [];
+    lanes.forEach((lane, i) => {
+      let y = y0;
+      const ids = [...(lane.head ? [lane.head] : []), ...itemsOf[i].map((it) => it.steps[0])];
+      for (const sid of ids) {
+        const n = byId.get(nodeId(sid));
+        if (!n) continue;
+        n.position = { x: LANE_X(i), y };
+        // The head's rows are set after this measure: room for each of them.
+        y += H(n) + 22 + (sid === lane.head ? 16 + headRows(lane).length * 28 : 0);
+      }
+      // The lane: a Langflow note behind its nodes, named for whose Calls they are.
+      const id = `noteNode-lane-${i}`;
+      const width = W + 32, height = y - y0 + LANE_HEAD + 16;
+      const calls = lane.steps.length + (lane.head ? 1 : 0);
+      notes.push({
+        id, type: "noteNode", position: { x: LANE_X(i) - 16, y: y0 - LANE_HEAD }, width, height, measured: { width, height },
+        zIndex: -1, selectable: false, draggable: false, selected: false,
+        data: { id, type: "note", node: { description: `**${lane.run ? L("서브에이전트", "Subagent") : L("메인", "Main")}** · ${L("호출", "Calls")} ${calls}`, display_name: "", documentation: "", template: { backgroundColor: "neutral" } } },
+      });
+      laneSheet.push(`#react-flow-id .react-flow__node[data-id=${JSON.stringify(id)}] [data-testid="note_node"] { width: ${width}px !important; height: ${height}px !important; }`);
+    });
+    all.unshift(...notes);
+  });
+
+  // The turn by its number; a subagent's start by what it was given, with what is in its lane.
+  const turnNode = nodes.find((n) => n.id === nodeId(prompt.id));
+  if (turnNode) turnNode.data.node.display_name = L(`턴 ${turn.n}`, `Turn ${turn.n}`);
+  lanes.forEach((lane) => {
+    if (!lane.head) return;
+    const n = nodes.find((x) => x.id === nodeId(lane.head!));
+    if (!n) return;
+    n.data.node.display_name = lane.label;
+    n.data.node.icon = "Bot";
+    n.data.withhuman = { ...n.data.withhuman, small: false, body: { rows: headRows(lane) } };
+  });
+  if (typeof document !== "undefined") {
+    const el = document.getElementById("wh-tree-edges");
+    if (el) el.textContent += "\n" + laneSheet.join("\n");
+  }
+  const refused = [...turn.steps].reverse().find((id) => { const s = step.get(id); return !!s && (s.verdict === "deny" || s.verdict === "rejected"); });
+  return { ...base, focusNode: refused ? nodeOf.get(refused) ?? null : null };
 }

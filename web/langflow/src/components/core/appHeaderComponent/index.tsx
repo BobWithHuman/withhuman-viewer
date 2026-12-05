@@ -53,8 +53,10 @@ export default function AppHeader(): JSX.Element {
     >
       <AppSync />
       {/* Left Section */}
+      {/* withhuman: left and right grow alike, so the title stays centred and, when the room
+          runs out, it is the title that gives (truncated) rather than running over either side. */}
       <div
-        className={`z-30 flex shrink-0 items-center gap-2`}
+        className={`z-30 flex flex-1 basis-0 items-center gap-2 whitespace-nowrap`}
         data-testid="header_left_section_wrapper"
       >
         {/* withhuman: no logo button; its height kept, which the centred title lines up with. */}
@@ -63,13 +65,13 @@ export default function AppHeader(): JSX.Element {
       </div>
 
       {/* Middle Section */}
-      <div className="absolute left-1/2 -translate-x-1/2">
+      <div className="flex min-w-0 shrink justify-center px-3">
         <FlowMenu />
       </div>
 
       {/* Right Section */}
       <div
-        className={`relative left-3 z-30 flex shrink-0 items-center gap-3`}
+        className={`relative left-3 z-30 flex flex-1 basis-0 items-center justify-end gap-3 whitespace-nowrap`}
         data-testid="header_right_section_wrapper"
       >
         {/* withhuman: no counts, notifications or separator; the engine menu only. */}

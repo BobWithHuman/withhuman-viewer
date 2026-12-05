@@ -15,6 +15,7 @@ import { fieldKey, toFlow } from "../flow/convert";
 import type { RecordData, Step } from "../types";
 import { TIE, TONE, type Way, flagged, refused, toneOf } from "./model";
 import { useRecordPanel } from "./store";
+import { useTurn } from "../flow/turns";
 
 export type Converted = {
   /** Step id -> canvas node id. */
@@ -30,6 +31,8 @@ export type Converted = {
 
 /** The session as the canvas draws it (the same conversion the mock backend serves). */
 export function useConverted(rec: RecordData | null): Converted | null {
+  // A long session is drawn a turn at a time: another turn, another canvas.
+  const turn = useTurn((s) => s.turn);
   return useMemo(() => {
     if (!rec) return null;
     const { flow, nodeOf } = toFlow(rec, {});
@@ -44,7 +47,7 @@ export function useConverted(rec: RecordData | null): Converted | null {
     const edges = flow.data.edges.map((e: any) => ({ id: e.id, source: e.source, target: e.target }));
     const byField = new Map(rec.steps.map((s) => [fieldKey(s.id), s.id]));
     return { nodeOf, stepsOf, nodes, edges, byField };
-  }, [rec]);
+  }, [rec, turn]);
 }
 
 /** The step a node's list opens on: its latest refused Call, else its first flagged step. */
