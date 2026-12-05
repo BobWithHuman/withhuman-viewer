@@ -18,6 +18,9 @@ mod demo;
 mod engine;
 mod flow;
 mod graph;
+// Codex's trust in the hooks installed for it.
+#[cfg(not(feature = "admin"))]
+mod codex;
 // The developer's hooks, installed from the app with the engine's own setup.
 #[cfg(not(feature = "admin"))]
 mod hooks;

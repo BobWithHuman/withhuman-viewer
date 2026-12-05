@@ -427,13 +427,21 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                                 .map_err(|e| e.to_string())
                                 .and_then(|r| r);
                                 let status = match result {
-                                    Ok(_) => {
+                                    Ok(done) => {
                                         if let Some(f) = folder.filter(|_| {
                                             agent.per_folder() || agent == Agent::Claude
                                         }) {
                                             installed.push(f.display().to_string());
                                         }
-                                        Status::Ok("설치됨".into())
+                                        // Codex's hooks in but not run yet say so.
+                                        match done
+                                            .trust
+                                            .and_then(crate::codex::Trust::after_install)
+                                        {
+                                            Some((true, text)) => Status::Ok(text.into()),
+                                            Some((false, text)) => Status::Err(text.into()),
+                                            None => Status::Ok("설치됨".into()),
+                                        }
                                     }
                                     Err(e) => Status::Err(e),
                                 };
