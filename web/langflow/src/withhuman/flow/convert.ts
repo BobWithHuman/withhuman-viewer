@@ -670,9 +670,12 @@ function toMap(data: RecordData, meta: Json): Converted {
     for (const f of Object.values(node.template) as Json[]) if (f && typeof f === "object" && "display_name" in f) f.display_name = "";
     for (const o of node.outputs) o.display_name = "";
     if (s.kind === "prompt") {
-      node.display_name = s.quote ? `"${s.name}"` : s.name;
-      // Only the request: a quiet turn's Calls are in the timeline, not listed here.
-      n.data.withhuman = { body: { rows: [{ k: L("요청", "Request"), v: clip(firstLine(s.text?.body) ?? s.name, 60) }] } };
+      // Which turn it is, as the timeline counts them; the intent the engine read is in the
+      // panel when pressed (a name cut short on the node said it again, less well) (#145).
+      const turn = s.turn ?? data.steps.filter((x) => x.kind === "prompt").findIndex((x) => x.id === s.id) + 1;
+      node.display_name = L(`턴 ${turn}`, `Turn ${turn}`);
+      // Only what was typed: a quiet turn's Calls are in the timeline, not listed here.
+      n.data.withhuman = { body: { rows: [{ k: L("프롬프트", "Prompt"), v: clip(firstLine(s.text?.body) ?? s.name, 60) }] } };
       node.description = "";
     } else if (base.small?.has(n.id)) {
       // Small: its name and icon only; a mark of what it was is in the panel when pressed.
