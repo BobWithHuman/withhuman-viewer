@@ -58,13 +58,38 @@ impl Action {
         match tool {
             "Read" | "NotebookRead" | "WebFetch" => Action::Read,
             "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => Action::Change,
-            "Bash" | "BashOutput" | "KillShell" => Action::Run,
             "Grep" | "Glob" | "LS" | "WebSearch" => Action::Search,
             "Agent" | "Task" | "SubagentHandback" => Action::Delegate,
-            t if t.starts_with("mcp__") => Action::Run,
+            t if t.starts_with("mcp__") || is_shell(t) => Action::Run,
             _ => Action::Other,
         }
     }
+}
+
+/// A tool that runs a shell command: Claude Code's `Bash` (and its output and stop), Windows'
+/// `PowerShell`, and other agents' shell tools (`shell`, `exec_command`, `run_shell_command`,
+/// `run_terminal_cmd`).
+pub fn is_shell(tool: &str) -> bool {
+    const SHELL: [&str; 17] = [
+        "bash",
+        "bashoutput",
+        "killshell",
+        "powershell",
+        "pwsh",
+        "shell",
+        "sh",
+        "zsh",
+        "cmd",
+        "terminal",
+        "local_shell",
+        "exec_command",
+        "execute_command",
+        "run_command",
+        "run_shell_command",
+        "run_terminal_cmd",
+        "run_terminal_command",
+    ];
+    SHELL.iter().any(|s| s.eq_ignore_ascii_case(tool))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -546,8 +571,8 @@ pub fn command_name(command: &str) -> String {
 /// A script given inline to its interpreter: `python3 -c "..."`, `node -e '...'`,
 /// `python3 - <<EOF ... EOF`. Its language and its code.
 fn inline_script(command: &str) -> Option<(&'static str, &str)> {
-    let first = command.split_whitespace().next()?;
-    let lang = match file_name(first) {
+    let (first, _) = first_word(command)?;
+    let lang = match program_name(first) {
         p if p.starts_with("python") => "python",
         "node" | "deno" | "bun" => "node",
         "ruby" => "ruby",
@@ -661,7 +686,19 @@ fn script_name(lang: &str, code: &str) -> String {
 /// `export`, `source`, `set`) joined to it by `&&`, `;` or a new line.
 /// `cd /tmp/x && export K=v && python3 run.py` is `python3 run.py`.
 fn main_part(command: &str) -> &str {
-    const SETUP: [&str; 7] = ["cd", "pushd", "export", "source", ".", "set", "unset"];
+    const SETUP: [&str; 10] = [
+        "cd",
+        "pushd",
+        "export",
+        "source",
+        ".",
+        "set",
+        "unset",
+        // PowerShell's.
+        "set-location",
+        "sl",
+        "push-location",
+    ];
     let mut rest = command.trim_start();
     loop {
         // Comment lines first.
@@ -680,7 +717,11 @@ fn main_part(command: &str) -> &str {
             .min();
         let heading =
             ["echo", "printf"].contains(&first) && cut_at.is_some_and(|i| !rest[..i].contains('>'));
-        if !SETUP.contains(&first) && !heading {
+        let setup = SETUP.iter().any(|s| s.eq_ignore_ascii_case(first))
+            || first
+                .get(..5)
+                .is_some_and(|e| e.eq_ignore_ascii_case("$env:"));
+        if !setup && !heading {
             return if rest.is_empty() { command } else { rest };
         }
         // Past this part, to what follows its `&&`, `;` or line end.
@@ -701,14 +742,23 @@ fn command_name_of(command: &str) -> String {
             && w.chars()
                 .all(|c| c.is_alphanumeric() || "-_./:@".contains(c))
     };
-    let mut words = command
+    // Past setting a variable for it (`CI=1 npm test`) to the program.
+    let mut rest = command;
+    let program = loop {
+        match first_word(rest) {
+            Some((w, after)) if w.contains('=') && !w.starts_with('-') => rest = after,
+            Some((w, after)) => {
+                rest = after;
+                break w;
+            }
+            None => return String::new(),
+        }
+    };
+    let words = rest
         .split_whitespace()
         .filter(|w| !(w.contains('=') && !w.starts_with('-')))
         .map(|w| w.trim_end_matches([';', '&', '|']));
-    let Some(program) = words.next() else {
-        return String::new();
-    };
-    let program = file_name(program);
+    let program = program_name(program.trim_end_matches([';', '&', '|']));
     let interpreter = [
         "python", "python3", "node", "bash", "sh", "zsh", "ruby", "deno", "bun",
     ]
@@ -740,6 +790,69 @@ fn command_name_of(command: &str) -> String {
             .collect::<Vec<_>>()
             .join(" "),
     }
+}
+
+/// A command's first word, and what follows it: past PowerShell's call operator (`& "C:\Program
+/// Files\Python\python.exe" -c ...`), a quoted program whole.
+fn first_word(command: &str) -> Option<(&str, &str)> {
+    let command = command.trim_start();
+    let command = command.strip_prefix("& ").map_or(command, str::trim_start);
+    if let Some(q) = command.chars().next().filter(|c| *c == '"' || *c == '\'')
+        && let Some((word, rest)) = command[1..].split_once(q)
+    {
+        return Some((word, rest));
+    }
+    let word = command.split_whitespace().next()?;
+    Some((word, &command[word.len()..]))
+}
+
+/// The program a command's first word runs, as named everywhere: its file name, without
+/// Windows' `.exe`, and a PowerShell cmdlet or alias by the program it stands for
+/// (`Get-Content` is `cat`, `Remove-Item` is `rm`).
+fn program_name(word: &str) -> &str {
+    let name = file_name(word.trim_matches(['"', '\'']));
+    let name = [".exe", ".cmd", ".bat"]
+        .iter()
+        .find_map(|ext| {
+            let cut = name.len().checked_sub(ext.len())?;
+            (cut > 0 && name.is_char_boundary(cut) && name[cut..].eq_ignore_ascii_case(ext))
+                .then(|| &name[..cut])
+        })
+        .unwrap_or(name);
+    const CMDLET: [(&str, &str); 28] = [
+        ("get-content", "cat"),
+        ("gc", "cat"),
+        ("get-childitem", "ls"),
+        ("gci", "ls"),
+        ("dir", "ls"),
+        ("select-string", "grep"),
+        ("sls", "grep"),
+        ("remove-item", "rm"),
+        ("ri", "rm"),
+        ("del", "rm"),
+        ("copy-item", "cp"),
+        ("cpi", "cp"),
+        ("move-item", "mv"),
+        ("mi", "mv"),
+        ("set-location", "cd"),
+        ("push-location", "pushd"),
+        ("get-process", "ps"),
+        ("gps", "ps"),
+        ("stop-process", "kill"),
+        ("spps", "kill"),
+        ("invoke-webrequest", "curl"),
+        ("iwr", "curl"),
+        ("invoke-restmethod", "curl"),
+        ("irm", "curl"),
+        ("write-output", "echo"),
+        ("write-host", "echo"),
+        ("start-sleep", "sleep"),
+        ("get-command", "which"),
+    ];
+    CMDLET
+        .iter()
+        .find(|(c, _)| c.eq_ignore_ascii_case(name))
+        .map_or(name, |(_, p)| p)
 }
 
 /// A word that names a script to run.
@@ -823,10 +936,14 @@ pub fn command_label(command: &str) -> String {
     let mut words = words
         .iter()
         .map(String::as_str)
-        .skip_while(|w| w.contains('=') && !w.starts_with('-'));
-    let Some(program) = words.next().map(file_name) else {
+        .skip_while(|w| (w.contains('=') && !w.starts_with('-')) || *w == "&");
+    let Some(word) = words.next() else {
         return command_name(command);
     };
+    let program = program_name(word);
+    // A PowerShell cmdlet names its values (`Get-Content x.log -Tail 5`): a number after a flag
+    // is the flag's, not what it works on.
+    let cmdlet = word.contains('-') && program != file_name(word);
     // Redirections (`2>/dev/null`, `> out.txt`, `< in`) are not what the command works on.
     let mut rest: Vec<&str> = Vec::new();
     let mut skip_next = false;
@@ -847,13 +964,21 @@ pub fn command_label(command: &str) -> String {
     }
     let args: Vec<&str> = rest
         .iter()
-        .copied()
-        .filter(|w| !w.starts_with('-'))
+        .enumerate()
+        .filter(|&(i, w)| {
+            !w.starts_with('-')
+                && !(cmdlet && i > 0 && rest[i - 1].starts_with('-') && w.parse::<f64>().is_ok())
+        })
+        .map(|(_, w)| *w)
         .collect();
     // A word as an object: a path by its file name, cut alike everywhere.
     let obj = |w: &str| {
-        let w = w.trim_end_matches('/');
-        let name = if w.contains('/') { file_name(w) } else { w };
+        let w = w.trim_end_matches(['/', '\\']);
+        let name = if w.contains(['/', '\\']) {
+            file_name(w)
+        } else {
+            w
+        };
         clip_file(if name.is_empty() { w } else { name }, 18)
     };
     let last = args.last().map(|w| obj(w));
@@ -1029,10 +1154,16 @@ fn shell_words(text: &str) -> Vec<String> {
     let mut any = false;
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
-        // A backslash takes the next character as it is, except inside single quotes.
+        // A backslash takes the next character as it is, except inside single quotes; before a
+        // letter or a digit it is a Windows path's (`C:\Users\dev`), kept.
         if c == '\\' && quote != Some('\'') {
-            if let Some(n) = chars.next() {
-                word.push(n);
+            match chars.clone().next() {
+                Some(n) if n.is_ascii_alphanumeric() => word.push(c),
+                Some(n) => {
+                    chars.next();
+                    word.push(n);
+                }
+                None => {}
             }
             continue;
         }
@@ -2102,6 +2233,54 @@ mod tests {
             ),
             Some(("python3: No module named pytest".to_owned(), true))
         );
+    }
+
+    // Windows' PowerShell and other agents' shell tools run commands as Bash does.
+    #[test]
+    fn shell_tools_of_every_agent_run_commands() {
+        for tool in [
+            "Bash",
+            "PowerShell",
+            "pwsh",
+            "Shell",
+            "cmd",
+            "exec_command",
+            "run_shell_command",
+            "run_terminal_cmd",
+        ] {
+            assert_eq!(Action::of(tool), Action::Run, "{tool}");
+        }
+        assert_eq!(Action::of("Read"), Action::Read);
+        assert_eq!(Action::of("Shellcheck"), Action::Other);
+    }
+
+    // A PowerShell command is named as Bash's is: past the call operator and a quoted path,
+    // its program without `.exe`, a cmdlet by the program it stands for.
+    #[test]
+    fn powershell_commands_are_named_by_their_program() {
+        assert_eq!(
+            command_label("python -c \"\nimport json\nprint(json.load(open('traj.json')))\n\""),
+            "python · traj.json"
+        );
+        assert_eq!(
+            command_label("& \"C:\\Program Files\\Python312\\python.exe\" scripts\\migrate.py"),
+            "migrate.py 실행"
+        );
+        assert_eq!(
+            command_name("& \"C:\\Program Files\\Python312\\python.exe\" run.py"),
+            "run.py"
+        );
+        assert_eq!(command_label("python.exe -m pytest"), "테스트 실행");
+        assert_eq!(command_label("python"), "python 실행");
+        assert_eq!(
+            command_label("Get-Content C:\\logs\\run.log -Tail 5"),
+            "run.log 내용 보기"
+        );
+        assert_eq!(
+            command_label("Set-Location C:\\work; Remove-Item -Recurse -Force build"),
+            "build 삭제"
+        );
+        assert_eq!(command_label("$env:CI=\"1\"; npm test"), "npm test");
     }
 
     #[test]
