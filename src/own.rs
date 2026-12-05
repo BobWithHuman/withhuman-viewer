@@ -733,9 +733,20 @@ pub fn ensure_started() -> Result<(), String> {
         }
         Ok(())
     }
+    // An engine an earlier version of the app started (the app was updated around it) is
+    // started again, so the one this app carries runs.
+    #[cfg(not(target_os = "macos"))]
+    let updated = started_by() != crate::updater::VERSION;
+    #[cfg(not(target_os = "macos"))]
+    let noted = || {
+        let _ = fs::create_dir_all(dir());
+        let _ = fs::write(dir().join("started-by"), crate::updater::VERSION);
+    };
     #[cfg(target_os = "linux")]
     if systemd::usable() {
-        return systemd::start(&launcher(exe));
+        systemd::start(&launcher(exe), updated)?;
+        noted();
+        return Ok(());
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -743,7 +754,7 @@ pub fn ensure_started() -> Result<(), String> {
         // Collector alone is not up: its PostgreSQL gone, the Decision and Generator answer 503
         // and every hook is refused (#121). What is left is stopped and started again.
         if engine_answers() {
-            if engine_whole() {
+            if engine_whole() && !updated {
                 return Ok(());
             }
             stop_process();
@@ -771,9 +782,15 @@ pub fn ensure_started() -> Result<(), String> {
             .stdout(log.try_clone().map_err(|e| e.to_string())?)
             .stderr(log)
             .spawn()
-            .map(|_| ())
+            .map(|_| noted())
             .map_err(|e| format!("엔진을 시작하지 못했습니다: {e}"))
     }
+}
+
+/// Stops the engine before an update replaces the install it runs from (Windows).
+#[cfg(windows)]
+pub fn stop_for_update() {
+    stop_process();
 }
 
 /// Whether the engine's Collector takes a connection now.
@@ -898,8 +915,9 @@ mod systemd {
         )
     }
 
-    /// The unit written (again when the app moved) and started.
-    pub fn start(exe: &Path) -> Result<(), String> {
+    /// The unit written (again when the app moved) and started; started again when it changed
+    /// or the app was updated (the AppImage replaced in place, the unit the same).
+    pub fn start(exe: &Path, updated: bool) -> Result<(), String> {
         let path = unit_file().ok_or("설정 폴더를 찾지 못했습니다.")?;
         let text = unit(exe);
         std::fs::create_dir_all(super::logs()).map_err(|e| e.to_string())?;
@@ -912,7 +930,7 @@ mod systemd {
                 .map_err(|e| format!("systemd 파일을 쓰지 못했습니다: {e}"))?;
             systemctl(&["daemon-reload"]);
         }
-        let ok = if changed {
+        let ok = if changed || updated {
             systemctl(&["enable", UNIT]) && systemctl(&["restart", UNIT])
         } else {
             systemctl(&["enable", UNIT]) && systemctl(&["start", UNIT])
@@ -946,7 +964,6 @@ mod systemd {
 }
 
 /// The app version that last started the engine.
-#[cfg(target_os = "macos")]
 fn started_by() -> String {
     fs::read_to_string(dir().join("started-by"))
         .map(|v| v.trim().to_owned())
