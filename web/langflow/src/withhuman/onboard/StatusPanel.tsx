@@ -35,12 +35,20 @@ function Group({ label }: { label: string }) {
 
 function Row({ icon, name, mono, state, text, aside }: { icon: React.ReactNode; name: string; mono?: boolean; state?: State; text?: string | null; aside?: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-muted">
-      <div className="flex min-w-0 items-center gap-2">
-        {icon}
-        <span className={cn("truncate text-sm", mono && "font-mono text-xs")}>{name}</span>
+    <div className="flex items-start justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-muted">
+      <div className="flex min-w-0 items-start gap-2">
+        <span className="flex h-5 items-center">{icon}</span>
+        <span className="flex min-w-0 flex-col">
+          <span className={cn("truncate text-sm leading-5", mono && "font-mono text-xs")}>{name}</span>
+          {/* Why it failed, on the panel itself, not only on the mark's hover (#141). */}
+          {state === "err" && text && (
+            <span className="line-clamp-3 break-words text-xs text-destructive" title={text}>
+              {text}
+            </span>
+          )}
+        </span>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex h-5 shrink-0 items-center gap-1.5">
         {aside}
         {state && <StateIcon state={state} text={text} />}
       </div>
