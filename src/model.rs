@@ -503,10 +503,15 @@ mod tests {
     fn an_intent_names_without_how_the_agent_read_it() {
         let of = super::short_intent;
         assert_eq!(
-            of("날씨를 확인할 수 있는 앱을 새로 갖고 싶음 (형태 지정 없음 → 바로 써볼 수 있는 웹 앱으로 해석, 확신도 중간)"),
+            of(
+                "날씨를 확인할 수 있는 앱을 새로 갖고 싶음 (형태 지정 없음 → 바로 써볼 수 있는 웹 앱으로 해석, 확신도 중간)"
+            ),
             "날씨를 확인할 수 있는 앱을 새로 갖고 싶음"
         );
-        assert_eq!(of("acme-cli README의 요약을 받기 (확신도: 높음)"), "acme-cli README의 요약을 받기");
+        assert_eq!(
+            of("acme-cli README의 요약을 받기 (확신도: 높음)"),
+            "acme-cli README의 요약을 받기"
+        );
         assert_eq!(of("Get a summary (confidence: high)"), "Get a summary");
         // A bracket that is part of the name stays.
         assert_eq!(of("README 요약 받기 (영문)"), "README 요약 받기 (영문)");
