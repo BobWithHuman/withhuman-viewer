@@ -62,7 +62,7 @@ function rules(conv: Converted, byId: Map<string, Step>, node: string | null, ro
   const out: string[] = [];
   if (node) {
     out.push(
-      `${nodeSel(node)} .generic-node-div { box-shadow: 0 0 0 3px hsl(var(--background)), 0 0 0 5px hsl(var(--accent-indigo-foreground) / 0.55), 0 10px 24px -10px hsl(var(--foreground) / 0.3) !important; }`,
+      `${nodeSel(node)} .generic-node-div { box-shadow: 0 0 0 3px hsl(var(--background)), 0 0 0 5px hsl(var(--foreground)), 0 10px 24px -10px hsl(var(--foreground) / 0.3) !important; }`,
     );
   }
   const r = row ? byId.get(row) : undefined;
@@ -84,7 +84,8 @@ function rules(conv: Converted, byId: Map<string, Step>, node: string | null, ro
       if (e) edgeTie.set(e.id, TIE[h.tie].hsl);
     }
     const not = (attr: string, ids: Iterable<string>) => [...ids].map((id) => `:not([${attr}=${q(id)}])`).join("");
-    out.push(`${P} .react-flow__node${not("data-id", kept)} { opacity: 0.35; }`);
+    // Off the way a node fades but its name still reads.
+    out.push(`${P} .react-flow__node${not("data-id", kept)} { opacity: 0.55; }`);
     out.push(`${P} .react-flow__edge${not("data-id", edgeTie.keys())} { opacity: 0.35; }`);
     for (const [id, hsl] of edgeTie)
       out.push(`${P} .react-flow__edge[data-id=${q(id)}] .react-flow__edge-path { stroke: hsl(${hsl}) !important; stroke-width: 2.5px !important; }`);

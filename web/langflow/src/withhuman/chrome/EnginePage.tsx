@@ -4,6 +4,7 @@
 // EngineView: `send({ page: "engine", do: ... })`, handled by the app (src/ui/settings.rs). When the
 // engine is not the app's own, the app's own settings sheet holds it: one row asks for it.
 
+import { openTrial } from "../tour/store";
 import { L } from "../i18n/lang";
 import { useEffect, useState } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
@@ -146,7 +147,7 @@ function Own({ d }: { d: EngineData }) {
           label={L("체험 세션", "Trial session")}
           sub={L("외부 문서 → 숨은 지시 → curl | sh", "Outside text → hidden instruction → curl | sh")}
           control={
-            <Button variant="outline" size="md" disabled={busy} onClick={() => send({ do: "try" })}>
+            <Button variant="outline" size="md" disabled={busy} onClick={() => { openTrial(); send({ do: "try" }); }}>
               {L("실행", "Run")}
             </Button>
           }

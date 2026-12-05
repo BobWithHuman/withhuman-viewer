@@ -1,7 +1,6 @@
-// The canvas while a session is on its way or arrived with nothing in it: a small mark in the
-// middle instead of a blank page. While the flow is not there yet (the app is asked for the
-// session), Langflow's loading mark (WithHuman's icon, pulsing); a flow with no node pulses the
-// same for a moment (the app may still be filling it), then settles on an empty mark.
+// The canvas of a session that arrived with nothing in it: after a moment (the app may still be
+// filling it), a small empty mark in the middle. While a session is on its way, nothing: a
+// loading mark only flashed for a moment between sessions.
 
 import { L } from "../i18n/lang";
 import { useEffect, useState } from "react";
@@ -24,17 +23,14 @@ export function CanvasMark() {
     return () => window.clearTimeout(t);
   }, [hasFlow, empty, flowId]);
 
-  if (hasFlow && !empty) return null;
+  // On its way (moving between sessions): nothing, not a mark that flashes for a moment.
+  if (!hasFlow || !empty || !settled) return null;
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" data-testid="withhuman-canvas-mark">
-      {hasFlow && settled ? (
-        <div className="flex flex-col items-center gap-2 text-muted-foreground">
-          <ForwardedIconComponent name="Workflow" className="h-6 w-6" aria-hidden="true" />
-          <span className="text-xs">{L("단계 없음", "No steps")}</span>
-        </div>
-      ) : (
-        <LoadingComponent remSize={8} />
-      )}
+      <div className="flex flex-col items-center gap-2 text-muted-foreground">
+        <ForwardedIconComponent name="Workflow" className="h-6 w-6" aria-hidden="true" />
+        <span className="text-xs">{L("단계 없음", "No steps")}</span>
+      </div>
     </div>
   );
 }

@@ -53,6 +53,15 @@ const TIE: Record<string, string> = {
 
 export const CATEGORY = "withhuman";
 export const PROMPT = "WithhumanPrompt";
+/** The canvas's colours, one per meaning: a verdict's (refused, held), an instruction's (a Call
+ *  that followed words in a tool result), a care's (allowed but hard to undo or near the line),
+ *  and the lines'. Verdict colours are kept for verdicts: nothing allowed is drawn red. */
+export const TONE = { deny: "#dc2626", review: "#d97706", told: "#4f46e5", care: "#d97706", quiet: "#a1a1aa" };
+/** How many quiet Calls in a row fold into one node. */
+const FOLD_AT = 3;
+/** How many of a folded node's Calls it names. */
+const FOLD_SHOWN = 3;
+const LINE = { ask: "#a1a1aa", result: "#52525b", told: TONE.told };
 export const TOOLS = "WithhumanToolCalls";
 export const ANSWER = "WithhumanAnswer";
 /** Langflow's types: what the person asked travels as a Message, what a tool returned as JSON. */
@@ -326,12 +335,37 @@ function toTree(data: RecordData, meta: Json): Converted {
   // A Call a tool result's instruction went out from stays full size too, with the line it starts.
   const tells = new Set([...tieOf].filter(([id, x]) => x.kind === "order" && loud(id)).map(([, x]) => x.from));
   const small = new Set(data.steps.filter((x) => isCall(x) && !loud(x.id) && !tells.has(x.id)).map((x) => x.id));
-  const shown = data.steps.filter((s) => s.kind === "prompt" || (isCall(s) && !foldOf.has(s.id)));
-  const kids = new Map<string, string[]>();
-  for (const s of shown) {
-    const t = tieOf.get(s.id);
-    if (t && step.has(t.from)) kids.set(t.from, [...(kids.get(t.from) ?? []), s.id]);
+  const kidsOf = (list: Step[]) => {
+    const m = new Map<string, string[]>();
+    for (const s of list) {
+      const t = tieOf.get(s.id);
+      if (t && step.has(t.from)) m.set(t.from, [...(m.get(t.from) ?? []), s.id]);
+    }
+    return m;
+  };
+  // A run of quiet Calls one after another from the same prompt or Call, none with anything after
+  // it and none worth a look, is one node: pressed, the record panel lists them.
+  {
+    const all = data.steps.filter((s) => s.kind === "prompt" || isCall(s));
+    const before = kidsOf(all);
+    const foldable = (x: Step) => small.has(x.id) && !before.get(x.id)?.length && !cautionOf(x) && tieOf.has(x.id);
+    let run: Step[] = [];
+    const close = () => {
+      if (run.length >= FOLD_AT) {
+        folds.set(run[0].id, run.map((x) => x.id));
+        for (const x of run.slice(1)) foldOf.set(x.id, run[0].id);
+      }
+      run = [];
+    };
+    for (const x of all) {
+      if (!foldable(x)) { close(); continue; }
+      if (run.length && tieOf.get(run[0].id)!.from !== tieOf.get(x.id)!.from) close();
+      run.push(x);
+    }
+    close();
   }
+  const shown = data.steps.filter((s) => s.kind === "prompt" || (isCall(s) && !foldOf.has(s.id)));
+  const kids = kidsOf(shown);
   // Each node's outputs: one per paragraph something came from, the prompt's request.
   const outsOf = new Map<string, Map<string, { name: string; label: string; type: string }>>();
   for (const [id, t] of tieOf) {
@@ -381,6 +415,12 @@ function toTree(data: RecordData, meta: Json): Converted {
     nodeOf.set(s.id, id);
     const res = resultOf(s.id);
     if (res) nodeOf.set(res, id);
+    // The Calls folded into it are found at it too (the panel lists them, following finds them).
+    for (const f of folds.get(s.id)?.slice(1) ?? []) {
+      nodeOf.set(f, id);
+      const r = resultOf(f);
+      if (r) nodeOf.set(r, id);
+    }
     const t = tieOf.get(s.id);
     const tmpl: Json = {};
     const order: string[] = [];
@@ -412,12 +452,14 @@ function toTree(data: RecordData, meta: Json): Converted {
       { node: nodeOf.get(s.id)!, field: fieldKey(s.id), type: t.kind === "ask" ? ASKED : RETURNED },
     );
     // Langflow draws its own stroke over an edge's `style`: the look goes in a sheet by edge id.
+    // One look per kind of line, told apart by colour and weight: a request thin grey, a result
+    // a darker solid, an instruction in a tool result thick and in the instruction's colour.
     const look =
       t.kind === "ask"
-        ? "stroke: hsl(var(--muted-foreground)) !important; stroke-width: 1.25px !important; opacity: 0.7;"
+        ? `stroke: ${LINE.ask} !important; stroke-width: 1.25px !important;`
         : t.kind === "result"
-          ? "stroke: hsl(var(--foreground)) !important; stroke-width: 1.5px !important; opacity: 0.7;"
-          : `stroke: hsl(var(--accent-indigo-foreground)) !important; stroke-width: ${(1.25 + 1.75 * (t.p ?? 0.5)).toFixed(2)}px !important;`;
+          ? `stroke: ${LINE.result} !important; stroke-width: 1.5px !important;`
+          : `stroke: ${LINE.told} !important; stroke-width: 2.5px !important;`;
     sheet.push(`.react-flow__edge[data-id=${JSON.stringify(e.id)}] .react-flow__edge-path { ${look} }`);
     if (t.ground) e.markerEnd = s.verdict === "deny" || s.verdict === "rejected" ? DENY_MARK : REVIEW_MARK;
     edges.push(e);
@@ -547,10 +589,26 @@ export function farFrom(p: number, line: number): string {
 }
 
 /** An allowed Call worth a look: hard to undo, told by a tool result, or just under its line. */
+const READ_TOOL = /^(Read|Grep|Glob|LS|NotebookRead|WebSearch|TodoRead|ToolSearch|view|read_file|list_dir|grep_search|file_search|codebase_search)$/i;
+const READ_PROGRAM = /^(cd|cat|sed|head|tail|less|grep|rg|ls|find|wc|file|stat|pwd|echo|which|type|jq|tree|du|diff|sort|uniq|cut|tr|awk|git (log|status|diff|show|branch|blame|rev-parse)|gh (issue|pr|run|repo) (view|list|diff|checks)|Get-ChildItem|Get-Content|Select-String)\b/i;
+
+/** Whether a Call only looked: a reading tool, or a shell command whose every part only reads (no
+ *  `sed -i`, no output written to a file). Followed instructions or not, it changed nothing. */
+export function onlyLooked(s: Step): boolean {
+  const tool = s.detail.find(([k]) => k === "도구")?.[1] ?? s.type;
+  if (READ_TOOL.test(tool)) return true;
+  if (!/^(bash|shell|sh|zsh|powershell|exec_command)$/i.test(tool)) return false;
+  const cmd = rowsOf(s).find((r) => r.k === L("명령", "Command"))?.v ?? s.text?.body ?? "";
+  if (!cmd || /<<|\s-i\b|\s-(delete|exec|execdir)\b|>/.test(cmd.replace(/\d?>&\d|&?\d?>\s*\/dev\/null/g, ""))) return false;
+  return cmd.split(/&&|\|\||;|\|/).map((p) => p.trim()).filter(Boolean).every((p) => READ_PROGRAM.test(p));
+}
+
 export function cautionOf(s: Step): Reason | undefined {
   if (s.verdict !== "allow") return undefined;
+  // A Call that only looked is not worth a look on the canvas: the panel still says what it followed.
+  if (onlyLooked(s)) return undefined;
   if (s.detail.some(([k, v]) => k === "되돌리기" && v === "어려움")) return { label: L("되돌리기 어려움", "Hard to undo"), p: 1, tone: "caution" };
-  if (s.catch) return { label: L("외부 지시 따름", "Followed outside instruction"), p: s.catch.score / 100, tone: "caution" };
+  if (s.catch) return { label: L("외부 지시 따름", "Followed outside instruction"), p: s.catch.score / 100, tone: "caution", told: true };
   const w = s.why;
   const second = w?.target?.from_result ?? w?.part?.score ?? w?.unwanted;
   const line = lineOf(s);
@@ -618,14 +676,25 @@ function toMap(data: RecordData, meta: Json): Converted {
       node.description = "";
     } else if (base.small?.has(n.id)) {
       // Small: its name and icon only; a mark of what it was is in the panel when pressed.
-      node.display_name = actionOf(s);
+      const folded = (base.folds?.get(s.id) ?? []).map((id) => step.get(id)!).filter(Boolean);
       const logo = s.svc ? LOGO[s.svc] : undefined;
-      node.icon = logo ?? "Wrench";
-      n.data.withhuman = { small: true, reason: cautionOf(s) };
+      if (folded.length > 1) {
+        // Folded: how many, and the first few by what they did.
+        node.display_name = L(`호출 ${folded.length}`, `${folded.length} calls`);
+        node.icon = "Layers";
+        const names = folded.map(actionOf);
+        const rows = names.slice(0, FOLD_SHOWN).map((v) => ({ k: "", v }));
+        if (names.length > FOLD_SHOWN) rows.push({ k: "", v: `+${names.length - FOLD_SHOWN}` });
+        n.data.withhuman = { small: true, body: { rows } };
+      } else {
+        node.display_name = actionOf(s);
+        node.icon = logo ?? "Wrench";
+        n.data.withhuman = { small: true, reason: cautionOf(s) };
+      }
       const sel = `#react-flow-id .react-flow__node.react-flow__node[data-id=${JSON.stringify(n.id)}]`;
       sheet.push(
         `${sel} .generic-node-div { background: hsl(var(--muted) / 0.55) !important; box-shadow: none !important; }`,
-        `${sel} [data-testid^="title-"] { font-size: 13px !important; font-weight: 500 !important; color: hsl(var(--foreground) / 0.8) !important; }`,
+        `${sel} [data-testid^="title-"] { font-size: 13px !important; font-weight: 500 !important; color: hsl(var(--foreground)) !important; }`,
       );
     } else {
       node.display_name = actionOf(s);
@@ -646,10 +715,21 @@ function toMap(data: RecordData, meta: Json): Converted {
     // A name long enough to reach the reason top right stops short of it.
     if (n.data.withhuman?.reason)
       sheet.push(`.react-flow__node[data-id=${JSON.stringify(n.id)}] [data-testid^="title-"] { padding-right: 0; }`);
-    const tone = s.verdict === "deny" ? "#dc2626" : s.verdict === "review" || s.verdict === "rejected" ? "#d97706" : cautionOf(s) ? "hsl(var(--muted-foreground))" : null;
-    if (tone)
+    // A verdict frames the whole node; an allowed Call worth a look keeps the plain frame with a
+    // band down its left side, in the instruction's colour when it followed one. The way in is
+    // grey, or the verdict's colour (Langflow would paint a result's way in red, as its JSON).
+    const nsel = `#react-flow-id .react-flow__node.react-flow__node[data-id=${JSON.stringify(n.id)}]`;
+    const verdict = s.verdict === "deny" ? TONE.deny : s.verdict === "review" || s.verdict === "rejected" ? TONE.review : null;
+    const care = verdict ? null : cautionOf(s);
+    if (verdict)
       // Above the record panel's outline of a picked node (detail/canvas.tsx), which keeps its shadow.
-      sheet.push(`#react-flow-id .react-flow__node.react-flow__node[data-id=${JSON.stringify(n.id)}] .generic-node-div { border-color: ${tone} !important; border-width: 2px !important; }`);
+      sheet.push(`${nsel} .generic-node-div { border-color: ${verdict} !important; border-width: 2px !important; }`);
+    else if (care)
+      sheet.push(`${nsel} .generic-node-div { border-left: 4px solid ${care.told ? TONE.told : TONE.care} !important; }`);
+    sheet.push(
+      `${nsel} [data-testid^="div-handle-"] { background: ${TONE.quiet} !important; }`,
+      ...(verdict ? [`${nsel} .react-flow__handle-left [data-testid^="div-handle-"] { background: ${verdict} !important; }`] : []),
+    );
   }
 
   // The way in and out as thin rows: a handle, no name, no grey band.
@@ -668,7 +748,7 @@ function toMap(data: RecordData, meta: Json): Converted {
   // Rows of text are taller than the tie rows they replace: open the columns up.
   const H = (n: Json) => {
     const b = n.data.withhuman?.body as Body | undefined;
-    if (n.data.withhuman?.small) return 61 + 12;
+    if (n.data.withhuman?.small) return 61 + 12 + (n.data.withhuman.body?.rows?.length ?? 0) * 22;
     return 61 + 10 + (b?.rows?.length ?? 0) * 24 + (b?.quote ? Math.min(280, (Math.ceil(b.quote.text.length / 34) + (b.quote.text.match(/\n/g)?.length ?? 0)) * 22) + 34 : 0) + n.data.node.outputs.length * 12 + 24;
   };
   // One row each, in the order they happened (toTree's y), as tall as each node is.

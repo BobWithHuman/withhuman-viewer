@@ -6,6 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import { DEMO_PERSONAL, DEMO_VIEWS, type RecordData } from "./types";
+import { trialOpen, useTour } from "./tour/store";
 import { getLang, setLang } from "./i18n/lang";
 import { DEMO_EN } from "./demo-en";
 import type { OnboardData } from "./onboard/data";
@@ -69,24 +70,37 @@ const inApp = window.parent !== window && !!(window.parent as unknown as { __whR
  * none is shown until it does. */
 export const embedded = !inApp && new URLSearchParams(location.search).has("embed");
 const demoRecord = () => (embedded ? null : getLang() === "en" ? DEMO_EN : DEMO_PERSONAL);
-let state: State = inApp ? { record: null, views: {} } : { record: demoRecord(), views: DEMO_VIEWS as Views };
+/** What a trial session's ID starts with (src/trial.rs `PREFIX`). */
+export const TRIAL = "withhuman-trial-";
+export const isTrial = (id: string | null | undefined) => !!id?.startsWith(TRIAL);
+/** A trial session is there for its tour: once the tour ends, it leaves the record's lists. */
+const shown = (s: State): State => {
+  const shell = s.record?.shell;
+  if (!shell?.sessions || trialOpen() || !shell.sessions.some((x) => isTrial(x.id))) return s;
+  return { ...s, record: { ...s.record!, shell: { ...shell, sessions: shell.sessions.filter((x) => !isTrial(x.id)) } } };
+};
+let raw: State = inApp ? { record: null, views: {} } : { record: demoRecord(), views: DEMO_VIEWS as Views };
+let state: State = shown(raw);
 /** Opened on its own, what is asked goes here (the onboarding's demo answers it). */
 let demoHandler: ((m: Record<string, unknown>) => void) | null = null;
 export const onDemoSend = (f: (m: Record<string, unknown>) => void) => { demoHandler = f; };
 /** Opened on its own: the app's part of the demo, changed in place. */
-export const setDemo = (f: (s: State) => State) => { if (!inApp) set(f(state)); };
+export const setDemo = (f: (s: State) => State) => { if (!inApp) set(f(raw)); };
 export const standalone = !inApp;
 const subs = new Set<() => void>();
 const set = (next: State) => {
   // The app's language first, so what renders next is said in it.
   if (next.record?.shell?.lang) setLang(next.record.shell.lang);
-  state = next;
+  raw = next;
+  state = shown(next);
   subs.forEach((f) => f());
 };
+// The tour ended or was skipped: the trial session goes from the lists at once.
+useTour.subscribe(() => set(raw));
 
 window.WHRecord = {
-  render: (d) => set({ ...state, record: d }),
-  view: (page, d) => set({ ...state, views: { ...state.views, [page]: d } }),
+  render: (d) => set({ ...raw, record: d }),
+  view: (page, d) => set({ ...raw, views: { ...raw.views, [page]: d } }),
 };
 
 /** The latest of what the app handed, outside React (the mock backend reads it). */

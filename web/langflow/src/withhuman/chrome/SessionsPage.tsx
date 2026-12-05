@@ -7,7 +7,7 @@
 // No project, template, import or flow actions: the one fixed project is 기록 and its flows are the
 // app's sessions (read-only). The rows come straight from `shell.sessions`.
 
-import { startTour } from "../tour/store";
+import { openTrial } from "../tour/store";
 import { AgentIcon, agentName } from "./agent-icon";
 import { TryMark } from "../tour/TryMark";
 import { L } from "../i18n/lang";
@@ -206,7 +206,7 @@ function Empty({ shell }: { shell?: Shell }) {
         {!waking && (
           <div className="flex items-center gap-2">
             {up && shell?.own && (
-              <Button ref={setTryButton} variant="default" onClick={() => { startTour(); send({ do: "try" }); }} data-testid="empty-try">
+              <Button ref={setTryButton} variant="default" onClick={() => { openTrial(); send({ do: "try" }); }} data-testid="empty-try">
                 <ForwardedIconComponent name="Play" aria-hidden="true" className="h-4 w-4" />
                 <span className="whitespace-nowrap font-semibold">{L("체험", "Try it")}</span>
               </Button>
@@ -301,9 +301,6 @@ export function SessionsOverview() {
       <div className="flex h-full w-full flex-col 3xl:container">
         <div className="flex flex-1 flex-col justify-start p-4">
           <div className="flex h-full flex-col justify-start">
-            <div className="flex items-center pb-4 text-xl font-semibold tracking-tight" data-testid="mainpage_title">
-              {L("기록", "Record")}
-            </div>
             {!shell ? (
               <div className="flex flex-1 items-center justify-center">
                 <LoadingComponent remSize={8} />

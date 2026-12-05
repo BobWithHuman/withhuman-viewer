@@ -6,6 +6,7 @@
 // Same messages as Settings › 훅 and › 엔진 (`{page:"hooks"|"engine", do}`); the app sends both
 // views while this page is open (`{do:"page", page:"setup"}`).
 
+import { openTrial } from "../tour/store";
 import { L } from "../i18n/lang";
 import type { Edge, Node } from "@xyflow/react";
 import { useEffect, useMemo, useState } from "react";
@@ -199,7 +200,7 @@ function EnginePanel({ g }: { g: EngineData }) {
         ))}
       </Part>
       <Separator />
-      <Part label={L("체험", "Try it")} right={<Button variant="outline" size="xs" disabled={busy} onClick={() => engine({ do: "try" })}><ForwardedIconComponent name="FlaskConical" className="h-3.5 w-3.5" />{L("실행", "Run")}</Button>} />
+      <Part label={L("체험", "Try it")} right={<Button variant="outline" size="xs" disabled={busy} onClick={() => { openTrial(); engine({ do: "try" }); }}><ForwardedIconComponent name="FlaskConical" className="h-3.5 w-3.5" />{L("실행", "Run")}</Button>} />
       <Separator />
       <Part label={L("모두 제거", "Remove everything")} right={<Button variant="destructive" size="xs" disabled={busy} onClick={() => (armed ? engine({ do: "remove" }) : setArmed(true))}>{armed ? L("제거 확인", "Confirm remove") : L("제거", "Remove")}</Button>} />
     </>

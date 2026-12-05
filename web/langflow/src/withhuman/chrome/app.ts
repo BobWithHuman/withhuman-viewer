@@ -10,7 +10,7 @@ import { send } from "../bridge";
 export const flowPath = (id: string) => `/flow/${id}`;
 
 /** The settings pages and the `page` the app is told for each. */
-export const PAGES = { hooks: "/settings/hooks", engine: "/settings/engine" } as const;
+export const PAGES = { home: "/all", hooks: "/settings/hooks", engine: "/settings/engine" } as const;
 
 /** A press on bare header space moves the window, a double press zooms it, as a title bar does. */
 const INTERACTIVE = "button,input,textarea,select,a,[role=button],[role=menuitem],[role=combobox],[data-radix-popper-content-wrapper]";

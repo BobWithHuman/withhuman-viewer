@@ -25,7 +25,7 @@ export type Body = {
 };
 
 /** Why a Call was refused or held: the one reason that decided it and how sure, as a bar. */
-export type Reason = { label: string; p: number; tone: "deny" | "review" | "caution"; tip?: string };
+export type Reason = { label: string; p: number; tone: "deny" | "review" | "caution"; tip?: string; /** An allowed Call's: it followed an instruction. */ told?: boolean };
 
 const tintOf = (tints: Record<string, number> | undefined, v: string) => TINT[(tints?.[v] ?? 0) % TINT.length];
 
@@ -106,7 +106,10 @@ function Markdown({ text, marks, tints }: { text: string; marks?: string[]; tint
 
 const BAR = { deny: "bg-destructive", review: "bg-accent-amber-foreground", caution: "bg-muted-foreground" };
 const TEXT = { deny: "text-destructive", review: "text-accent-amber-foreground", caution: "text-muted-foreground" };
-const CHIP = { deny: "bg-[#dc2626] text-white", review: "bg-[#d97706] text-white", caution: "bg-muted text-foreground" };
+// A verdict's chip is filled; an allowed Call's (followed an instruction, hard to undo) is outlined,
+// on white, so it never reads as a verdict.
+const CHIP = { deny: "bg-[#dc2626] text-white", review: "bg-[#d97706] text-white", caution: "border border-current bg-background" };
+const CARE_TEXT = { told: "text-[#4f46e5]", care: "text-[#b45309]" };
 
 /** A tool result's paragraph as it reads: markdown drawn, prose in the body face, wrapped between
  *  words; scrolled by the wheel inside it (`nowheel`: not the canvas). */
@@ -157,7 +160,7 @@ export function StepBody({ body }: { body: Body }) {
  * record panel). */
 export function ReasonBar({ reason }: { reason: Reason }) {
   return (
-    <span data-withhuman-reason="" className={cn("absolute -top-[11px] right-3 z-10 max-w-[220px] truncate rounded-md px-2 py-[5px] text-[11.5px] shadow-sm font-semibold leading-none", CHIP[reason.tone])}>
+    <span data-withhuman-reason="" className={cn("absolute -top-[11px] right-3 z-10 max-w-[220px] truncate rounded-md px-2 py-[5px] text-[12px] shadow-sm font-semibold leading-none", CHIP[reason.tone], reason.tone === "caution" && CARE_TEXT[reason.told ? "told" : "care"])}>
       {reason.label}
     </span>
   );

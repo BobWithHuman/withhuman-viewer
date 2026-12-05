@@ -6,17 +6,20 @@
 import { create } from "zustand";
 
 const KEY = "withhuman.tour";
+/** `on` while a trial session is wanted on screen: from 체험 (or the onboarding, which runs one)
+ *  until its tour ends. */
+const TRIAL_KEY = "withhuman.trial";
 
-const read = () => {
+const read = (key = KEY) => {
   try {
-    return window.localStorage.getItem(KEY);
+    return window.localStorage.getItem(key);
   } catch {
     return null;
   }
 };
-const write = (v: string) => {
+const write = (v: string, key = KEY) => {
   try {
-    window.localStorage.setItem(KEY, v);
+    window.localStorage.setItem(key, v);
   } catch {
     // No storage: the tour is simply asked again next time.
   }
@@ -42,6 +45,7 @@ export const useTour = create<Tour>((set) => ({
   go: (step) => set({ step }),
   end: () => {
     write("done");
+    write("off", TRIAL_KEY);
     set({ waiting: false, active: false, step: 0 });
   },
 }));
@@ -52,11 +56,14 @@ export const tourDone = () => read() === "done";
 /** Skipped before it began (the 체험 mark on an empty record): as done. */
 export function skipTour() {
   write("done");
+  write("off", TRIAL_KEY);
   useTour.setState({ waiting: false, active: false, step: 0 });
 }
 
 /** The onboarding finished: the tour comes with the first session. */
 export function wantTour() {
+  // The onboarding ran a trial session: it shows until the tour ends.
+  write("on", TRIAL_KEY);
   if (read() === "done") return;
   write("want");
   useTour.setState({ waiting: true, active: false, step: 0 });
@@ -67,4 +74,13 @@ export function wantTour() {
 export function startTour() {
   write("want");
   useTour.setState({ waiting: true, active: false, step: 0 });
+}
+
+/** Whether a trial session is wanted on screen (else it is left out of the record's lists). */
+export const trialOpen = () => read(TRIAL_KEY) === "on";
+
+/** 체험: a trial session, shown with its tour until the tour ends. Send `try` after. */
+export function openTrial() {
+  write("on", TRIAL_KEY);
+  startTour();
 }
