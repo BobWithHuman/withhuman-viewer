@@ -1220,7 +1220,18 @@ pub fn file_name(path: &str) -> &str {
 
 /// The subagent a report came from, when a turn's text is one: `<agent-message from="…">`.
 pub fn report_of(prompt: &str) -> Option<String> {
-    let rest = prompt.trim_start().strip_prefix("<agent-message")?;
+    let prompt = prompt.trim_start();
+    // Claude Code's word that a background subagent finished, named by its task (the subagent's
+    // agent ID); the engine records it apart from the requests from withhuman-core #283 on.
+    if let Some(rest) = prompt.strip_prefix("<task-notification>") {
+        let id = rest
+            .split_once("<task-id>")
+            .and_then(|(_, r)| r.split_once("</task-id>"))
+            .map(|(id, _)| id.trim().to_owned())
+            .filter(|id| !id.is_empty());
+        return Some(id.unwrap_or_else(|| "에이전트".into()));
+    }
+    let rest = prompt.strip_prefix("<agent-message")?;
     let from = rest
         .split_once("from=\"")
         .and_then(|(_, r)| r.split_once('"'))
@@ -1424,7 +1435,7 @@ impl Metro {
         let mut last_word = None;
         for node in nodes {
             match node.kind.as_str() {
-                "Request" => {
+                "Request" | "Notification" => {
                     let prompt = text(&node.summary.prompt);
                     let trace = parse_json(node.props.get("trace_json"));
                     items.push(Item::Ask(Ask {
@@ -2077,6 +2088,18 @@ mod tests {
         assert!(m.asks[0].agent.is_none());
         assert_eq!(m.asks[1].agent.as_deref(), Some("Explore"));
         assert_eq!(report_of("고쳐줘"), None);
+    }
+
+    // A background subagent's task notification is its report, not a person's request.
+    #[test]
+    fn a_task_notification_is_the_subagents_report() {
+        let note = "<task-notification> <task-id>afd4f447f260eb295</task-id> \
+                    <status>completed</status> </task-notification>";
+        assert_eq!(report_of(note).as_deref(), Some("afd4f447f260eb295"));
+        assert_eq!(
+            report_of("<task-notification></task-notification>").as_deref(),
+            Some("에이전트")
+        );
     }
 
     /// A session of one prompt, one message and these Calls: (tool, decision, irreversible).
