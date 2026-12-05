@@ -69,7 +69,11 @@ jobs:
       # Signing is set here, not in Cargo.toml, so local builds and pull requests package
       # unsigned on machines without the certificate.
       - name: Sign with the Developer ID
-        run: printf '\nsigningIdentity = "%s"\n' "$SIGNING_IDENTITY" >> Cargo.toml
+        # Under [package.metadata.packager.macos], not at the file's end: other tables follow it.
+        run: |
+          perl -pi -e 's/^\[package\.metadata\.packager\.macos\]$/$&\nsigningIdentity = "$ENV{SIGNING_IDENTITY}"/' Cargo.toml
+          grep -A1 -F '[package.metadata.packager.macos]' Cargo.toml | grep -q '^signingIdentity = "Developer ID'
+          cargo metadata --no-deps --format-version 1 > /dev/null
 
       - name: Package, sign and notarize the app
         env:
