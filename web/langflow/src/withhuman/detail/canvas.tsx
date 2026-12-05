@@ -62,8 +62,16 @@ function rules(conv: Converted, byId: Map<string, Step>, node: string | null, ro
   const out: string[] = [];
   if (node) {
     out.push(
-      `${nodeSel(node)} .generic-node-div { box-shadow: 0 0 0 3px hsl(var(--background)), 0 0 0 5px hsl(var(--foreground)), 0 10px 24px -10px hsl(var(--foreground) / 0.3) !important; }`,
+      `${nodeSel(node)} .generic-node-div { box-shadow: 0 0 0 3px hsl(var(--background)), 0 0 0 6px hsl(var(--foreground)), 0 16px 32px -12px hsl(var(--foreground) / 0.45) !important; }`,
     );
+    // Off 경로, the rest steps back so the picked node is the one that reads first; the edges
+    // into and out of it stay (on 경로 the way does this instead).
+    if (!way?.ids.length) {
+      const touching = conv.edges.filter((e) => e.source === node || e.target === node).map((e) => e.id);
+      const not = (attr: string, ids: Iterable<string>) => [...ids].map((id) => `:not([${attr}=${q(id)}])`).join("");
+      out.push(`${P} .react-flow__node${not("data-id", [node])} { opacity: 0.5; transition: opacity 120ms; }`);
+      out.push(`${P} .react-flow__edge${not("data-id", touching)} { opacity: 0.3; }`);
+    }
   }
   const r = row ? byId.get(row) : undefined;
   if (r && conv.nodeOf.get(r.id)) {
