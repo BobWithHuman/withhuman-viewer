@@ -678,8 +678,16 @@ fn use_window_place(mut state: AppState) {
             }
             return;
         }
-        window.set_min_inner_size(Some(setup::work_min()));
-        let Some(place) = state.prefs.peek().window else {
+        let least = setup::work_min();
+        window.set_min_inner_size(Some(least));
+        // A place smaller than the app's least is the setup's small window, kept by a move as it
+        // ended: not the app's, so the window keeps the app's size.
+        let Some(place) = state
+            .prefs
+            .peek()
+            .window
+            .filter(|p| p.width + 1.0 >= least.width && p.height + 1.0 >= least.height)
+        else {
             return;
         };
         let on_screen = window.available_monitors().any(|m| {
@@ -728,6 +736,11 @@ fn use_window_place(mut state: AppState) {
             };
             let at = at.to_logical::<f64>(scale);
             let size = size.to_logical::<f64>(scale);
+            // The setup's small window on its way to the app's size is not a place to keep.
+            let least = setup::work_min();
+            if size.width + 1.0 < least.width || size.height + 1.0 < least.height {
+                return;
+            }
             let place = WindowPlace {
                 x: at.x,
                 y: at.y,
