@@ -249,12 +249,19 @@ export default function SetupCanvas({ start = "engine" }: { start?: Pick }) {
   const pic = useMemo(() => (h && g ? picture(h, g) : null), [h, g]);
   const agent = pick.startsWith("agent:") ? h?.agents.find((a) => `agent:${a.kind}` === pick) : undefined;
   const back = (
-    <div className="flex items-center gap-1 rounded-lg border bg-background p-1 shadow-sm">
-      <Button variant="ghost" size="iconSm" className="h-8 w-8" aria-label={L("기록", "Record")} onClick={() => navigate(current ? `/flow/${current}` : "/all")}>
+    // The whole pill goes back to the record, its name as much as its arrow.
+    <button
+      type="button"
+      className="flex items-center gap-1 rounded-lg border bg-background p-1 shadow-sm transition-colors hover:bg-muted"
+      aria-label={L("기록", "Record")}
+      data-testid="settings-back"
+      onClick={() => navigate(current ? `/flow/${current}` : "/all")}
+    >
+      <span className="flex h-8 w-8 items-center justify-center">
         <ForwardedIconComponent name="ArrowLeft" className="h-4 w-4" />
-      </Button>
+      </span>
       <span className="px-1.5 pr-2 text-sm font-medium">{L("설정", "Settings")}</span>
-    </div>
+    </button>
   );
   const panel = !h || !g ? (
     <div className="flex flex-1 items-center justify-center"><Spin /></div>

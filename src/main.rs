@@ -125,7 +125,8 @@ fn main() {
     // The window's and the taskbar's icon on Windows and Linux: WithHuman's, not Dioxus's default.
     // A Mac takes the app bundle's icon.icns.
     #[cfg(not(target_os = "macos"))]
-    let config = match dioxus::desktop::icon_from_memory(include_bytes!("../icons/128x128@2x.png")) {
+    let config = match dioxus::desktop::icon_from_memory(include_bytes!("../icons/128x128@2x.png"))
+    {
         Ok(icon) => config.with_icon(icon),
         Err(_) => config,
     };
