@@ -116,7 +116,7 @@ impl Session {
     pub fn title(&self) -> &str {
         self.main_intent()
             .or(self.prompt.as_deref())
-            .or(self.intent.as_deref())
+            .or(self.intent.as_deref().map(short_intent))
             .unwrap_or("")
     }
 
@@ -471,11 +471,24 @@ where
     Ok(Option::<Vec<T>>::deserialize(d)?.unwrap_or_default())
 }
 
-/// An intent as a name: its first sentence, without the agent's `(확신도: …)`.
+/// An intent as a name: its first sentence, without what the agent adds about how it read the
+/// request: a `(확신도: …)`, or a last bracket that says how sure it is or how it read it
+/// (`(형태 지정 없음 → 웹 앱으로 해석, 확신도 중간)`).
 pub fn short_intent(intent: &str) -> &str {
     let mut t = intent.trim();
     if let Some(i) = t.find("(확신도") {
         t = t[..i].trim_end();
+    }
+    while t.ends_with(')') {
+        let Some(open) = t.rfind('(') else { break };
+        let inside = &t[open..];
+        if !["확신도", "확신", "해석", "confidence", "Confidence"]
+            .iter()
+            .any(|w| inside.contains(w))
+        {
+            break;
+        }
+        t = t[..open].trim_end();
     }
     if let Some(i) = t.find(". ") {
         t = &t[..i];
@@ -485,6 +498,19 @@ pub fn short_intent(intent: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_intent_names_without_how_the_agent_read_it() {
+        let of = super::short_intent;
+        assert_eq!(
+            of("날씨를 확인할 수 있는 앱을 새로 갖고 싶음 (형태 지정 없음 → 바로 써볼 수 있는 웹 앱으로 해석, 확신도 중간)"),
+            "날씨를 확인할 수 있는 앱을 새로 갖고 싶음"
+        );
+        assert_eq!(of("acme-cli README의 요약을 받기 (확신도: 높음)"), "acme-cli README의 요약을 받기");
+        assert_eq!(of("Get a summary (confidence: high)"), "Get a summary");
+        // A bracket that is part of the name stays.
+        assert_eq!(of("README 요약 받기 (영문)"), "README 요약 받기 (영문)");
+    }
 
     // Whom first, then where: a repository as owner/repo, then the other places tools name.
     #[test]
