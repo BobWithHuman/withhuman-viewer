@@ -48,7 +48,9 @@ const EMPTY: OnboardData = {
   parts: [], agents: [], run: { state: "idle", text: null }, server: { state: "idle", text: null, sessions: null }, done: false,
 };
 
-const usable = (a: OnboardAgent) => a.found && (!a.per_folder || !!a.folder);
+// Found is enough: an agent with no folder picked is set up for every folder (`--scope user`), as
+// the agent step's checkboxes (steps.tsx) and the Mac's setup window (Model.swift) have it (#140).
+const usable = (a: OnboardAgent) => a.found;
 
 export function Onboard({ data }: { data: OnboardData | null | undefined }) {
   const d = data ?? EMPTY;

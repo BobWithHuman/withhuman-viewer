@@ -70,7 +70,7 @@ export default function Onboard({ data }: { data: unknown }) {
   useEffect(() => { if (d.run.state === "err") setStarted(false); }, [d.run.state]);
 
   const busy = d.run.state === "busy" || d.agents.some((a) => a.state === "busy") || d.jev.state === "busy";
-  const usable = (a: Agent) => a.found && (!a.per_folder || !!a.folder);
+  const usable = (a: Agent) => a.found;
   const chosen = hooks === "later" ? [] : d.agents.filter((a) => usable(a) && (hooks === "all" || picked.has(a.kind)));
   const jevReady = judge === "rules" || d.jev.state === "ok" || (d.kept_key && key.trim() === "");
   const flow = FLOW[where];
