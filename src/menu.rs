@@ -203,6 +203,7 @@ fn native(builtin: Builtin, text: &str) -> PredefinedMenuItem {
 /// A shortcut as a page's key event names it (`KeyboardEvent.code`, the key's place, so a
 /// Korean keyboard's mode does not change it) and whether it takes Shift, for an app that
 /// takes its shortcuts in the page (Windows).
+#[cfg(any(windows, test))]
 pub fn key_code(shortcut: &str) -> Option<(String, bool)> {
     let mut shift = false;
     let mut ctrl = false;
@@ -229,6 +230,7 @@ pub fn key_code(shortcut: &str) -> Option<(String, bool)> {
 }
 
 /// A shortcut as a Windows menu shows it: `Ctrl+,`.
+#[cfg(any(windows, test))]
 pub fn key_label(shortcut: &str) -> String {
     shortcut
         .split('+')
