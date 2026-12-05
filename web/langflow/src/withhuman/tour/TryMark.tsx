@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { send } from "../bridge";
 import { L } from "../i18n/lang";
-import { skipTour, startTour, tourDone } from "./store";
+import { openTrial, skipTour, tourDone } from "./store";
 
 const PAD = 6;
 const Chip = ({ children }: { children: React.ReactNode }) => (
@@ -36,7 +36,7 @@ export function TryMark({ target }: { target: HTMLElement | null }) {
   const anchor = { current: { getBoundingClientRect: () => new DOMRect(box.left, box.top, box.width, box.height) } };
   const run = () => {
     setRunning(true);
-    startTour();
+    openTrial();
     send({ do: "try" });
   };
   return (

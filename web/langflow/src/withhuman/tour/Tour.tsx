@@ -13,11 +13,11 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import useFlowStore from "@/stores/flowStore";
 import { cn } from "@/utils/utils";
-import { current, useWithHuman } from "../bridge";
+import { current, TRIAL, useWithHuman } from "../bridge";
 import { useRecordPanel } from "../detail/store";
 import { fieldKey } from "../flow/convert";
 import { router } from "../router";
-import { startTour, useTour } from "./store";
+import { startTour, trialOpen, useTour } from "./store";
 
 type Side = "top" | "right" | "bottom" | "left";
 type Mark = {
@@ -257,12 +257,28 @@ export function Tour() {
       seen = ready() ? seen + 1 : 0;
       if (seen >= 3) begin();
     }, 400);
-    // Asked from the menu while not on a canvas: the open session's.
+    // Asked from the menu while not on a session's canvas (or on a trial session's that is gone
+    // from the lists): the open session's, else the latest one listed.
     const r = router();
-    const id = current().record?.shell?.current || current().record?.session.id;
-    if (r && id && !r.state.location.pathname.startsWith("/flow/")) void r.navigate(`/flow/${id}`);
+    const rec = current().record;
+    const listed = rec?.shell?.sessions ?? [];
+    const open = rec?.shell?.current || rec?.session.id;
+    const id = open && listed.some((x) => x.id === open) ? open : [...listed].sort((a, b) => b.at - a.at)[0]?.id;
+    const path = r?.state.location.pathname ?? "";
+    const onListed = path.startsWith("/flow/") && listed.some((x) => path === `/flow/${x.id}`);
+    if (r && id && !onListed) void r.navigate(`/flow/${id}`);
     return () => window.clearInterval(t);
   }, [waiting, active, begin]);
+
+  // The tour over, a trial session left the lists: off its canvas too.
+  useEffect(() => {
+    if (waiting || active || trialOpen()) return;
+    const r = router();
+    const path = r?.state.location.pathname ?? "";
+    if (!r || !path.startsWith(`/flow/${TRIAL}`)) return;
+    const latest = [...(current().record?.shell?.sessions ?? [])].sort((a, b) => b.at - a.at)[0]?.id;
+    void r.navigate(latest ? `/flow/${latest}` : "/all");
+  }, [waiting, active]);
 
   // Follow the mark's target (it moves with pans, the panel's width, the window).
   const mark = MARKS[step];

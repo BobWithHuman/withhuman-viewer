@@ -7,7 +7,7 @@
 // No project, template, import or flow actions: the one fixed project is 기록 and its flows are the
 // app's sessions (read-only). The rows come straight from `shell.sessions`.
 
-import { startTour } from "../tour/store";
+import { openTrial } from "../tour/store";
 import { AgentIcon, agentName } from "./agent-icon";
 import { TryMark } from "../tour/TryMark";
 import { L } from "../i18n/lang";
@@ -206,7 +206,7 @@ function Empty({ shell }: { shell?: Shell }) {
         {!waking && (
           <div className="flex items-center gap-2">
             {up && shell?.own && (
-              <Button ref={setTryButton} variant="default" onClick={() => { startTour(); send({ do: "try" }); }} data-testid="empty-try">
+              <Button ref={setTryButton} variant="default" onClick={() => { openTrial(); send({ do: "try" }); }} data-testid="empty-try">
                 <ForwardedIconComponent name="Play" aria-hidden="true" className="h-4 w-4" />
                 <span className="whitespace-nowrap font-semibold">{L("체험", "Try it")}</span>
               </Button>
