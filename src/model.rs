@@ -205,6 +205,22 @@ pub struct Summary {
     /// What the tool gave back, its start.
     pub output: Option<String>,
     pub file_path: Option<String>,
+    /// What a Call changed in files (`graph::changes`).
+    pub change: Vec<Change>,
+    /// A Call's arguments written out, when nothing is read as a change from them.
+    pub input: Option<String>,
+}
+
+/// One edit of a file: its text before and after; a file written whole has nothing before.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct Change {
+    pub file: String,
+    pub old: String,
+    pub new: String,
+    pub whole: bool,
+    /// A side was cut short.
+    pub cut: bool,
 }
 
 impl Node {

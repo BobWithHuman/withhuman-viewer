@@ -574,9 +574,20 @@ pub fn ensure_started() -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        // Already up (started by an earlier run of the app): not a second one on its ports.
+        // Already up (started by an earlier run of the app): not a second one on its ports. A
+        // Collector alone is not up: its PostgreSQL gone, the Decision and Generator answer 503
+        // and every hook is refused (#121). What is left is stopped and started again.
         if engine_answers() {
-            return Ok(());
+            if engine_whole() {
+                return Ok(());
+            }
+            stop_process();
+            for _ in 0..30 {
+                if !engine_answers() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
         }
         // The `--engine` process exits at once without withhuman-local, which the app would
         // only learn by waiting out the health checks: said here, before it is started.
@@ -608,6 +619,59 @@ fn engine_answers() -> bool {
         Duration::from_millis(300),
     )
     .is_ok()
+}
+
+/// Whether the rest of the engine is up with its Collector: its PostgreSQL takes a connection and
+/// the Decision and Generator say they are healthy.
+#[cfg(not(target_os = "macos"))]
+fn engine_whole() -> bool {
+    let connects = |port: u16| {
+        std::net::TcpStream::connect_timeout(
+            &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+            Duration::from_millis(300),
+        )
+        .is_ok()
+    };
+    connects(PG_PORT) && healthy(DECISION_PORT) && healthy(GENERATOR_PORT)
+}
+
+/// Whether a part's /healthz answers 200: a plain request, as this runs outside the async runtime.
+#[cfg(any(not(target_os = "macos"), test))]
+fn healthy(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+        Duration::from_millis(300),
+    ) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    if stream
+        .write_all(b"GET /healthz HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut head = [0u8; 32];
+    let mut read = 0;
+    while read < head.len() {
+        match stream.read(&mut head[read..]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => read += n,
+        }
+    }
+    status_ok(&head[..read])
+}
+
+/// Whether an HTTP response's status line says 200.
+#[cfg(any(not(target_os = "macos"), test))]
+fn status_ok(head: &[u8]) -> bool {
+    String::from_utf8_lossy(head)
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        == Some("200")
 }
 
 /// What starts the engine again later: the AppImage file itself when the app runs from one (its
@@ -867,6 +931,45 @@ fn agent_plist(exe: &Path, bin: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_status_line_is_ok_only_at_200() {
+        assert!(status_ok(b"HTTP/1.1 200 OK\r\n"));
+        assert!(status_ok(b"HTTP/1.0 200 OK"));
+        assert!(!status_ok(b"HTTP/1.1 503 Service Unavailable\r\n"));
+        assert!(!status_ok(b"HTTP/1.1 2000"));
+        assert!(!status_ok(b""));
+    }
+
+    /// A part that answers 503 (its store gone, #121) is not healthy; one that answers 200 is.
+    #[test]
+    fn healthy_reads_the_parts_answer() {
+        use std::io::{Read, Write};
+        for (answer, expected) in [
+            (&b"HTTP/1.1 200 OK\r\n\r\n{}"[..], true),
+            (
+                &b"HTTP/1.1 503 Service Unavailable\r\n\r\n{\"error\":\"graph_store_unavailable\"}"
+                    [..],
+                false,
+            ),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                let (mut conn, _) = listener.accept().unwrap();
+                let mut request = [0u8; 256];
+                let _ = conn.read(&mut request);
+                conn.write_all(answer).unwrap();
+            });
+            assert_eq!(healthy(port), expected);
+            server.join().unwrap();
+        }
+        // Nothing on the port.
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        assert!(!healthy(port));
+    }
 
     #[cfg(unix)]
     #[test]

@@ -28,6 +28,8 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 # At the root: cargo-packager reads the paths in it from the file's own folder.
 config=packager-linux.json
 trap 'rm -f "$config"' EXIT
+# Use the host Wayland client with the host EGL driver. A bundled copy can
+# cause WebKitWebProcess to abort with EGL_BAD_PARAMETER on Ubuntu Wayland.
 cat > "$config" <<JSON
 {
   "name": "withhuman-viewer",
@@ -48,6 +50,7 @@ cat > "$config" <<JSON
   ],
   "beforePackagingCommand": "cargo build --release --locked",
   "icons": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"],
+  "appimage": { "excludedLibs": ["libwayland-client.so*"] },
   "deb": { "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "python3"] }
 }
 JSON
