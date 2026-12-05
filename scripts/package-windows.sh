@@ -15,7 +15,7 @@ case "$app" in
   personal)
     product="WithHuman"; file="WithHuman-Personal"; identifier="dev.withhuman.dev"
     description="WithHuman"; features=""
-    nsis=", \"nsis\": { \"preinstallSection\": $(jq -Rs . < scripts/windows/replace-dev.nsh) }" ;;
+    nsis=", \"preinstallSection\": $(jq -Rs . < scripts/windows/replace-dev.nsh)" ;;
   admin)
     product="WithHuman Viewer"; file="WithHuman-Viewer"; identifier="dev.withhuman.viewer"
     description="WithHuman 보안팀 앱"; features="--no-default-features --features admin"; nsis="" ;;
@@ -33,7 +33,9 @@ if [ "$app" = personal ]; then
   binaries='[{ "path": "withhuman-viewer", "main": true }, { "path": "withhuman-local" }]'
 fi
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-# At the root: cargo-packager reads the paths in it from the file's own folder.
+# At the root: cargo-packager reads the paths in it from the file's own folder. The installer has
+# the app's icon and its logo (icons/nsis-*.bmp, from scripts/nsis-images.ps1), and asks first
+# for Korean or English.
 config=packager-windows.json
 trap 'rm -f "$config"' EXIT
 cat > "$config" <<JSON
@@ -51,7 +53,14 @@ cat > "$config" <<JSON
   "binariesDir": "target/release",
   "binaries": $binaries,
   "beforePackagingCommand": "cargo build --release --locked $features",
-  "icons": ["icons/icon.ico", "icons/32x32.png", "icons/128x128.png"]$nsis
+  "icons": ["icons/icon.ico", "icons/32x32.png", "icons/128x128.png"],
+  "nsis": {
+    "installerIcon": "icons/icon.ico",
+    "headerImage": "icons/nsis-header.bmp",
+    "sidebarImage": "icons/nsis-sidebar.bmp",
+    "languages": ["Korean", "English"],
+    "displayLanguageSelector": true$nsis
+  }
 }
 JSON
 cargo packager --release --config "$config"
