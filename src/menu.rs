@@ -149,7 +149,15 @@ pub fn menus() -> Vec<Group> {
             entries: vec![settings, updates, Separator, b(Quit, t("종료", "Exit"))],
         }
     };
-    let edit = Group {
+    let search = Item(
+        SEARCH,
+        t("세션 검색", "Search Sessions"),
+        Some("CmdOrCtrl+F"),
+    );
+    // A Mac's page takes ⌘C, ⌘V, ⌘A and ⌘Z only through an Edit menu, and Linux keeps the menu
+    // bar's usual one. Windows's page does them with no menu: there 편집 held nothing of the
+    // app's own but 세션 검색, which goes to 보기 (#166).
+    let edit = (!cfg!(windows)).then(|| Group {
         title: t("편집", "Edit"),
         entries: vec![
             b(Undo, t("실행 취소", "Undo")),
@@ -160,14 +168,10 @@ pub fn menus() -> Vec<Group> {
             b(Paste, t("붙여넣기", "Paste")),
             b(SelectAll, t("모두 선택", "Select All")),
             Separator,
-            Item(
-                SEARCH,
-                t("세션 검색", "Search Sessions"),
-                Some("CmdOrCtrl+F"),
-            ),
+            search,
         ],
-    };
-    let view = Group {
+    });
+    let mut view = Group {
         title: t("보기", "View"),
         entries: vec![
             Item(FIT, t("전체 보기", "Fit All"), Some("CmdOrCtrl+0")),
@@ -178,6 +182,9 @@ pub fn menus() -> Vec<Group> {
             b(FullScreen, t("전체 화면", "Full Screen")),
         ],
     };
+    if edit.is_none() {
+        view.entries.splice(0..0, [search, Separator]);
+    }
     // A Mac's 확대/축소 (Zoom) is its own word for this; elsewhere it is 최대화.
     let window = Group {
         title: if mac {
@@ -196,7 +203,10 @@ pub fn menus() -> Vec<Group> {
             b(CloseWindow, t("닫기", "Close")),
         ],
     };
-    let mut out = vec![first, edit, view, window];
+    let mut out: Vec<Group> = [Some(first), edit, Some(view), Some(window)]
+        .into_iter()
+        .flatten()
+        .collect();
     if !mac {
         out.push(Group {
             title: t("도움말", "Help"),
@@ -371,7 +381,11 @@ mod tests {
 
     #[test]
     fn windows_maximizes_a_mac_zooms() {
-        let window = &menus()[3];
+        let menus = menus();
+        let window = menus
+            .iter()
+            .find(|g| g.title == "창" || g.title == "윈도우" || g.title == "Window")
+            .unwrap();
         let maximize = window
             .entries
             .iter()
@@ -384,6 +398,29 @@ mod tests {
             assert!(maximize == "확대/축소" || maximize == "Zoom");
         } else {
             assert!(maximize == "최대화" || maximize == "Maximize");
+        }
+    }
+
+    #[test]
+    fn search_has_one_place_and_windows_has_no_edit_menu() {
+        let menus = menus();
+        let holders: Vec<&str> = menus
+            .iter()
+            .filter(|g| {
+                g.entries
+                    .iter()
+                    .any(|e| matches!(e, Entry::Item(id, _, Some("CmdOrCtrl+F")) if *id == SEARCH))
+            })
+            .map(|g| g.title)
+            .collect();
+        assert_eq!(holders.len(), 1);
+        let edit = menus.iter().any(|g| g.title == "편집" || g.title == "Edit");
+        if cfg!(windows) {
+            assert!(!edit);
+            assert!(holders[0] == "보기" || holders[0] == "View");
+        } else {
+            assert!(edit);
+            assert!(holders[0] == "편집" || holders[0] == "Edit");
         }
     }
 }
