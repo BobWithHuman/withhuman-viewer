@@ -1,5 +1,6 @@
 // An agent's logo, from Langflow's own icon set (src/icons): Claude, OpenAI for Codex, Cursor,
-// GitHub for Copilot, Google's mark for Antigravity (its app, CLI and IDE); any other agent a bot.
+// GitHub for Copilot, Google's mark for Antigravity (its app, CLI and IDE), Hermes's and OpenClaw's
+// own (added to the set); any other agent a bot.
 
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { cn } from "@/utils/utils";
@@ -10,6 +11,8 @@ export const AGENT_ICON: Record<string, string> = {
   cursor: "Cursor",
   copilot: "Github",
   antigravity: "GoogleGenerativeAI",
+  hermes: "Hermes",
+  openclaw: "OpenClaw",
 };
 
 /** Agents' names by kind, as the app's lists show them. */

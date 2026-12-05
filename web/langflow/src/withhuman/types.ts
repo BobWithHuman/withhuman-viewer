@@ -6,6 +6,9 @@ export type Verdict = "allow" | "review" | "rejected" | "deny";
 /** A service with a logo we draw; any other MCP server shows its name only. */
 export type Svc = "notion" | "postgresql" | "slack" | "github" | "claude";
 
+/** One edit of a file. `cut`: a side was cut short in the record. */
+export type Change = { file: string; old: string; new: string; whole?: boolean; cut?: boolean };
+
 export interface Step {
   id: string;
   kind: Kind;
@@ -46,6 +49,11 @@ export interface Step {
   why?: Why | null;
   /** For a fold of quiet steps: what is inside. */
   inside?: string[];
+  /** What a Call changed in files: each edit's text before and after (none before for a file
+   *  written whole), as the engine keeps it, sensitive values masked. */
+  change?: Change[];
+  /** A Call's arguments written out, when nothing is read as a change from them. */
+  input?: string | null;
   /** Laid out above (-1) or below (1) the main line, for a fork. */
   lane?: number;
   detail: [string, string][];

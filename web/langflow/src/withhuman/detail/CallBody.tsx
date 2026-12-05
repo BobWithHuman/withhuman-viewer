@@ -12,6 +12,7 @@ import { cn } from "@/utils/utils";
 import { Marked, Quote } from "../flow/body";
 import { LOGO, actionOf, cautionOf, lineOf, reasonOf, rowsOf } from "../flow/convert";
 import type { Step } from "../types";
+import { Changes, Folded } from "./Changes";
 import { type Way, pct } from "./model";
 
 // --- what the record says, in words -------------------------------------------
@@ -21,12 +22,20 @@ const short = (t: string, n = 70) => {
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 };
 
-/** A source by what a person would call it: a page by its name, a read by the file or address. */
+/** A source by what a person would call it: a page by its name, a read by the file or address,
+ *  a command by what the step is named (`python 실행`), never the whole command. */
 function sourceName(x: Step): string {
-  if (x.kind === "result") return x.name;
-  const first = rowsOf(x)[0]?.v;
-  if (first && /[/.]/.test(first)) return first.replace(/[?#].*$/, "").split("/").filter(Boolean).pop() ?? first;
-  return actionOf(x);
+  if (x.kind === "result") return short(x.name, 40);
+  const first = rowsOf(x)[0]?.v?.trim();
+  if (first && !/\s/.test(first) && /[/\\.]/.test(first)) return short(first.replace(/[?#].*$/, "").split(/[\\/]/).filter(Boolean).pop() ?? first, 40);
+  return short(actionOf(x), 40);
+}
+
+/** The whole command a source step ran, when its name is shorter than it. */
+function sourceCommand(x: Step): string | null {
+  if (x.kind === "result") return null;
+  const first = rowsOf(x)[0]?.v?.trim();
+  return first && /\s/.test(first) && first.length > 40 ? first : null;
 }
 
 /** How an instruction was hidden, from the engine's mark of it. */
@@ -249,8 +258,16 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
         <div className="flex items-center gap-1.5">
           <span className={cn("rounded px-2 py-0.5 text-[12px] font-bold", chip)}>{verdictWord}</span>
           {reason && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] font-medium">{reason.label}</span>}
-          {caution && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] font-medium">{caution.label}</span>}
+          {caution && !s.catch && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] font-medium">{caution.label}</span>}
           {ran && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] text-muted-foreground">{L("실행됨", "Ran")}</span>}
+          {/* What the agent did, not a verdict: apart from the verdict's chips, in 지시's colour. */}
+          {s.catch && (
+            <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] font-medium text-accent-indigo-foreground" data-testid="call-followed">
+              <ForwardedIconComponent name="CornerDownRight" className="h-3.5 w-3.5" />
+              {L("외부 지시 따름", "Followed an outside instruction")}
+              <b className="tabular-nums">{s.catch.score}%</b>
+            </span>
+          )}
         </div>
         <h3 className="m-0 text-[16px] font-bold leading-snug [text-wrap:balance] [word-break:keep-all]">{headline}</h3>
         <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-foreground/10 pt-2.5 text-[12.5px] leading-snug">
@@ -299,6 +316,7 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
             {hiddenHow(sub) ? ` ${hiddenHow(sub)}` : ""}
           </p>
           {(body ?? quote) && <Quote text={body ?? quote!} told tone={tone === "deny" ? "deny" : tone === "review" ? "review" : "none"} marks={inQuote} tall />}
+          {sourceCommand(from) && <Folded label={L("출처 명령", "Source command")} text={sourceCommand(from)!} />}
           {from.id !== toldResult?.id && (
             <button type="button" onClick={() => go(from.id)} className="w-fit text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
               {L(`‘${actionOf(from)}’ 보기`, `Open ‘${actionOf(from)}’`)}
@@ -324,6 +342,7 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
             ))}
           </dl>
         </div>
+        {s.change?.length ? <Changes changes={s.change} /> : s.input ? <Folded label={L("인자 원문", "Arguments")} text={s.input} /> : null}
         {inQuote.length > 0 && <p className="m-0">{L("형광으로 칠한 부분은 위 지시에 적힌 것과 같습니다.", "The highlighted parts are the same as in the instruction above.")}</p>}
         {prompt && stopped && <p className="m-0">{L(`사용자는 “${asked(prompt.text?.body ?? prompt.name)}”라고만 요청했습니다.`, `You only asked: “${asked(prompt.text?.body ?? prompt.name)}”.`)}</p>}
       </Part>

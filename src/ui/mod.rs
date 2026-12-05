@@ -38,6 +38,9 @@ mod trace;
 #[cfg(all(not(feature = "admin"), target_os = "macos"))]
 mod tray;
 mod update;
+// Windows's top bar: the window has no title bar there.
+#[cfg(windows)]
+mod winbar;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -52,6 +55,12 @@ use crate::prefs::{Prefs, WindowPlace};
 use crate::settings::Public;
 
 pub const CSS: &str = include_str!("style.css");
+
+/// What the app's head needs for the top bar standing in for the title bar: Windows's.
+#[cfg(windows)]
+pub const BAR_HEAD: &str = winbar::HEAD;
+#[cfg(not(windows))]
+pub const BAR_HEAD: &str = "";
 
 /// What the app's head needs beyond the styles: 기록's page for the security team.
 pub fn head_extra() -> String {
@@ -449,136 +458,155 @@ pub fn App() -> Element {
         }
     });
 
-    match (state.screen)() {
-        #[cfg(feature = "admin")]
-        Screen::Setup => return rsx! { setup::Setup {} },
-        // The personal app's first launch is the 기록 frame's own page: its component draws
-        // nothing and hands the frame what each step needs.
-        #[cfg(not(feature = "admin"))]
-        // The native setup window is up (`native/setup`): nothing drawn here until it is done.
-        #[cfg(not(feature = "admin"))]
-        Screen::Setup if *onboard::NATIVE_UP.read() => {
-            return rsx! {
-                onboard::OnboardPage { inline: true }
-            };
-        }
-        #[cfg(not(feature = "admin"))]
-        Screen::Setup => {
-            return rsx! {
-                div { class: "app",
-                    TitleBar { overlay: false }
-                    div { class: "app-body",
-                        div { class: "app-main", record::RecordGraph {} }
-                    }
+    // Every screen, with Windows's top bar over it.
+    let screen = move || -> Element {
+        match (state.screen)() {
+            #[cfg(feature = "admin")]
+            Screen::Setup => return rsx! { setup::Setup {} },
+            // The personal app's first launch is the 기록 frame's own page: its component draws
+            // nothing and hands the frame what each step needs.
+            #[cfg(not(feature = "admin"))]
+            // The native setup window is up (`native/setup`): nothing drawn here until it is done.
+            #[cfg(not(feature = "admin"))]
+            Screen::Setup if *onboard::NATIVE_UP.read() => {
+                return rsx! {
                     onboard::OnboardPage { inline: true }
-                }
-            };
-        }
-        Screen::Home => {
-            return rsx! {
-                div { class: "app home-on",
-                    TopBar {}
-                    div { class: "app-body",
-                        // The security team's main page is wide: a thin rail in the list's place.
-                        if cfg!(feature = "admin") { Rail {} } else { Sidebar {} }
-                        div { class: "app-main",
-                            update::UpdateBanner {}
-                            MainPage {}
+                };
+            }
+            #[cfg(not(feature = "admin"))]
+            Screen::Setup => {
+                return rsx! {
+                    div { class: "app",
+                        TitleBar { overlay: false }
+                        div { class: "app-body",
+                            div { class: "app-main", record::RecordGraph {} }
                         }
+                        onboard::OnboardPage { inline: true }
                     }
-                    if (state.settings_open)() {
-                        settings::SettingsSheet {}
-                    }
-                }
-            };
-        }
-        #[cfg(not(feature = "admin"))]
-        Screen::Hooks => {
-            return rsx! {
-                div { class: "app",
-                    TopBar {}
-                    div { class: "app-body",
-                        div { class: "app-main", dev_setup::HookPage {} }
-                    }
-                    if (state.settings_open)() {
-                        settings::SettingsSheet {}
-                    }
-                }
-            };
-        }
-        #[cfg(feature = "admin")]
-        Screen::Hooks => {}
-        Screen::FeatureA | Screen::FeatureB | Screen::Secrets | Screen::Inventory => {
-            let screen = (state.screen)();
-            return rsx! {
-                div { class: "app",
-                    TopBar {}
-                    div { class: "app-body",
-                        if cfg!(feature = "admin") { Rail {} }
-                        div { class: "app-main",
-                            if screen.is_product() {
-                                ProductPage { key: "{screen:?}", screen }
-                            } else {
-                                FeaturePage { second: screen == Screen::FeatureB }
+                };
+            }
+            Screen::Home => {
+                return rsx! {
+                    div { class: "app home-on",
+                        TopBar {}
+                        div { class: "app-body",
+                            // The security team's main page is wide: a thin rail in the list's place.
+                            if cfg!(feature = "admin") { Rail {} } else { Sidebar {} }
+                            div { class: "app-main",
+                                update::UpdateBanner {}
+                                MainPage {}
                             }
                         }
+                        if (state.settings_open)() {
+                            settings::SettingsSheet {}
+                        }
                     }
-                    if (state.settings_open)() {
-                        settings::SettingsSheet {}
+                };
+            }
+            #[cfg(not(feature = "admin"))]
+            Screen::Hooks => {
+                return rsx! {
+                    div { class: "app",
+                        TopBar {}
+                        div { class: "app-body",
+                            div { class: "app-main", dev_setup::HookPage {} }
+                        }
+                        if (state.settings_open)() {
+                            settings::SettingsSheet {}
+                        }
                     }
-                }
-            };
+                };
+            }
+            #[cfg(feature = "admin")]
+            Screen::Hooks => {}
+            Screen::FeatureA | Screen::FeatureB | Screen::Secrets | Screen::Inventory => {
+                let screen = (state.screen)();
+                return rsx! {
+                    div { class: "app",
+                        TopBar {}
+                        div { class: "app-body",
+                            if cfg!(feature = "admin") { Rail {} }
+                            div { class: "app-main",
+                                if screen.is_product() {
+                                    ProductPage { key: "{screen:?}", screen }
+                                } else {
+                                    FeaturePage { second: screen == Screen::FeatureB }
+                                }
+                            }
+                        }
+                        if (state.settings_open)() {
+                            settings::SettingsSheet {}
+                        }
+                    }
+                };
+            }
+            Screen::Work => {}
         }
-        Screen::Work => {}
-    }
 
-    rsx! {
-        div {
-            class: if dragging() { "app resizing" } else { "app" },
-            onmousemove: drag,
-            onmouseup: drop,
-            onmouseleave: drop,
-            // The personal app's 기록 draws its own top strip in the frame.
-            if cfg!(feature = "admin") || (state.mode)() == Mode::Compare { TopBar {} }
-            div { class: "app-body",
-            if (state.mode)() == Mode::Compare { Sidebar {} }
-            div { class: "app-main",
-            update::UpdateBanner {}
-            if (state.mode)() == Mode::Compare {
-                compare::Compare {}
-            }
-            if (state.mode)() != Mode::Compare {
-                record::RecordGraph {}
-            }
-            div { class: "columns", hidden: true,
-                main { class: "stage",
-                    div { class: "canvas-wrap",
-                        flow::FlowMap {}
-                        StageNotice {}
+        rsx! {
+            div {
+                class: if dragging() { "app resizing" } else { "app" },
+                onmousemove: drag,
+                onmouseup: drop,
+                onmouseleave: drop,
+                // The personal app's 기록 draws its own top strip in the frame.
+                if cfg!(feature = "admin") || (state.mode)() == Mode::Compare { TopBar {} }
+                div { class: "app-body",
+                if (state.mode)() == Mode::Compare { Sidebar {} }
+                div { class: "app-main",
+                update::UpdateBanner {}
+                if (state.mode)() == Mode::Compare {
+                    compare::Compare {}
+                }
+                if (state.mode)() != Mode::Compare {
+                    record::RecordGraph {}
+                }
+                div { class: "columns", hidden: true,
+                    main { class: "stage",
+                        div { class: "canvas-wrap",
+                            flow::FlowMap {}
+                            StageNotice {}
+                        }
+                    }
+                    if (state.inspect)() {
+                    div {
+                        class: "splitter",
+                        title: "끌어서 폭 조절 · 두 번 누르면 기본 폭",
+                        onmousedown: move |e| {
+                            e.prevent_default();
+                            dragging.set(true);
+                        },
+                        ondoubleclick: move |_| {
+                            state.inspector_width.set(INSPECTOR_WIDTH.1);
+                            state.prefs.write().inspector_width = None;
+                        },
+                    }
+                    inspector::Inspector {}
                     }
                 }
-                if (state.inspect)() {
-                div {
-                    class: "splitter",
-                    title: "끌어서 폭 조절 · 두 번 누르면 기본 폭",
-                    onmousedown: move |e| {
-                        e.prevent_default();
-                        dragging.set(true);
-                    },
-                    ondoubleclick: move |_| {
-                        state.inspector_width.set(INSPECTOR_WIDTH.1);
-                        state.prefs.write().inspector_width = None;
-                    },
                 }
-                inspector::Inspector {}
                 }
-            }
-            }
-            }
-            if (state.settings_open)() {
-                settings::SettingsSheet {}
+                if (state.settings_open)() {
+                    settings::SettingsSheet {}
+                }
             }
         }
+    };
+    rsx! {
+        {screen()}
+        {top_bar()}
+    }
+}
+
+/// Windows's own top bar, over every screen; nothing elsewhere.
+fn top_bar() -> Element {
+    #[cfg(windows)]
+    {
+        rsx! { winbar::WinBar {} }
+    }
+    #[cfg(not(windows))]
+    {
+        rsx! {}
     }
 }
 
@@ -603,11 +631,21 @@ pub fn TitleBar(overlay: bool) -> Element {
 const INSPECTOR_WIDTH: (f64, f64, f64) = (300.0, 380.0, 760.0);
 
 /// What the menu items and their shortcuts do.
-fn use_menu(backend: Arc<Backend>, mut state: AppState) {
+fn use_menu(backend: Arc<Backend>, state: AppState) {
     // The menu bar's items come here too: muda takes one handler for every menu, the first set.
-    dioxus::desktop::use_muda_event_handler(move |event| match event.id().as_ref() {
+    dioxus::desktop::use_muda_event_handler(move |event| {
         #[cfg(all(not(feature = "admin"), target_os = "macos"))]
-        id if tray::on_menu(id, state) => {}
+        if tray::on_menu(event.id().as_ref(), state) {
+            return;
+        }
+        menu_action(&backend, state, event.id().as_ref());
+    });
+}
+
+/// What one of the app's own menu items does, from the menu bar, its shortcut or Windows's top
+/// bar.
+fn menu_action(backend: &Arc<Backend>, mut state: AppState, id: &str) {
+    match id {
         menu::SETTINGS => state.settings_open.toggle(),
         menu::RELOAD => {
             state.reload += 1;
@@ -620,10 +658,10 @@ fn use_menu(backend: Arc<Backend>, mut state: AppState) {
             );
         }
         menu::FIT => state.fit += 1,
-        menu::DEMO => state.toggle_demo(&backend),
+        menu::DEMO => state.toggle_demo(backend),
         menu::CHECK_UPDATES => state.check_updates += 1,
         _ => {}
-    });
+    }
 }
 
 /// A click on the Dock's icon with the window closed to the menu bar brings it back.
@@ -678,8 +716,16 @@ fn use_window_place(mut state: AppState) {
             }
             return;
         }
-        window.set_min_inner_size(Some(setup::work_min()));
-        let Some(place) = state.prefs.peek().window else {
+        let least = setup::work_min();
+        window.set_min_inner_size(Some(least));
+        // A place smaller than the app's least is the setup's small window, kept by a move as it
+        // ended: not the app's, so the window keeps the app's size.
+        let Some(place) = state
+            .prefs
+            .peek()
+            .window
+            .filter(|p| p.width + 1.0 >= least.width && p.height + 1.0 >= least.height)
+        else {
             return;
         };
         let on_screen = window.available_monitors().any(|m| {
@@ -728,6 +774,11 @@ fn use_window_place(mut state: AppState) {
             };
             let at = at.to_logical::<f64>(scale);
             let size = size.to_logical::<f64>(scale);
+            // The setup's small window on its way to the app's size is not a place to keep.
+            let least = setup::work_min();
+            if size.width + 1.0 < least.width || size.height + 1.0 < least.height {
+                return;
+            }
             let place = WindowPlace {
                 x: at.x,
                 y: at.y,

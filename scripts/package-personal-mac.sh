@@ -18,7 +18,7 @@
 # the release set too, cargo-packager has Apple notarize it, and with CARGO_PACKAGER_SIGN_PRIVATE_KEY
 # it archives and signs it for the updater.
 # usage: scripts/package-personal-mac.sh [aarch64|x86_64]   (default: this Mac's)
-#        → dist/WithHuman Personal.app and its disk image
+#        → dist/WithHuman.app and its disk image
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -124,7 +124,7 @@ trap 'rm -f "$config"' EXIT
 cat > "$config" <<JSON
 {
   "name": "withhuman-viewer",
-  "productName": "WithHuman Personal",
+  "productName": "WithHuman",
   "version": "$version",
   "identifier": "dev.withhuman.personal",
   "description": "WithHuman 개인 앱",
@@ -147,5 +147,5 @@ cat > "$config" <<JSON
 }
 JSON
 cargo packager --release --target "$target" --config "$config"
-ls "dist/WithHuman Personal.app/Contents/MacOS"
-test -x "dist/WithHuman Personal.app/Contents/Resources/postgresql/$pg_version/bin/postgres"
+ls "dist/WithHuman.app/Contents/MacOS"
+test -x "dist/WithHuman.app/Contents/Resources/postgresql/$pg_version/bin/postgres"
