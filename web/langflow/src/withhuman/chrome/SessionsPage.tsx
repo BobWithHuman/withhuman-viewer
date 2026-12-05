@@ -301,9 +301,6 @@ export function SessionsOverview() {
       <div className="flex h-full w-full flex-col 3xl:container">
         <div className="flex flex-1 flex-col justify-start p-4">
           <div className="flex h-full flex-col justify-start">
-            <div className="flex items-center pb-4 text-xl font-semibold tracking-tight" data-testid="mainpage_title">
-              {L("기록", "Record")}
-            </div>
             {!shell ? (
               <div className="flex flex-1 items-center justify-center">
                 <LoadingComponent remSize={8} />

@@ -88,6 +88,7 @@ export function EngineMenu() {
           </div>
 
           <div className="py-1">
+            <Row icon="House" label={L("홈", "Home")} onClick={() => navigate(PAGES.home)} testid="menu_home_button" />
             <Row icon="Webhook" label={L("훅", "Hooks")} onClick={() => navigate(PAGES.hooks)} testid="menu_hooks_button"
               right={noHook ? <Flag tone="bg-destructive" text={L("연결 안 됨", "Not connected")} /> : hookCount ? <span>{L(`${hookCount}곳`, `${hookCount}`)}</span> : null} />
             <Row icon="Server" label={L("엔진 설정", "Engine settings")} onClick={openEngine} testid="menu_settings_button"
