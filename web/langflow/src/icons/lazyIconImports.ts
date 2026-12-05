@@ -279,6 +279,8 @@ export const lazyIconsMapping = {
     import("@/icons/hackerNews").then((mod) => ({
       default: mod.HackerNewsIcon,
     })),
+  Hermes: () =>
+    import("@/icons/Hermes").then((mod) => ({ default: mod.HermesIcon })),
   HCD: () => import("@/icons/HCD").then((mod) => ({ default: mod.HCDIcon })),
   HumanInput: () =>
     import("@/icons/HumanInput").then((mod) => ({
@@ -395,6 +397,8 @@ export const lazyIconsMapping = {
     import("@/icons/OpenAi").then((mod) => ({ default: mod.OpenAiIcon })),
   OpenAICopy: () =>
     import("@/icons/OpenAI copy").then((mod) => ({ default: mod.OpenAIIcon })),
+  OpenClaw: () =>
+    import("@/icons/OpenClaw").then((mod) => ({ default: mod.OpenClawIcon })),
   OpenRAG: () =>
     import("@/icons/OpenRAG").then((mod) => ({ default: mod.OpenRAGIcon })),
   OpenRouter: () =>
