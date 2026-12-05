@@ -9,8 +9,8 @@ import { cn } from "@/utils/utils";
 import type { Change } from "../types";
 import { type DiffLine, diffOf } from "./diff";
 
-/** Lines shown before 펼치기. */
-const FOLD = 60;
+/** Lines shown before the rest is folded behind `+N줄`: a long edit read as a wall of lines. */
+const FOLD = 12;
 
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
@@ -73,7 +73,7 @@ export function Changes({ changes }: { changes: Change[] }) {
       </div>
       {total > FOLD && (
         <button type="button" className="w-full border-t border-border py-1 text-[11.5px] text-muted-foreground hover:text-foreground" onClick={() => setOpen(!open)}>
-          {open ? L("접기", "Fold") : L(`펼치기 (${total}줄)`, `Show all (${total} lines)`)}
+          {open ? L("접기", "Fold") : L(`+${total - FOLD}줄`, `+${total - FOLD} more`)}
         </button>
       )}
     </div>
