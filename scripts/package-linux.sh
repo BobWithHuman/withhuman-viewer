@@ -31,7 +31,7 @@ trap 'rm -f "$config"' EXIT
 cat > "$config" <<JSON
 {
   "name": "withhuman-viewer",
-  "productName": "WithHuman Personal",
+  "productName": "WithHuman",
   "version": "$version",
   "identifier": "dev.withhuman.personal",
   "description": "WithHuman personal app",

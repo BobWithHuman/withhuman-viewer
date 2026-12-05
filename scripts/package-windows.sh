@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Packages one of the two apps for Windows as an NSIS installer, with the Start menu entry and
-# uninstaller Windows expects: `personal`, the developer's own (WithHuman Dev), or `admin`, the security
+# uninstaller Windows expects: `personal`, the developer's own (WithHuman), or `admin`, the security
 # team's (WithHuman Viewer, as on macOS). Each has its own identifier, so both can be installed.
 # Run from Git Bash on Windows (as CI and the release do). cargo-packager's settings in
 # Cargo.toml are the macOS app's, so these are its own.
@@ -9,14 +9,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 app=${1:?usage: scripts/package-windows.sh personal|admin}
 case "$app" in
-  # The installer keeps the name and identifier it was first released with, so it updates in place;
-  # the personal app's download is named as on macOS.
+  # Named WithHuman, as on macOS and Linux; it was WithHuman Dev before 1.0.4, an install its
+  # installer takes away first (scripts/windows/replace-dev.nsh). The identifier stays the one
+  # it was first released with. The download is named as on macOS.
   personal)
-    product="WithHuman Dev"; file="WithHuman-Personal"; identifier="dev.withhuman.dev"
-    description="WithHuman 개발자 앱"; features="" ;;
+    product="WithHuman"; file="WithHuman-Personal"; identifier="dev.withhuman.dev"
+    description="WithHuman"; features=""
+    nsis=", \"nsis\": { \"preinstallSection\": $(jq -Rs . < scripts/windows/replace-dev.nsh) }" ;;
   admin)
     product="WithHuman Viewer"; file="WithHuman-Viewer"; identifier="dev.withhuman.viewer"
-    description="WithHuman 보안팀 앱"; features="--no-default-features --features admin" ;;
+    description="WithHuman 보안팀 앱"; features="--no-default-features --features admin"; nsis="" ;;
   *) echo "usage: scripts/package-windows.sh personal|admin" >&2; exit 2 ;;
 esac
 binaries='[{ "path": "withhuman-viewer", "main": true }]'
@@ -49,7 +51,7 @@ cat > "$config" <<JSON
   "binariesDir": "target/release",
   "binaries": $binaries,
   "beforePackagingCommand": "cargo build --release --locked $features",
-  "icons": ["icons/icon.ico", "icons/32x32.png", "icons/128x128.png"]
+  "icons": ["icons/icon.ico", "icons/32x32.png", "icons/128x128.png"]$nsis
 }
 JSON
 cargo packager --release --config "$config"
