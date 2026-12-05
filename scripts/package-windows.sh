@@ -67,4 +67,8 @@ cargo packager --release --config "$config"
 # cargo-packager names the installer after the package; each app's own name, as the macOS
 # files have.
 mv "dist/withhuman-viewer_${version}_x64-setup.exe" "dist/${file}_${version}_x64-setup.exe"
+# The updater's signature, written when CARGO_PACKAGER_SIGN_PRIVATE_KEY is set, follows it.
+if [ -f "dist/withhuman-viewer_${version}_x64-setup.exe.sig" ]; then
+  mv "dist/withhuman-viewer_${version}_x64-setup.exe.sig" "dist/${file}_${version}_x64-setup.exe.sig"
+fi
 ls -l "dist/${file}_${version}_x64-setup.exe"
