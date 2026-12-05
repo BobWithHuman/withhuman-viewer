@@ -47,6 +47,13 @@ impl Status {
     fn settled(&self) -> bool {
         matches!(self, Status::Ok(_) | Status::Err(_))
     }
+
+    /// Set up and ready: every one settled and none failed. One that failed keeps the setup on
+    /// its last step, its reason shown and 시작 to press again, not 준비 완료 over it (#141).
+    fn all_ready<'a>(all: impl IntoIterator<Item = &'a Status> + Clone) -> bool {
+        all.clone().into_iter().all(Status::settled)
+            && !all.into_iter().any(|s| matches!(s, Status::Err(_)))
+    }
 }
 
 /// The store a server's engine serves the viewer, as the setup form sends it.
@@ -456,10 +463,10 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                                 }
                             }
                             match change.map(|c| backend.finish_own(c)) {
-                                None => done.set(hook.peek().values().all(Status::settled)),
+                                None => done.set(Status::all_ready(hook.peek().values())),
                                 Some(Ok(next)) => {
                                     state.public.set(next);
-                                    done.set(hook.peek().values().all(Status::settled));
+                                    done.set(Status::all_ready(hook.peek().values()));
                                 }
                                 Some(Err(e)) => run.set(Status::Err(e)),
                             }
@@ -553,5 +560,20 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
             super::TitleBar { overlay: true }
             div { id: "wh-console-onboard", class: "wh-console" }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Status;
+
+    #[test]
+    fn a_failed_agent_keeps_the_setup_from_being_ready() {
+        let ok = Status::Ok("설치됨".into());
+        let err = Status::Err("the openclaw command is not on PATH".into());
+        assert!(Status::all_ready([&ok, &ok]));
+        assert!(!Status::all_ready([&ok, &err]));
+        assert!(!Status::all_ready([&err]));
+        assert!(!Status::all_ready([&ok, &Status::Busy]));
     }
 }
