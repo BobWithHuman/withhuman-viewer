@@ -679,6 +679,16 @@ fn station_step(model: &Model, st: &Station) -> Value {
     })
 }
 
+/// The turn a node belongs to, as the engine records it.
+fn prompt_id(model: &Model, seq: i64) -> Option<&str> {
+    model
+        .node(seq)?
+        .props
+        .get("prompt_id")?
+        .as_str()
+        .filter(|p| !p.is_empty())
+}
+
 /// The session as the page reads it: its head, its steps in order, the lines between them, and
 /// the causes the engine traced.
 fn record_data(model: &Model, m: &Metro, session: Option<&Session>, id: &str) -> Value {
@@ -703,8 +713,20 @@ fn record_data(model: &Model, m: &Metro, session: Option<&Session>, id: &str) ->
             }),
         ));
     }
+    // Each Call's own turn: the Request sharing its `prompt_id`, as the engine tied them; a
+    // subagent's Calls carry the prompt_id of the turn that started it.
+    let mut ask_of: std::collections::HashMap<&str, i64> = std::collections::HashMap::new();
+    for ask in &m.asks {
+        if let Some(p) = prompt_id(model, ask.seq) {
+            ask_of.entry(p).or_insert(ask.seq);
+        }
+    }
     for st in &m.stations {
-        items.push((st.seq, lane(st.line), station_step(model, st)));
+        let mut step = station_step(model, st);
+        if let Some(ask) = prompt_id(model, st.seq).and_then(|p| ask_of.get(p)) {
+            step["request"] = json!(format!("a{ask}"));
+        }
+        items.push((st.seq, lane(st.line), step));
     }
     // The agent's messages as steps of their own: each turn's answer (its last message), and
     // any a later prompt was written from; the session's last is the answer already.
@@ -1051,6 +1073,36 @@ mod tests {
             .collect();
         assert!(ids.iter().position(|&i| i == "m6") < ids.iter().position(|&i| i == "a7"));
         assert_eq!(ids.last(), Some(&"answer"));
+    }
+
+    // A Call names the request of its own turn (the Request with its prompt_id), not the turn
+    // before it the request was written from: a subagent's Call the same as the agent's own.
+    #[test]
+    fn a_call_names_the_request_of_its_own_turn() {
+        let traced = json!({"link": "request", "parent": "s3"}).to_string();
+        let nodes = json!([
+            {"kind": "Request", "props": {"seq": 1, "prompt_id": "p1"}, "summary": {"prompt": "밥집 추천해줘"}},
+            {"kind": "Call", "props": {"seq": 2, "prompt_id": "p1", "trace_json": "{\"link\":\"request\"}"}, "summary": {"tool_name": "WebSearch"}},
+            {"kind": "Message", "props": {"seq": 3, "prompt_id": "p1"}, "summary": {"text": "참솥을 추천합니다."}},
+            {"kind": "Request", "props": {"seq": 4, "prompt_id": "p2", "trace_json": json!({"request_parent": {"key": "m3", "probability": 0.8}}).to_string()}, "summary": {"prompt": "웹사이트 만들어"}},
+            {"kind": "Call", "props": {"seq": 5, "prompt_id": "p2", "trace_json": traced}, "summary": {"tool_name": "Agent"}},
+            {"kind": "Call", "props": {"seq": 6, "prompt_id": "p2", "agent_id": "a1", "trace_json": traced}, "summary": {"tool_name": "WebSearch"}},
+        ]);
+        let data = json!({"nodes": nodes, "subgraphs": [], "edges": []});
+        let model = Model::build(&serde_json::from_value(data).unwrap());
+        let m = Metro::build_with(&model, &std::collections::HashSet::new());
+        let out = record_data(&model, &m, None, "s");
+        let request = |id: &str| {
+            out["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["id"] == id)
+                .map(|s| s["request"].clone())
+        };
+        assert_eq!(request("s2"), Some(json!("a1")));
+        assert_eq!(request("s5"), Some(json!("a4")));
+        assert_eq!(request("s6"), Some(json!("a4")));
     }
 }
 

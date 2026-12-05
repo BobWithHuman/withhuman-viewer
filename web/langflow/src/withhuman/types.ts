@@ -60,6 +60,9 @@ export interface Step {
   /** A text box: the prompt, the arguments, the result. `mark` is the part to show as the problem. */
   text?: { label: string; body: string; mark?: string };
   turn?: number;
+  /** A Call's own turn: the prompt step of the Request sharing its prompt_id, as the engine tied
+   *  them (a subagent's Calls too). */
+  request?: string;
 }
 
 /** Where a value came from: the person's prompt, a tool result's paragraph (by the Call whose

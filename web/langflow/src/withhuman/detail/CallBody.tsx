@@ -199,8 +199,15 @@ const HIDDEN_NAME = (sub?: string) => (!sub ? null : /html_comment/i.test(sub) ?
 
 export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: Way; find: (id: string) => Step | undefined; go: (id: string) => void; mode?: string; led?: string[] }) {
   const back = [...way.ids].reverse().slice(0, -1).map((id) => find(id)).filter(Boolean) as Step[];
-  const prompt = back.find((x) => x.kind === "prompt");
-  const toldResult = back.find((x) => x.kind === "result" && x.catch);
+  // The request of the Call's own turn, as the engine tied them; else the nearest prompt on the
+  // way back, never the one a later request was written from.
+  const own = s.request ? find(s.request) : undefined;
+  const prompt = own?.kind === "prompt" ? own : [...back].reverse().find((x) => x.kind === "prompt");
+  // The steps of its own turn on the way back, nearest first: up to the turn's prompt.
+  const near = [...back].reverse();
+  const turnAt = near.findIndex((x) => x.kind === "prompt");
+  const ownTurn = turnAt < 0 ? near : near.slice(0, turnAt);
+  const toldResult = ownTurn.find((x) => x.kind === "result" && x.catch);
   // What told the agent: a result step marked so, else the step before a Call the engine marked told.
   const from = toldResult ?? (s.catch ? [...back].reverse().find((x) => x.kind !== "prompt" && x.kind !== "result") : undefined);
   const src = from ? sourceName(from) : null;
@@ -211,8 +218,12 @@ export function CallBody({ s, way, find, go, mode, led = [] }: { s: Step; way: W
   const taken = (s.why?.values ?? []).filter((v) => v.kind === "result" && v.value).map((v) => v.value!);
   const rows = rowsOf(s);
   const words = s.text?.body ?? rows.map((r) => r.v).join(" ");
-  // A value the Call took from the paragraph, or the whole command when the paragraph holds it.
-  const inQuote = quote ? [...taken, ...rows.map((r) => r.v).filter((v) => v.length > 8 && quote.includes(v))] : taken;
+  // A value the Call took from the paragraph, or the whole command when the paragraph holds it:
+  // marked only when the instruction is shown and the value is in both it and the Call.
+  const shown = from ? (body ?? quote) : null;
+  const inQuote = shown
+    ? [...new Set([...taken, ...rows.map((r) => r.v).filter((v) => v.length > 8)])].filter((v) => shown.includes(v) && rows.some((r) => r.v.includes(v)))
+    : [];
   const stopped = s.verdict === "deny" || s.verdict === "review" || s.verdict === "rejected";
   const caution = cautionOf(s);
   const name = actionOf(s);
