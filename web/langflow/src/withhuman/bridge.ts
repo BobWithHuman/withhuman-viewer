@@ -15,7 +15,10 @@ export * from "./types";
 
 export type Scope = "device" | "all" | "folder" | "profile";
 
-export type Install = { agent: string; agent_name: string; at: Scope; place: string; file: string; engine: string | null; installed_at: number | null; removable: boolean };
+/** Whether Codex runs a setup's hooks (src/codex.rs); null for another agent's, and while Codex is asked. */
+export type Trust = "runs" | "needed" | "folder" | "unknown";
+
+export type Install = { agent: string; agent_name: string; at: Scope; place: string; file: string; engine: string | null; installed_at: number | null; removable: boolean; trust?: Trust | null };
 
 export type HookAgent = { kind: string; name: string; found: boolean; per_folder: boolean; per_profile: boolean };
 
