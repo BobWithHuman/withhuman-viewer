@@ -233,6 +233,18 @@ pub fn build() -> Menu {
     menu
 }
 
+/// The app's icon for Linux's About window, which shows GTK's missing-image mark without one
+/// (#154). A Mac's takes the bundle's icon itself.
+fn about_icon() -> Option<dioxus::desktop::muda::Icon> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let png = image::load_from_memory(include_bytes!("../icons/128x128.png")).ok()?;
+    let rgba = png.into_rgba8();
+    let (width, height) = rgba.dimensions();
+    dioxus::desktop::muda::Icon::from_rgba(rgba.into_raw(), width, height).ok()
+}
+
 fn native(builtin: Builtin, text: &str) -> PredefinedMenuItem {
     let text = Some(text);
     match builtin {
@@ -241,6 +253,7 @@ fn native(builtin: Builtin, text: &str) -> PredefinedMenuItem {
             Some(AboutMetadata {
                 name: Some(crate::ui::APP_NAME.into()),
                 version: Some(env!("CARGO_PKG_VERSION").into()),
+                icon: about_icon(),
                 ..Default::default()
             }),
         ),

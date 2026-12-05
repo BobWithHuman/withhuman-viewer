@@ -21,19 +21,35 @@ const ENDPOINT: &str = "https://github.com/BobWithHuman/withhuman-viewer/release
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The `.app` this process runs from, or `None` when it runs outside one (`cargo run`), where
-/// there is nothing to replace.
-pub fn app_bundle() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let bundle = exe.parent()?.parent()?.parent()?;
-    let is_bundle =
-        exe.parent()?.ends_with("Contents/MacOS") && bundle.extension().is_some_and(|e| e == "app");
-    is_bundle.then(|| bundle.to_path_buf())
+/// What an update replaces: a Mac's `.app`, Windows's install (an `uninstall.exe` beside the
+/// binary: the NSIS installer put it there) or Linux's AppImage. `None` when it runs from
+/// elsewhere (`cargo run`, the Linux .deb), where there is nothing an update can put in place.
+pub fn installed() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let exe = std::env::current_exe().ok()?;
+        let bundle = exe.parent()?.parent()?.parent()?;
+        let is_bundle = exe.parent()?.ends_with("Contents/MacOS")
+            && bundle.extension().is_some_and(|e| e == "app");
+        is_bundle.then(|| bundle.to_path_buf())
+    }
+    #[cfg(windows)]
+    {
+        std::env::current_exe()
+            .ok()
+            .filter(|exe| exe.with_file_name("uninstall.exe").is_file())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
+    }
 }
 
 /// Whether this copy can update itself: an installed app, not turned off by `VIEWER_NO_UPDATE=1`.
 pub fn enabled() -> bool {
-    app_bundle().is_some() && std::env::var("VIEWER_NO_UPDATE").map_or(true, |v| v != "1")
+    installed().is_some() && std::env::var("VIEWER_NO_UPDATE").map_or(true, |v| v != "1")
 }
 
 /// Asks GitHub for a newer version.
@@ -52,23 +68,39 @@ pub async fn check() -> Result<Option<Update>, String> {
     .map_err(|e| format!("업데이트를 확인하지 못했습니다: {e}"))
 }
 
-/// Downloads the update, checks its signature, and puts it in place of the running app.
+/// Downloads the update, checks its signature, and puts it in place of the running app. On
+/// Windows the installer does that once this app has ended (it ends here), and opens the new one;
+/// the engine, which runs from the install's folder there, is stopped first so its files can be
+/// replaced (the hooks let calls through while it is down, and the new app starts it).
 pub async fn install(update: Update) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || update.download_and_install())
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("업데이트를 설치하지 못했습니다: {e}"))
+    tokio::task::spawn_blocking(move || {
+        let bytes = update.download()?;
+        #[cfg(windows)]
+        crate::own::stop_for_update();
+        update.install(bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("업데이트를 설치하지 못했습니다: {e}"))
 }
 
-/// Opens the freshly installed app and ends this one.
+/// Opens the freshly installed app and ends this one: a Mac's `.app` again, Linux's AppImage (the
+/// file was replaced in place). Windows's installer opens it itself.
 pub fn relaunch() {
     #[cfg(all(unix, not(feature = "admin")))]
     crate::single::release();
-    if let Some(bundle) = app_bundle() {
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = installed() {
         let _ = std::process::Command::new("open")
             .arg("-n")
             .arg(&bundle)
             .spawn();
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(appimage) = installed() {
+        let mut command = std::process::Command::new(appimage);
+        crate::hooks::outside_appimage(&mut command);
+        let _ = command.spawn();
     }
     std::process::exit(0);
 }
@@ -89,6 +121,6 @@ mod tests {
 
     #[test]
     fn tests_do_not_run_inside_an_app() {
-        assert!(app_bundle().is_none());
+        assert!(installed().is_none());
     }
 }
