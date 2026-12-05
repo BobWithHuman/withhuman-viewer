@@ -107,9 +107,19 @@ fn main() {
             .with_title_hidden(true)
             .with_fullsize_content_view(true)
     };
-    // Elsewhere the window keeps its own title bar: no room is left for traffic lights.
+    // Nor on Windows: the app's own top bar (`ui::winbar`) has the menus and the window's
+    // buttons, as a Windows app of its own look does; the system keeps the window's shadow and
+    // the edges it is sized by.
+    #[cfg(windows)]
+    let window = {
+        use dioxus::desktop::tao::platform::windows::WindowBuilderExtWindows;
+        window.with_decorations(false).with_undecorated_shadow(true)
+    };
+    // Linux keeps its own title bar: no room is left for traffic lights.
     let native_bar = if cfg!(target_os = "macos") {
         ""
+    } else if cfg!(windows) {
+        ui::BAR_HEAD
     } else {
         "<style>.titlebar, .tb-lights { display: none; }</style>"
     };
@@ -118,9 +128,11 @@ fn main() {
         ui::CSS,
         ui::head_extra()
     );
+    // The system's menu bar, but on Windows, whose menus are the top bar's.
+    let menu = (!cfg!(windows)).then(menu::build);
     let config = Config::new()
         .with_window(window)
-        .with_menu(menu::build())
+        .with_menu(menu)
         .with_custom_head(head);
     // The window's and the taskbar's icon on Windows and Linux: WithHuman's, not Dioxus's default.
     // A Mac takes the app bundle's icon.icns.

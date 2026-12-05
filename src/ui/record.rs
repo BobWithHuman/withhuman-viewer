@@ -34,6 +34,7 @@ pub fn head_script() -> String {
            if (!f) {{\n\
              f = document.createElement('iframe'); f.className = 'wh-record-frame';\n\
              f.addEventListener('load', () => window.__whFontInto && window.__whFontInto(f.contentDocument));\n\
+             f.addEventListener('load', () => window.__whBarInto && window.__whBarInto(f.contentWindow, true));\n\
              f.addEventListener('load', () => f.contentWindow.WHRecord && f.contentWindow.WHRecord.render(window.__whRecordData));\n\
              f.addEventListener('load', () => Object.entries(window.__whRecordViews).forEach(([p, v]) => f.contentWindow.WHRecord && f.contentWindow.WHRecord.view && f.contentWindow.WHRecord.view(p, v)));\n\
              f.addEventListener('load', () => f.contentWindow.focus());\n\
@@ -1288,13 +1289,15 @@ fn asked(mut state: AppState, m: &Value) {
         // The frame's dark or light: the area behind it takes the same ground, so a switch or a
         // reload does not flash the other.
         Some("theme") => {
-            let ground = if m["theme"] == "light" {
-                "#ffffff"
+            let (theme, ground) = if m["theme"] == "light" {
+                ("light", "#ffffff")
             } else {
-                "#17191d"
+                ("dark", "#17191d")
             };
+            // Windows's top bar over the frame takes its look too (`winbar`).
             document::eval(&format!(
-                "document.querySelector('.wh-record')?.style.setProperty('background', '{ground}')"
+                "document.querySelector('.wh-record')?.style.setProperty('background', '{ground}');\
+                 document.documentElement.dataset.frame = '{theme}';"
             ));
         }
         // The app's own engine is set on the frame's 설정 page; another engine in its sheet.
