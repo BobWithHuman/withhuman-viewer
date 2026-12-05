@@ -448,6 +448,7 @@ pub fn pause() -> Result<(), String> {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     fs::write(&file, "1\n").map_err(|e| format!("일시 정지를 쓰지 못했습니다: {e}"))?;
+    set_aside_http_hooks()?;
     #[cfg(target_os = "macos")]
     {
         let _ = launchctl(&["bootout", &service()?]);
@@ -507,7 +508,171 @@ pub fn resume() -> Result<(), String> {
             Err(e) => return Err(format!("일시 정지를 지우지 못했습니다: {e}")),
         }
     }
-    ensure_started()
+    let started = ensure_started();
+    put_back_http_hooks()?;
+    started
+}
+
+/// Claude Code's settings for every folder, where `configure.py --scope user` writes its hooks.
+fn claude_settings() -> Option<PathBuf> {
+    dirs::home_dir().map(|h| h.join(".claude").join("settings.json"))
+}
+
+/// Where the hooks taken out of Claude Code's settings wait while the engine is off.
+fn set_aside_file() -> Option<PathBuf> {
+    pause_file().map(|p| p.with_file_name("paused-hooks.json"))
+}
+
+/// Whether a hook is one Claude Code sends straight to this engine's Collector. Those cannot
+/// read the pause the way the command hooks do, and with the engine off each event shows an
+/// error, so they are taken out while it is off.
+fn reports_here(hook: &serde_json::Value) -> bool {
+    hook.get("type").and_then(|t| t.as_str()) == Some("http")
+        && hook
+            .get("url")
+            .and_then(|u| u.as_str())
+            .is_some_and(|u| u.starts_with(&format!("{}/", collector_url())))
+}
+
+/// Takes this engine's http hooks out of `settings` (its `hooks` object): each comes back as
+/// (event, matcher, hook), and a matcher group or event left with none is dropped.
+fn take_http_hooks(settings: &mut serde_json::Value) -> Vec<serde_json::Value> {
+    let mut taken = Vec::new();
+    let Some(events) = settings.get_mut("hooks").and_then(|h| h.as_object_mut()) else {
+        return taken;
+    };
+    for (event, groups) in events.iter_mut() {
+        let Some(groups) = groups.as_array_mut() else {
+            continue;
+        };
+        for group in groups.iter_mut() {
+            let matcher = group.get("matcher").cloned();
+            let Some(hooks) = group.get_mut("hooks").and_then(|h| h.as_array_mut()) else {
+                continue;
+            };
+            hooks.retain(|hook| {
+                if reports_here(hook) {
+                    taken.push(serde_json::json!({
+                        "event": event, "matcher": matcher, "hook": hook,
+                    }));
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        groups.retain(|g| {
+            g.get("hooks")
+                .and_then(|h| h.as_array())
+                .is_none_or(|h| !h.is_empty())
+        });
+    }
+    events.retain(|_, groups| groups.as_array().is_none_or(|g| !g.is_empty()));
+    taken
+}
+
+/// Puts hooks `take_http_hooks` took back into `settings`, in their event's group of the same
+/// matcher; one already there (the setup run again meanwhile) is not added twice.
+fn give_http_hooks(settings: &mut serde_json::Value, taken: &[serde_json::Value]) {
+    if !settings.is_object() {
+        *settings = serde_json::json!({});
+    }
+    let root = settings.as_object_mut().expect("an object");
+    let events = root.entry("hooks").or_insert_with(|| serde_json::json!({}));
+    if !events.is_object() {
+        *events = serde_json::json!({});
+    }
+    let events = events.as_object_mut().expect("an object");
+    for entry in taken {
+        let (Some(event), Some(hook)) = (
+            entry.get("event").and_then(|e| e.as_str()),
+            entry.get("hook"),
+        ) else {
+            continue;
+        };
+        let matcher = entry.get("matcher").filter(|m| !m.is_null());
+        let groups = events.entry(event).or_insert_with(|| serde_json::json!([]));
+        let Some(groups) = groups.as_array_mut() else {
+            continue;
+        };
+        if groups
+            .iter()
+            .filter_map(|g| g.get("hooks").and_then(|h| h.as_array()))
+            .flatten()
+            .any(|h| h.get("url") == hook.get("url"))
+        {
+            continue;
+        }
+        let group = match groups.iter_mut().position(|g| g.get("matcher") == matcher) {
+            Some(i) => &mut groups[i],
+            None => {
+                let mut group = serde_json::json!({"hooks": []});
+                if let Some(m) = matcher {
+                    group["matcher"] = m.clone();
+                }
+                groups.push(group);
+                groups.last_mut().expect("just pushed")
+            }
+        };
+        if let Some(hooks) = group.get_mut("hooks").and_then(|h| h.as_array_mut()) {
+            hooks.push(hook.clone());
+        }
+    }
+}
+
+fn read_json(path: &Path) -> Result<Option<serde_json::Value>, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|e| format!("{}을 읽지 못했습니다: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}을 읽지 못했습니다: {e}", path.display())),
+    }
+}
+
+/// Written beside itself and moved in, so Claude Code never reads half a file.
+fn write_json(path: &Path, value: &serde_json::Value) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    let temp = path.with_extension("json.withhuman");
+    fs::write(&temp, format!("{text}\n"))
+        .and_then(|()| fs::rename(&temp, path))
+        .map_err(|e| format!("{}을 쓰지 못했습니다: {e}", path.display()))
+}
+
+/// Turning off: this engine's http hooks leave Claude Code's settings, kept aside to come back.
+pub fn set_aside_http_hooks() -> Result<(), String> {
+    let (Some(path), Some(aside)) = (claude_settings(), set_aside_file()) else {
+        return Ok(());
+    };
+    let Some(mut settings) = read_json(&path)? else {
+        return Ok(());
+    };
+    let taken = take_http_hooks(&mut settings);
+    if taken.is_empty() {
+        return Ok(());
+    }
+    // Hooks set aside before and not yet back (the app quit in between) stay kept.
+    let mut kept = match read_json(&aside)? {
+        Some(serde_json::Value::Array(kept)) => kept,
+        _ => Vec::new(),
+    };
+    kept.extend(taken);
+    write_json(&aside, &serde_json::Value::Array(kept))?;
+    write_json(&path, &settings)
+}
+
+/// Turning on: the hooks set aside go back into Claude Code's settings.
+pub fn put_back_http_hooks() -> Result<(), String> {
+    let (Some(path), Some(aside)) = (claude_settings(), set_aside_file()) else {
+        return Ok(());
+    };
+    let Some(serde_json::Value::Array(kept)) = read_json(&aside)? else {
+        return Ok(());
+    };
+    let mut settings = read_json(&path)?.unwrap_or_else(|| serde_json::json!({}));
+    give_http_hooks(&mut settings, &kept);
+    write_json(&path, &settings)?;
+    fs::remove_file(&aside).map_err(|e| format!("{}을 지우지 못했습니다: {e}", aside.display()))
 }
 
 /// Starts the engine if it is not running: on a Mac, launchd's agent for it, written again when
@@ -931,6 +1096,57 @@ fn agent_plist(exe: &Path, bin: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_engines_http_hooks_leave_while_off_and_come_back() {
+        let ours = |event: &str| serde_json::json!({"type": "http", "url": format!("{}/v1/hooks/{event}", collector_url())});
+        let original = serde_json::json!({
+            "model": "opus",
+            "hooks": {
+                "PostToolUse": [{"hooks": [ours("PostToolUse"), {"type": "command", "command": "it2"}]}],
+                "SessionStart": [{"matcher": "startup", "hooks": [ours("SessionStart")]}],
+                "PreToolUse": [{"hooks": [{"type": "command", "command": "python3 pre-tool-use.py http://127.0.0.1:47380/v1/hooks/PreToolUse"}]}],
+                "Stop": [{"hooks": [{"type": "http", "url": "https://other.example/v1/hooks/Stop"}]}]
+            }
+        });
+        let mut settings = original.clone();
+        let taken = take_http_hooks(&mut settings);
+        assert_eq!(taken.len(), 2);
+        assert_eq!(
+            settings["hooks"]["PostToolUse"],
+            serde_json::json!([{"hooks": [{"type": "command", "command": "it2"}]}])
+        );
+        assert!(settings["hooks"].get("SessionStart").is_none());
+        // The command hook reads the pause itself; another engine's hook is not ours.
+        assert_eq!(
+            settings["hooks"]["PreToolUse"],
+            original["hooks"]["PreToolUse"]
+        );
+        assert_eq!(settings["hooks"]["Stop"], original["hooks"]["Stop"]);
+
+        give_http_hooks(&mut settings, &taken);
+        assert_eq!(
+            settings["hooks"]["SessionStart"],
+            original["hooks"]["SessionStart"]
+        );
+        assert_eq!(
+            settings["hooks"]["PostToolUse"][0]["hooks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        // Given back twice (the setup ran again meanwhile): not doubled.
+        give_http_hooks(&mut settings, &taken);
+        assert_eq!(
+            settings["hooks"]["PostToolUse"][0]["hooks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(settings["model"], "opus");
+    }
 
     #[test]
     fn a_status_line_is_ok_only_at_200() {
