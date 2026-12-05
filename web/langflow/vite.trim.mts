@@ -6,7 +6,7 @@
 import type { Plugin } from "vite";
 
 /** Brand icons a WithHuman screen names (chrome/agent-icon.tsx AGENT_ICON, flow/convert.ts LOGO). */
-const ICONS = new Set(["Claude", "Anthropic", "OpenAI", "Cursor", "Github", "GitHub", "GoogleGenerativeAI", "Notion", "Postgres", "Slack", "Python"]);
+const ICONS = new Set(["Claude", "Anthropic", "OpenAI", "Cursor", "Github", "GitHub", "GoogleGenerativeAI", "Hermes", "OpenClaw", "Notion", "Postgres", "Slack", "Python"]);
 const UNUSED = /^(elkjs|react-ace|ace-builds|ag-grid-community|ag-grid-react|openseadragon|pdfjs-dist|react-pdf|vanilla-jsoneditor|react-syntax-highlighter)(\/|$)/;
 const STUB = "\0withhuman-trim";
 

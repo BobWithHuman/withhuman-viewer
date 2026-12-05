@@ -170,6 +170,9 @@ impl Agent {
         {
             return true;
         }
+        if self == Agent::Hermes && hermes_home().is_some_and(|h| h.is_dir()) {
+            return true;
+        }
         let path = std::env::var_os("PATH").unwrap_or_default();
         let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
         dirs.extend(python_dirs());
@@ -233,12 +236,7 @@ impl Agent {
     fn profile_dir(self) -> Option<PathBuf> {
         let home = dirs::home_dir()?;
         match self {
-            Agent::Hermes => Some(
-                std::env::var_os("HERMES_HOME")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| home.join(".hermes"))
-                    .join("plugins/withhuman"),
-            ),
+            Agent::Hermes => Some(hermes_home()?.join("plugins/withhuman")),
             Agent::OpenClaw => Some(
                 std::env::var_os("OPENCLAW_STATE_DIR")
                     .map(PathBuf::from)
@@ -959,6 +957,24 @@ pub fn mine(sessions: Vec<crate::model::Session>) -> Vec<crate::model::Session> 
         .collect()
 }
 
+/// Hermes's profile, as Hermes finds it and `configure.py`'s `hermes_home()` sets it up:
+/// `HERMES_HOME`, else `%LOCALAPPDATA%\hermes` on Windows (where its desktop app keeps it) and
+/// `~/.hermes` elsewhere.
+fn hermes_home() -> Option<PathBuf> {
+    if let Some(home) = std::env::var("HERMES_HOME")
+        .ok()
+        .map(|h| h.trim().to_owned())
+        .filter(|h| !h.is_empty())
+    {
+        return Some(PathBuf::from(home));
+    }
+    if cfg!(windows) {
+        dirs::data_local_dir().map(|local| local.join("hermes"))
+    } else {
+        dirs::home_dir().map(|home| home.join(".hermes"))
+    }
+}
+
 /// Where a WithHuman setup was found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Where {
@@ -1081,9 +1097,10 @@ fn found_profile(agent: Agent) -> Option<Install> {
         .chain(agent.profile_dir())
         .find(|d| d.join("withhuman-hook.py").is_file())?;
     let hook = dir.join("withhuman-hook.py");
-    let engine = std::fs::read_to_string(dir.join("server"))
-        .ok()
-        .and_then(|t| address_in(&t));
+    // Hermes's setup names the engine in `withhuman.json`, OpenClaw's in a `server` file.
+    let engine = ["withhuman.json", "server"]
+        .iter()
+        .find_map(|f| address_in(&std::fs::read_to_string(dir.join(f)).ok()?));
     Some(Install {
         agent,
         at: Where::Profile,
@@ -1233,6 +1250,11 @@ mod tests {
         assert_eq!(
             address_in("http://e:3000/v1/hooks/x\n"),
             Some("http://e:3000".into())
+        );
+        // Hermes's plugin keeps it in withhuman.json.
+        assert_eq!(
+            address_in("{\n  \"server\": \"http://127.0.0.1:47380\"\n}\n"),
+            Some("http://127.0.0.1:47380".into())
         );
     }
 

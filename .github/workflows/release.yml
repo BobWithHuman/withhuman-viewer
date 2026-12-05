@@ -246,15 +246,15 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
-          dmg=$(ls dist/WithHuman\ Personal*.dmg)
+          dmg=$(ls dist/WithHuman_*.dmg)
           xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
             --issuer "$APPLE_API_ISSUER" --wait
           xcrun stapler staple "$dmg"
 
       - name: Check signature, notarization and architecture
         run: |
-          app="dist/WithHuman Personal.app"
-          test -f "dist/WithHuman Personal.app.tar.gz.sig"
+          app="dist/WithHuman.app"
+          test -f "dist/WithHuman.app.tar.gz.sig"
           codesign --verify --deep --strict --verbose=2 "$app"
           spctl --assess --type execute --verbose "$app"
           xcrun stapler validate "$app"
@@ -268,10 +268,10 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../Cargo.toml | head -1)
           name="WithHuman-Personal_${version}_${ARCH}"
-          mv WithHuman\ Personal*.dmg "$name.dmg"
-          mv "WithHuman Personal.app.tar.gz" "$name.app.tar.gz"
-          mv "WithHuman Personal.app.tar.gz.sig" "$name.app.tar.gz.sig"
-          rm -rf *.dmg.sig "WithHuman Personal.app"
+          mv WithHuman_*.dmg "$name.dmg"
+          mv "WithHuman.app.tar.gz" "$name.app.tar.gz"
+          mv "WithHuman.app.tar.gz.sig" "$name.app.tar.gz.sig"
+          rm -rf *.dmg.sig "WithHuman.app"
           ls -la
 
       - name: Upload the app
@@ -310,7 +310,7 @@ jobs:
           jq -n --arg version "$version" \
                 --arg arm_url "$base/$arm" --arg arm_sig "$(cat "$arm.sig")" \
                 --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-                --arg notes "WithHuman Personal $version" '
+                --arg notes "WithHuman $version" '
             {version: $version, notes: $notes, pub_date: $date,
              platforms: {
                "macos-aarch64": {url: $arm_url, signature: $arm_sig, format: "app"}}}' > latest-personal.json
