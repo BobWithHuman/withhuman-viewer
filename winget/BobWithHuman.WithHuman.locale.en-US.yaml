@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+
+PackageIdentifier: BobWithHuman.WithHuman
+PackageVersion: 1.0.4
+PackageLocale: en-US
+Publisher: BobWithHuman
+PublisherUrl: https://github.com/BobWithHuman
+PublisherSupportUrl: https://github.com/BobWithHuman/withhuman-core/issues
+PackageName: WithHuman
+PackageUrl: https://withhuman.org/
+License: MIT
+LicenseUrl: https://github.com/BobWithHuman/withhuman-core/blob/main/LICENSE
+Copyright: Copyright (c) 2026 BobWithHuman
+ShortDescription: Stops the tool calls an AI coding agent makes that you never asked for
+Moniker: withhuman
+Tags:
+- ai-agent
+- claude-code
+- security
+ReleaseNotesUrl: https://github.com/BobWithHuman/withhuman-core/releases/tag/v1.0.4
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0
