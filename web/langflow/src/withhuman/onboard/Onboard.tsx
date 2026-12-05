@@ -155,7 +155,10 @@ export function Onboard({ data }: { data: OnboardData | null | undefined }) {
       hideCloseButton
       overlayClassName="bg-background backdrop-blur-none"
       // No entrance animation: in the app's WebKit frame it can stay on its first frame (opacity 0).
-      className="max-h-none bg-background !animate-none !opacity-100 !outline-none !ring-0"
+      // At most the page's height: on Linux the system's menu bar takes its height out of the
+      // 620 px window, and a 580 px modal centred in what is left loses its top and bottom (#165).
+      // The step's box and the side panel scroll instead.
+      className="max-h-[100vh] bg-background !animate-none !opacity-100 !outline-none !ring-0"
       contentClassName="bg-muted"
       currentStep={stepper.currentStep}
       totalSteps={stepper.totalSteps}
