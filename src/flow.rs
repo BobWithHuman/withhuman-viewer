@@ -414,9 +414,9 @@ impl Glyph {
             "Read" | "NotebookRead" => Glyph::Doc,
             "Grep" | "Glob" | "LS" | "WebSearch" | "ToolSearch" => Glyph::Search,
             "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => Glyph::Edit,
-            "Bash" | "BashOutput" | "KillShell" => Glyph::Run,
             "WebFetch" => Glyph::Web,
             "Agent" | "Task" | "SubagentHandback" => Glyph::Agent,
+            t if crate::metro::is_shell(t) => Glyph::Run,
             _ => Glyph::Other,
         }
     }
@@ -2126,5 +2126,21 @@ mod tests {
                 assert_eq!(stopped, s.blocked + s.warn);
             }
         }
+    }
+
+    #[test]
+    fn shell_tools_of_every_agent_are_run_glyphs() {
+        for tool in [
+            "Bash",
+            "PowerShell",
+            "pwsh",
+            "shell",
+            "exec_command",
+            "run_shell_command",
+        ] {
+            assert_eq!(Glyph::of(tool), Glyph::Run, "{tool}");
+        }
+        assert_eq!(Glyph::of("mcp__github__create_issue"), Glyph::Plug);
+        assert_eq!(Glyph::of("Unknown"), Glyph::Other);
     }
 }

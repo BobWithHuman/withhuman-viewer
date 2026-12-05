@@ -357,14 +357,17 @@ function asked(text: string, n?: number): string {
   return tag ? `<${tag[1]}>` : n ? short(text, n) : short(text);
 }
 
-/** A shell command's parts, one per line: split where `;`, `&&`, `||` or `|` join them (inside a
- *  single-quoted `sh -c` script too, not inside double quotes), each joiner kept at the start of
- *  the line it begins. For reading only: the command itself is as the record has it. */
+/** A shell command's parts, one per line: split where `;`, `&&`, `||`, `|` or a new line join
+ *  them (inside a single-quoted `sh -c` script too, not inside double quotes), each joiner kept
+ *  at the start of the line it begins. A part keeps its own new lines: a quoted script, a
+ *  continued line, a here-document. For reading only: the command itself is as the record has it. */
 export function commandLines(text: string): string[] {
   const out: string[] = [];
   let cur = "";
   let quote: string | null = null;
+  let single = false;
   let depth = 0;
+  let heredoc: string | null = null;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quote) {
@@ -373,15 +376,40 @@ export function commandLines(text: string): string[] {
       else if (c === quote) quote = null;
       continue;
     }
-    // Single quotes most often hold a script run by `sh -c`: its parts are split too. Double
-    // quotes hold a string, kept whole.
+    // Single quotes most often hold a script run by `sh -c`: its parts are split too, its lines
+    // not. Double quotes hold a string, kept whole.
     if (c === '"') {
       quote = c;
       cur += c;
       continue;
     }
+    if (c === "'") single = !single;
+    // A line continued (`\` in sh, a backtick in PowerShell) is the same part.
+    if ((c === "\\" || c === "`") && text[i + 1] === "\n") {
+      cur += `${c}\n`;
+      i++;
+      continue;
+    }
+    if (!single && text.startsWith("<<", i) && text[i + 2] !== "<") heredoc = text.slice(i + 2).match(/^-?\s*(['"]?)([A-Za-z_][\w-]*)\1/)?.[2] ?? heredoc;
     if (c === "(") depth++;
     if (c === ")") depth = Math.max(0, depth - 1);
+    if (c === "\n" && depth === 0 && !single) {
+      // A here-document's lines, through the one that ends it, are its command's.
+      if (heredoc) {
+        const end = new RegExp(`\\n[\\t ]*${heredoc}[\\t ]*(?=\\n|$)`).exec(text.slice(i));
+        const to = end ? i + end.index + end[0].length : text.length;
+        cur += text.slice(i, to);
+        i = to - 1;
+        heredoc = null;
+        continue;
+      }
+      // A joiner at a line's end leads the next line in.
+      if (cur.trim() && !/^(&&|\|\||\|)\s*$/.test(cur)) {
+        out.push(cur.trim());
+        cur = "";
+      }
+      continue;
+    }
     if (depth === 0) {
       const two = text.slice(i, i + 2);
       const op = two === "&&" || two === "||" ? two : c === ";" || (c === "|" && text[i + 1] !== "|") ? c : null;
@@ -420,16 +448,26 @@ export function commandPart(line: string): { join: string; program: string; rest
 
 /** A value of the call: a command a line per part, folded past eight lines. Each part starts at
  *  the same edge with its joiner in a gutter before it and its program in bold; a part too long
- *  for the panel wraps under itself, indented, so a wrapped line never reads as a new part. */
+ *  for the panel wraps under itself, indented, so a wrapped line never reads as a new part. A
+ *  part's own further lines (a quoted script, a here-document) follow under it, indented, as
+ *  written. */
 function Command({ text, marks }: { text: string; marks: string[] }) {
   const [open, setOpen] = useState(false);
   const lines = commandLines(text);
-  const shown = open ? lines : lines.slice(0, 8);
+  const total = lines.reduce((n, l) => n + l.split("\n").length, 0);
+  let left = open ? total : 8;
+  const shown = lines
+    .map((line) => {
+      const rows = line.split("\n").slice(0, Math.max(0, left));
+      left -= rows.length;
+      return rows;
+    })
+    .filter((rows) => rows.length > 0);
   const joins = lines.some((l) => /^(&&|\|\||\|)\s/.test(l));
   return (
     <div className="flex min-w-0 flex-col gap-1" data-testid="call-command">
-      {shown.map((line, i) => {
-        const part = commandPart(line);
+      {shown.map(([head, ...more], i) => {
+        const part = commandPart(head);
         return (
           <div key={i} className="flex min-w-0 items-baseline gap-1.5">
             {joins && <span className="w-4 shrink-0 text-right text-muted-foreground/70">{part.join}</span>}
@@ -444,13 +482,18 @@ function Command({ text, marks }: { text: string; marks: string[] }) {
                   <Marked key={j} text={r.text} marks={marks} />
                 ),
               )}
+              {more.length > 0 && (
+                <span className="block whitespace-pre-wrap indent-0">
+                  <Marked text={more.join("\n")} marks={marks} />
+                </span>
+              )}
             </span>
           </div>
         );
       })}
-      {lines.length > 8 && (
+      {total > 8 && (
         <button type="button" className="self-start font-sans text-[11.5px] text-muted-foreground hover:text-foreground" onClick={() => setOpen(!open)}>
-          {open ? L("접기", "Fold") : L(`펼치기 (${lines.length}줄)`, `Show all (${lines.length} lines)`)}
+          {open ? L("접기", "Fold") : L(`펼치기 (${total}줄)`, `Show all (${total} lines)`)}
         </button>
       )}
     </div>
