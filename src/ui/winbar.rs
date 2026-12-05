@@ -131,16 +131,6 @@ const MEASURE: &str = "requestAnimationFrame(() => {\
    });\
  });";
 
-/// An edit done where the person is: the focused page, or the frame inside it that has the focus.
-fn edit(command: &str) {
-    document::eval(&format!(
-        "(function () {{ let d = document;\
-           while (d.activeElement && d.activeElement.tagName === 'IFRAME' && d.activeElement.contentDocument)\
-             d = d.activeElement.contentDocument;\
-           d.execCommand('{command}'); }})();"
-    ));
-}
-
 /// A line's name and shortcut as the menu shows them; none for a separator.
 fn line(entry: Entry) -> Option<(&'static str, Option<String>)> {
     match entry {
@@ -214,21 +204,8 @@ pub fn WinBar() -> Element {
         let backend = backend.clone();
         use_callback(move |entry: Entry| match entry {
             Entry::Item(id, ..) => super::menu_action(&backend, state, id),
-            Entry::Builtin(builtin, _) => match builtin {
-                Builtin::Undo => edit("undo"),
-                Builtin::Redo => edit("redo"),
-                Builtin::Cut => edit("cut"),
-                Builtin::Copy => edit("copy"),
-                Builtin::Paste => edit("paste"),
-                Builtin::SelectAll => edit("selectAll"),
-                Builtin::FullScreen => win.set_fullscreen(win.fullscreen().is_none()),
-                Builtin::Minimize => win.set_minimized(true),
-                Builtin::Maximize => win.set_maximized(!win.is_maximized()),
-                Builtin::CloseWindow | Builtin::Quit => win.close(),
-                Builtin::About => about.set(true),
-                // A Mac's own.
-                Builtin::Hide | Builtin::HideOthers | Builtin::ShowAll => {}
-            },
+            Entry::Builtin(Builtin::About, _) => about.set(true),
+            Entry::Builtin(builtin, _) => super::builtin_action(&win, builtin),
             Entry::Separator => {}
         })
     };
