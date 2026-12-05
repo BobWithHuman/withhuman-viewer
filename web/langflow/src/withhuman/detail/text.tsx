@@ -99,7 +99,7 @@ function Words({ text, first }: { text: string; first?: boolean }) {
         const cls = prog ? "font-semibold" : /^--?[\w-]/.test(w) ? "text-accent-blue-foreground" : /^['"]/.test(w) ? "text-accent-emerald-foreground" : undefined;
         return (
           <span key={i} className={cls}>
-            {w.split(/(?<=[/\\])/).map((p, j) => <span key={j} className="inline-block max-w-full align-top [overflow-wrap:anywhere]">{p}</span>)}
+            {w.split(/(?<=[/\\])/).map((p, j) => <span key={j} className="inline-block max-w-full align-top indent-0 [overflow-wrap:anywhere]">{p}</span>)}
           </span>
         );
       })}
