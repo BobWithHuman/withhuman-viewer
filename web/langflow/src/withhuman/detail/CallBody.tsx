@@ -398,19 +398,56 @@ export function commandLines(text: string): string[] {
   return out.map((line) => line.replace(/^(&&|\|\||\|)\s+/, "$1 "));
 }
 
-/** A value of the call: a command a line per part, folded past eight lines. */
+/** One part of a command as read: the joiner that leads it in (`&&`, `||`, `|`), the program it
+ *  runs, and the rest, with redirections (`2>&1`, `>/dev/null`) apart to be shown quieter. */
+export function commandPart(line: string): { join: string; program: string; rest: { text: string; quiet: boolean }[] } {
+  let text = line.replace(/;$/, "").trim();
+  const join = text.match(/^(&&|\|\||\|)\s+/)?.[1] ?? "";
+  if (join) text = text.slice(join.length).trimStart();
+  const program = text.match(/^\S+/)?.[0] ?? "";
+  const rest: { text: string; quiet: boolean }[] = [];
+  const after = text.slice(program.length);
+  const redirect = /\s+(?:\d?>>?&?\d*\s*(?:\/dev\/null)?|&>\s*\/dev\/null)(?=\s|$)/g;
+  let at = 0;
+  for (const m of after.matchAll(redirect)) {
+    if (m.index! > at) rest.push({ text: after.slice(at, m.index), quiet: false });
+    rest.push({ text: m[0], quiet: true });
+    at = m.index! + m[0].length;
+  }
+  if (at < after.length) rest.push({ text: after.slice(at), quiet: false });
+  return { join, program, rest };
+}
+
+/** A value of the call: a command a line per part, folded past eight lines. Each part starts at
+ *  the same edge with its joiner in a gutter before it and its program in bold; a part too long
+ *  for the panel wraps under itself, indented, so a wrapped line never reads as a new part. */
 function Command({ text, marks }: { text: string; marks: string[] }) {
   const [open, setOpen] = useState(false);
   const lines = commandLines(text);
-  if (lines.length < 2) return <Marked text={text} marks={marks} />;
   const shown = open ? lines : lines.slice(0, 8);
+  const joins = lines.some((l) => /^(&&|\|\||\|)\s/.test(l));
   return (
-    <div className="flex min-w-0 flex-col gap-0.5" data-testid="call-command">
-      {shown.map((line, i) => (
-        <div key={i} className={cn("min-w-0", i > 0 && "pl-3")}>
-          <Marked text={line} marks={marks} />
-        </div>
-      ))}
+    <div className="flex min-w-0 flex-col gap-1" data-testid="call-command">
+      {shown.map((line, i) => {
+        const part = commandPart(line);
+        return (
+          <div key={i} className="flex min-w-0 items-baseline gap-1.5">
+            {joins && <span className="w-4 shrink-0 text-right text-muted-foreground/70">{part.join}</span>}
+            <span className="min-w-0 flex-1 pl-4 -indent-4 [overflow-wrap:anywhere]">
+              <span className="font-semibold">
+                <Marked text={part.program} marks={marks} />
+              </span>
+              {part.rest.map((r, j) =>
+                r.quiet ? (
+                  <span key={j} className="text-muted-foreground/70">{r.text}</span>
+                ) : (
+                  <Marked key={j} text={r.text} marks={marks} />
+                ),
+              )}
+            </span>
+          </div>
+        );
+      })}
       {lines.length > 8 && (
         <button type="button" className="self-start font-sans text-[11.5px] text-muted-foreground hover:text-foreground" onClick={() => setOpen(!open)}>
           {open ? L("접기", "Fold") : L(`펼치기 (${lines.length}줄)`, `Show all (${lines.length} lines)`)}
