@@ -14,6 +14,10 @@ else
   fi
   ref=$(tr -d '[:space:]' < engine.ref)
   core=target/withhuman-core
+  # git stops at target/: a checkout a cache brought back with a broken .git is otherwise taken
+  # for this repository, whose tag of the same name it then checks out and cleans (v1.0.5).
+  export GIT_CEILING_DIRECTORIES="$PWD/target"
+  mkdir -p target
   if [ ! -d "$core/.git" ]; then
     git clone --quiet https://github.com/BobWithHuman/withhuman-core.git "$core"
   fi
