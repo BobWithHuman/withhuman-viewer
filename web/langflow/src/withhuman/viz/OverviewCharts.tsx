@@ -80,7 +80,7 @@ function Legend() {
 }
 
 const Panel = ({ label, right, children, className }: { label: string; right?: ReactNode; children: ReactNode; className?: string }) => (
-  <section className={cn("flex min-w-0 flex-col gap-2 rounded-lg border bg-background px-3 py-2.5", className)} aria-label={label}>
+  <section className={cn("flex min-w-0 select-none flex-col gap-2 rounded-lg border bg-background px-3 py-2.5", className)} aria-label={label}>
     <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
       <span>{label}</span>
       {right}
@@ -227,64 +227,45 @@ function Outside({ sessions, on, toggle }: { sessions: ShellSession[]; on: boole
   const share = calls ? out / calls : 0;
   const R = 26;
   const CIRC = 2 * Math.PI * R;
-  const tip = (
-    <span className="flex min-w-[7rem] flex-col gap-1 tabular-nums">
-      <span className="flex justify-between gap-3 font-semibold">
-        <span>{L("외부 지시", "Outside instruction")}</span>
-        <span>{out}</span>
-      </span>
-      <span className="flex justify-between gap-3">
-        <span>{L("호출", "Calls")}</span>
-        <span>{calls}</span>
-      </span>
-      <span className="flex justify-between gap-3">
-        <span>{L("세션", "Sessions")}</span>
-        <span>
-          {with_} / {sessions.length}
-        </span>
-      </span>
-    </span>
-  );
   return (
     <Panel label={L("외부 지시", "Outside instruction")} className="flex-[1]">
-      <ShadTooltip content={tip} side="left" delayDuration={0} styleClasses="z-50">
-        <button
-          type="button"
-          aria-pressed={on}
-          aria-label={`${L("외부 지시", "Outside instruction")} ${Math.round(share * 100)}%`}
-          data-testid="chart-outside"
-          onClick={toggle}
-          className={cn("flex items-center gap-3 rounded-md p-1 hover:bg-muted", on && "bg-muted ring-1 ring-border")}
-        >
-          <svg width="68" height="68" viewBox="0 0 68 68" aria-hidden="true" className="shrink-0">
-            <circle cx="34" cy="34" r={R} fill="none" stroke={C.track} strokeWidth="8" />
-            <circle
-              cx="34"
-              cy="34"
-              r={R}
-              fill="none"
-              stroke={C.outside}
-              strokeWidth="8"
-              strokeLinecap="round"
-              strokeDasharray={`${Math.max(share > 0 ? 2 : 0, share * CIRC)} ${CIRC}`}
-              transform="rotate(-90 34 34)"
-              style={{ transition: "stroke-dasharray .4s ease" }}
-            />
-            <text x="34" y="38" textAnchor="middle" className="fill-foreground text-[13px] font-semibold tabular-nums">
-              {Math.round(share * 100)}%
-            </text>
-          </svg>
-          <span className="flex flex-col items-start gap-0.5 text-xxs tabular-nums text-muted-foreground">
-            <span className="text-base font-semibold text-foreground">
-              {out}
-              <span className="text-xxs font-normal text-muted-foreground"> / {calls} {L("호출", "calls")}</span>
-            </span>
-            <span>
-              {L("세션", "Sessions")} {with_} / {sessions.length}
-            </span>
+      {/* No tooltip: it said again what the card shows, over the chart beside it. */}
+      <button
+        type="button"
+        aria-pressed={on}
+        aria-label={`${L("외부 지시", "Outside instruction")} ${Math.round(share * 100)}%`}
+        data-testid="chart-outside"
+        onClick={toggle}
+        className={cn("flex items-center gap-3 rounded-md p-1 transition-colors hover:bg-muted/40", on && "ring-2 ring-[#4f46e5]/45")}
+      >
+        <svg width="68" height="68" viewBox="0 0 68 68" aria-hidden="true" className="shrink-0">
+          <circle cx="34" cy="34" r={R} fill="none" stroke={C.track} strokeWidth="8" />
+          <circle
+            cx="34"
+            cy="34"
+            r={R}
+            fill="none"
+            stroke={C.outside}
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={`${Math.max(share > 0 ? 2 : 0, share * CIRC)} ${CIRC}`}
+            transform="rotate(-90 34 34)"
+            style={{ transition: "stroke-dasharray .4s ease" }}
+          />
+          <text x="34" y="38" textAnchor="middle" className="fill-foreground text-[13px] font-semibold tabular-nums">
+            {Math.round(share * 100)}%
+          </text>
+        </svg>
+        <span className="flex flex-col items-start gap-0.5 text-xs tabular-nums text-muted-foreground">
+          <span className="text-lg font-semibold text-foreground">
+            {out}
+            <span className="text-xs font-normal text-muted-foreground"> / {calls} {L("호출", "calls")}</span>
           </span>
-        </button>
-      </ShadTooltip>
+          <span>
+            {L("세션", "Sessions")} {with_} / {sessions.length}
+          </span>
+        </span>
+      </button>
     </Panel>
   );
 }
