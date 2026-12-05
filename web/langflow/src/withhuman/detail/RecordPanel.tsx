@@ -506,7 +506,9 @@ export function RecordPanel() {
   return (
     <aside
       className="relative flex h-full shrink-0 flex-col border-l bg-background"
-      style={{ width: st.width }}
+      // A width kept from a wider window never pushes the panel past this one's edge (#152): the
+      // canvas keeps a strip beside it.
+      style={{ width: st.width, maxWidth: "calc(100vw - 120px)" }}
       data-testid="record-panel"
     >
       <ResizeHandle />
