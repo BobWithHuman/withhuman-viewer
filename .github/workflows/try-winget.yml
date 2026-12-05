@@ -26,6 +26,31 @@ jobs:
         run: |
           winget settings --enable LocalManifestFiles
           winget validate --manifest winget
+      - name: Run the installer silently, and see what it waits on
+        timeout-minutes: 6
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $url = (Select-String -Path winget\*.installer.yaml -Pattern 'InstallerUrl:\s*(\S+)').Matches[0].Groups[1].Value
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\setup.exe"
+          $p = Start-Process "$env:RUNNER_TEMP\setup.exe" -ArgumentList '/S' -PassThru
+          if ($p.WaitForExit(120000)) { "exited $($p.ExitCode)"; exit 0 }
+          "still running after 2 minutes"
+          Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | Format-Table -AutoSize -Wrap | Out-String -Width 400
+          Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Id,ProcessName,MainWindowTitle | Format-Table -AutoSize | Out-String -Width 400
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width,$b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+          $bmp.Save("$env:RUNNER_TEMP\screen.png")
+          Stop-Process -Id $p.Id -Force
+          exit 1
+      - name: Keep the screen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen
+          path: ${{ runner.temp }}/screen.png
+          if-no-files-found: ignore
       - name: Install from the manifest
         timeout-minutes: 10
         run: |
