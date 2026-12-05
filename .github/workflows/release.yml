@@ -347,8 +347,9 @@ jobs:
           fi
           gh release upload "$GITHUB_REF_NAME" dist/WithHuman-Personal* dist/latest-personal.json --clobber
 
-  # The personal app for Windows (unsigned: Windows shows SmartScreen's warning the first time),
-  # packaged as its installer and added to the draft the macOS job made. It does not update itself.
+  # The personal app for Windows (not code-signed: Windows shows SmartScreen's warning the first
+  # time), packaged as its installer and added to the draft the macOS job made. The installer is
+  # signed for the updater; its signature goes into latest-personal.json (personal-manifest).
   windows:
     name: Windows ${{ matrix.app }} app
     needs: personal-release
@@ -378,17 +379,24 @@ jobs:
           tool: cargo-packager@0.11.8
 
       - name: Package the installer
+        env:
+          # Signed as the Mac archives are, for the updater: the installer is what it runs.
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
         run: |
           scripts/package-windows.sh ${{ matrix.app }}
           cd dist
           installer=$(ls ./*_x64-setup.exe)
+          installer=${installer#./}
+          test -f "$installer.sig"
           # Under a name that stays the same from one release to the next, for the download link
           # (releases/latest/download/WithHuman-Personal-Windows.exe).
           if [ "${{ matrix.app }}" = personal ]; then
-            mv "${installer#./}" WithHuman-Personal-Windows.exe
+            mv "$installer" WithHuman-Personal-Windows.exe
+            mv "$installer.sig" WithHuman-Personal-Windows.exe.sig
             installer=WithHuman-Personal-Windows.exe
           fi
-          echo "INSTALLER=${installer#./}" >> "$GITHUB_ENV"
+          echo "INSTALLER=$installer" >> "$GITHUB_ENV"
 
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@v2
@@ -399,7 +407,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: withhuman-windows-${{ matrix.app }}
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/*.exe.sig
           retention-days: 14
 
       - name: Add it to the draft release
@@ -451,10 +461,17 @@ jobs:
         env:
           # PostgreSQL is fetched from GitHub's releases while the engine builds (put inside it).
           GITHUB_TOKEN: ${{ github.token }}
+          # Signed as the Mac archives are, for the updater: the AppImage is what it puts in place.
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
         run: |
           scripts/package-linux.sh
           cd dist
-          mv WithHuman-Personal_*.AppImage "WithHuman-Personal-Linux-${{ matrix.arch }}.AppImage"
+          name="WithHuman-Personal-Linux-${{ matrix.arch }}.AppImage"
+          mv WithHuman-Personal_*.AppImage "$name"
+          # The signature was written for the AppImage under cargo-packager's own name.
+          sig=$(ls ./*.AppImage.sig | head -1)
+          mv "$sig" "$name.sig"
 
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@v2
@@ -465,7 +482,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: withhuman-linux-${{ matrix.arch }}
-          path: dist/*.AppImage
+          path: |
+            dist/*.AppImage
+            dist/*.AppImage.sig
           retention-days: 14
 
       - name: Add them to the draft release
@@ -474,3 +493,53 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "$GITHUB_REF_NAME" "dist/WithHuman-Personal-Linux-${{ matrix.arch }}.AppImage"
+
+  # Windows and Linux added to the updater's manifest, which the Mac release wrote with the Mac app
+  # alone: an installed copy on any of the three finds the new version (src/updater.rs). The
+  # signatures are in the manifest; the release does not carry them.
+  personal-manifest:
+    name: Personal app update manifest
+    needs: [personal-release, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the manifest and the signatures
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+          pattern: withhuman-{personal-signed,windows-personal,linux-*}
+
+      - name: Add Windows and Linux
+        working-directory: dist
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          version=$(jq -r .version latest-personal.json)
+          base="https://github.com/$REPOSITORY/releases/download/v$version"
+          win=WithHuman-Personal-Windows.exe
+          x64=WithHuman-Personal-Linux-x86_64.AppImage
+          arm=WithHuman-Personal-Linux-aarch64.AppImage
+          jq --arg win_url "$base/$win" --arg win_sig "$(cat "$win.sig")" \
+             --arg x64_url "$base/$x64" --arg x64_sig "$(cat "$x64.sig")" \
+             --arg arm_url "$base/$arm" --arg arm_sig "$(cat "$arm.sig")" '
+            .platforms += {
+              "windows-x86_64": {url: $win_url, signature: $win_sig, format: "nsis"},
+              "linux-x86_64":   {url: $x64_url, signature: $x64_sig, format: "appimage"},
+              "linux-aarch64":  {url: $arm_url, signature: $arm_sig, format: "appimage"}}' \
+            latest-personal.json > manifest.json
+          mv manifest.json latest-personal.json
+          jq . latest-personal.json
+
+      - name: Upload the manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: withhuman-personal-manifest
+          path: dist/latest-personal.json
+          retention-days: 14
+
+      - name: Put it in the draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" dist/latest-personal.json --clobber --repo "${{ github.repository }}"
