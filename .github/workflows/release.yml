@@ -398,6 +398,43 @@ jobs:
           fi
           echo "INSTALLER=$installer" >> "$GITHUB_ENV"
 
+      # Code-signed by SignPath (README's code signing policy) once the project is set up there:
+      # until the repository has the SIGNPATH_ORGANIZATION_ID variable these steps are skipped and
+      # the installer goes out unsigned, as before.
+      - name: Upload the installer to sign
+        id: unsigned
+        if: matrix.app == 'personal' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: withhuman-windows-unsigned
+          path: dist/${{ env.INSTALLER }}
+          retention-days: 1
+
+      - name: Sign the installer
+        if: matrix.app == 'personal' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: withhuman-viewer
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/signed
+
+      - name: Sign the signed installer again for the updater
+        if: matrix.app == 'personal' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        env:
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
+        run: |
+          # The code signature changes the file, so the updater's signature is made again from it.
+          mv "dist/signed/$INSTALLER" "dist/$INSTALLER"
+          rm -f "dist/$INSTALLER.sig"
+          cargo packager signer sign "dist/$INSTALLER"
+          test -f "dist/$INSTALLER.sig"
+          powershell -NoProfile -Command "(Get-AuthenticodeSignature 'dist/$INSTALLER').Status"
+
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@v2
         with:
