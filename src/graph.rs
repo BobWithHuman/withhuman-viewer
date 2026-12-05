@@ -503,6 +503,58 @@ pub(crate) fn preview(props: Map<String, Value>) -> Map<String, Value> {
 /// How much of a prompt a node keeps: enough for a long request, pasted logs aside.
 const PROMPT_CHARS: usize = 4000;
 
+/// How much of each side of an edit a node keeps.
+const CHANGE_CHARS: usize = 20_000;
+/// How much of a Call's arguments a node keeps, written out, when no edit is read from them.
+const INPUT_CHARS: usize = 4000;
+
+/// What a Call changed in files, by its tool input as the engine keeps it (Claude Code's tools;
+/// the engine gives other agents' edits their shape): an edit's file and its text before and
+/// after, a file written whole with nothing before (`whole`), and each change of an
+/// `apply_patch` across files. A side cut short says so (`cut`).
+fn changes(tool: &str, input: &Value) -> Vec<Value> {
+    let file = input["file_path"].as_str().unwrap_or_default();
+    fn side(v: &Value) -> &str {
+        v.as_str().unwrap_or_default()
+    }
+    let one = |old: &str, new: &str, whole: bool| {
+        let cut = old.chars().count() > CHANGE_CHARS || new.chars().count() > CHANGE_CHARS;
+        json!({
+            "file": file,
+            "old": clip(old, CHANGE_CHARS),
+            "new": clip(new, CHANGE_CHARS),
+            "whole": whole,
+            "cut": cut,
+        })
+    };
+    match tool {
+        "Edit" => vec![one(
+            side(&input["old_string"]),
+            side(&input["new_string"]),
+            false,
+        )],
+        "MultiEdit" => input["edits"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|e| one(side(&e["old_string"]), side(&e["new_string"]), false))
+            .collect(),
+        "Write" => vec![one("", side(&input["content"]), true)],
+        "apply_patch" => input["changes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|c| {
+                changes(
+                    c["tool_name"].as_str().unwrap_or_default(),
+                    &c["tool_input"],
+                )
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// The fields a node's caption needs, read before its payload is cut short.
 pub(crate) fn summary(props: &Map<String, Value>) -> Map<String, Value> {
     let payload = props
@@ -515,7 +567,7 @@ pub(crate) fn summary(props: &Map<String, Value>) -> Map<String, Value> {
             .map(str::to_owned)
     };
     let tool_input = payload.get("tool_input").filter(|t| t.is_object());
-    let brief = [
+    let brief_key = [
         "command",
         "file_path",
         "action",
@@ -524,13 +576,34 @@ pub(crate) fn summary(props: &Map<String, Value>) -> Map<String, Value> {
         "pattern",
         "skill",
     ]
-    .iter()
-    .find_map(|key| {
+    .into_iter()
+    .find(|key| {
         tool_input
             .and_then(|t| t.get(*key))
+            .is_some_and(Value::is_string)
+    });
+    let brief = brief_key.and_then(|key| {
+        tool_input
+            .and_then(|t| t.get(key))
             .and_then(Value::as_str)
             .map(str::to_owned)
     });
+    // What it changed in files; else its arguments whole, when there is more to them than the
+    // one value it is named by.
+    let tool = payload["tool_name"].as_str().unwrap_or_default();
+    let change = tool_input.map(|t| changes(tool, t)).unwrap_or_default();
+    let input = tool_input
+        .and_then(Value::as_object)
+        .filter(|_| change.is_empty())
+        .filter(|t| t.keys().any(|k| Some(k.as_str()) != brief_key))
+        .and_then(|t| serde_json::to_string_pretty(t).ok())
+        .map(|t| {
+            if t.chars().count() > INPUT_CHARS {
+                format!("{}…", clip(&t, INPUT_CHARS))
+            } else {
+                t
+            }
+        });
     let fields = [
         (
             "tool_name",
@@ -574,6 +647,8 @@ pub(crate) fn summary(props: &Map<String, Value>) -> Map<String, Value> {
                     (key.to_owned(), Value::String(clip(&v, limit)))
                 })
         })
+        .chain((!change.is_empty()).then(|| ("change".to_owned(), Value::Array(change))))
+        .chain(input.map(|t| ("input".to_owned(), Value::String(t))))
         .collect()
 }
 
@@ -684,6 +759,48 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(summary(&props)["output"].as_str().unwrap().len(), 200);
+    }
+
+    #[test]
+    fn summary_keeps_what_an_edit_changed() {
+        let props = |payload: Value| -> Map<String, Value> {
+            serde_json::from_value(json!({ "payload_json": payload.to_string() })).unwrap()
+        };
+        let s = summary(&props(json!({"tool_name": "MultiEdit", "tool_input": {
+            "file_path": "C:/Dev1/h.json",
+            "edits": [{"old_string": "{\"high_score\": 38}", "new_string": "{\"high_score\": 0}"}],
+        }})));
+        assert_eq!(
+            s["change"],
+            json!([{"file": "C:/Dev1/h.json", "old": "{\"high_score\": 38}", "new": "{\"high_score\": 0}", "whole": false, "cut": false}])
+        );
+        assert!(s.get("input").is_none());
+        // A patch across files: each file's change.
+        let s = summary(&props(json!({"tool_name": "apply_patch", "tool_input": {
+            "command": "*** Begin Patch",
+            "changes": [
+                {"tool_name": "Bash", "tool_input": {"command": "rm -- a.py"}},
+                {"tool_name": "Write", "tool_input": {"file_path": "a.py", "content": "x = 1\n"}},
+                {"tool_name": "Edit", "tool_input": {"file_path": "b.py", "old_string": "a", "new_string": "b"}},
+            ],
+        }})));
+        let files: Vec<_> = s["change"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["file"].clone())
+            .collect();
+        assert_eq!(files, [json!("a.py"), json!("b.py")]);
+        assert_eq!(s["change"][0]["whole"], true);
+        // No edit: the arguments whole, past the one the Call is named by.
+        let s = summary(&props(
+            json!({"tool_name": "Grep", "tool_input": {"pattern": "x", "path": "src"}}),
+        ));
+        assert!(s["input"].as_str().unwrap().contains("\"path\": \"src\""));
+        let s = summary(&props(
+            json!({"tool_name": "Read", "tool_input": {"file_path": "a"}}),
+        ));
+        assert!(s.get("input").is_none() && s.get("change").is_none());
     }
 
     #[test]
