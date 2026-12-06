@@ -29,7 +29,7 @@ function counts(steps: Step[], causes: [string, string][]) {
     calls,
     denied: steps.filter((s) => s.verdict === "deny" || s.verdict === "rejected").length,
     review: steps.filter((s) => s.verdict === "review").length,
-    outside: steps.filter((s) => causes.some(([, c]) => c === s.id)).length,
+    told: steps.filter((s) => (s.verdict === "deny" || s.verdict === "review" || s.verdict === "rejected") && causes.some(([, c]) => c === s.id)).length,
   };
 }
 

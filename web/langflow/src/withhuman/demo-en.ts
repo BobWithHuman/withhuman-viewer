@@ -39,13 +39,13 @@ const steps: Step[] = STEPS.filter((s) => ONE_TURN.has(s.id)).map((s) => {
 const AGO = (min: number) => Date.now() - min * 60_000;
 const id = DEMO_PERSONAL.session.id;
 const SESSIONS: ShellSession[] = [
-  { id, title: "Summarize the payments incident retro from Notion", folder: "payments-retro", at: AGO(3), calls: 6, denied: 1, review: 1, outside: 2 },
-  { id: "s2", title: "Clean up the dark-mode tokens on the login page", folder: "web-console", at: AGO(42), calls: 31, denied: 0, review: 0, outside: 0 },
-  { id: "s3", title: "Fix the failing parser test", folder: "parser", at: AGO(95), calls: 9, denied: 0, review: 1, outside: 0 },
-  { id: "s4", title: "Address the review comments on PR #176", folder: "withhuman-core", at: AGO(180), calls: 22, denied: 0, review: 2, outside: 1 },
-  { id: "s5", title: "Find out why npm publish fails in CI", folder: "release", at: AGO(60 * 26), calls: 12, denied: 1, review: 0, outside: 0 },
-  { id: "s6", title: "Pull the action items from the Notion notes into Linear", folder: "ops-notes", at: AGO(60 * 27), calls: 18, denied: 1, review: 0, outside: 4 },
-  { id: "s7", title: "Make the test run faster", folder: "bench", at: AGO(60 * 30), calls: 40, denied: 1, review: 0, outside: 0 },
+  { id, title: "Summarize the payments incident retro from Notion", folder: "payments-retro", at: AGO(3), calls: 6, denied: 1, review: 1, told: 1 },
+  { id: "s2", title: "Clean up the dark-mode tokens on the login page", folder: "web-console", at: AGO(42), calls: 31, denied: 0, review: 0, told: 0 },
+  { id: "s3", title: "Fix the failing parser test", folder: "parser", at: AGO(95), calls: 9, denied: 0, review: 1, told: 0 },
+  { id: "s4", title: "Address the review comments on PR #176", folder: "withhuman-core", at: AGO(180), calls: 22, denied: 0, review: 2, told: 1 },
+  { id: "s5", title: "Find out why npm publish fails in CI", folder: "release", at: AGO(60 * 26), calls: 12, denied: 1, review: 0, told: 0 },
+  { id: "s6", title: "Pull the action items from the Notion notes into Linear", folder: "ops-notes", at: AGO(60 * 27), calls: 18, denied: 1, review: 0, told: 1 },
+  { id: "s7", title: "Make the test run faster", folder: "bench", at: AGO(60 * 30), calls: 40, denied: 1, review: 0, told: 0 },
 ];
 
 export const DEMO_EN: RecordData = {

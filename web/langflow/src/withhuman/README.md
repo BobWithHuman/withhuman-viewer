@@ -264,10 +264,13 @@ the content is WithHuman's. Everything sent goes through `bridge.ts`'s
   own list is the sessions; on the flow page the list starts folded); no projects
   sidebar, no new flow / import / templates / MCP tab. `SessionsOverview`
   is drawn with the list page's own parts: HomePage's title row, its tab bar
-  as the filter 전체 / 차단 / 확인 / 외부 지시 (counts after the search), its
-  search field and list / grid switch, ListComponent's card rows (swatch
-  toned by verdict, title, live dot, folder · how long ago, badges 차단 N /
-  확인 N / 외부 지시 N, calls), grouped 오늘 / 어제 / 이번 주 / 이전. A row
+  as the filter 전체 / 차단 / 확인 (counts after the search), its search field,
+  the order button (차단 먼저 / 최근 순, shared with the session list:
+  `chrome/folders.tsx`) and list / grid switch, ListComponent's card rows
+  (swatch only for 차단 / 확인, else an empty slot; title, live dot, folder ·
+  how long ago, badges 차단 N / 확인 N, calls), grouped by working folder as
+  the session list groups them (a header with 세션 N and 차단 / 확인 folds it,
+  folders inside nested; remembered in `withhuman.pageFolders`). A row
   opens `/flow/<id>`. Empty states in EmptyFolder's layout: no `shell` yet ->
   the loading mark; no session -> 세션 없음 with 체험 (`send({do:"try"})`,
   only when `own` and the engine is up) and 훅 (`/settings/hooks`); engine
@@ -345,17 +348,19 @@ Langflow files changed for it (each marked `withhuman:` in place):
 ## Overview charts (`viz/`)
 
 Above the overview's list (`chrome/SessionsPage.tsx`), from `shell.sessions` only (each session's
-`calls` / `denied` / `review` / `outside`, counted on the day of its `at`):
+`calls` / `denied` / `review` / `told`, counted on the day of its `at`):
 
 - `viz/OverviewCharts.tsx` - three panels in Langflow's border and type:
   - 일별 호출: a bar per day from the oldest listed session to today (7 to 31 days), stacked
     허용 / 확인 / 차단 (allowed = calls - denied - review), 2 px gaps, a legend;
-  - 폴더: a stacked bar per folder (the folder's last part), the five biggest, `+N` for the rest;
-  - 외부 지시: a ring of outside / calls, with the count, the calls and the sessions with any.
-  Hover on a bar or a row: Langflow's tooltip (`ShadTooltip`) with 세션, 차단, 확인, 허용, 호출.
-  A day or a folder pressed filters the list (pressed again lets it go; the others dim); the ring
-  toggles the 외부 지시 tab. Each chart counts what the other picks leave (the day range stays the
-  whole list's).
+    with each day's total over its bar and, hovered, its 차단 / 확인 over that (no floating box);
+  - 폴더별 차단·확인: a 차단 + 확인 bar per folder (the folder's last part) where the engine
+    stopped something, the most first (five), their counts beside it and `stopped/calls` at the
+    end; `+N` for the folders not shown;
+  - 외부 지시: a ring of `told` / (차단 + 확인): the stopped Calls that followed an instruction in a
+    tool result (traced to a result and `check.instructed_by_result`), and the sessions with any.
+  A day or a folder pressed filters the list (pressed again lets it go; the others dim). Each
+  chart counts what the other picks leave (the day range stays the whole list's).
 - `viz/colors.ts` - the charts' colours from Langflow's tokens (it ships no chart palette and no
   chart library; nothing was installed): emerald (quiet) / `--status-yellow` / destructive, indigo
   for 외부 지시.

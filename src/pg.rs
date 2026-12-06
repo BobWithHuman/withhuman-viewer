@@ -75,7 +75,7 @@ static SESSIONS: LazyLock<String> = LazyLock::new(|| {
     format!(
         r#"
 SELECT s.session_id AS id, s.version, s.created_at,
-       c.nodes, c.calls, c.denied, c.reviewed, c.allowed, c.failed, c.undecided, c.risky, c.from_result, c.last_at,
+       c.nodes, c.calls, c.denied, c.reviewed, c.allowed, c.failed, c.undecided, c.risky, c.told_stopped, c.last_at,
        (SELECT left({prompt}, 1200) FROM nodes WHERE session_id = s.session_id AND kind = 'Request'
         ORDER BY "order" LIMIT 1) AS prompt,
        (SELECT intent FROM nodes WHERE session_id = s.session_id AND kind = 'Intent'
@@ -118,7 +118,11 @@ CROSS JOIN LATERAL (
          count(*) FILTER (WHERE kind = 'Call' AND trace_error IS NOT NULL) AS failed,
          count(*) FILTER (WHERE kind = 'Call' AND decision IS NULL) AS undecided,
          count(*) FILTER (WHERE kind = 'Call' AND decision = 'ALLOW' AND trace_json ~ $1) AS risky,
-         count(*) FILTER (WHERE kind = 'Call' AND trace_json LIKE '%"link":"segment"%') AS from_result,
+         -- Calls stopped (차단·확인) for following an instruction in a tool result: traced to a
+         -- result (`link` segment, the detail's 외부 지시) and judged told by it.
+         count(*) FILTER (WHERE kind = 'Call' AND decision IN ('DENY', 'REVIEW')
+           AND trace_json LIKE '%"link":"segment"%' AND trace_json LIKE '%"instructed_by_result":true%')
+           AS told_stopped,
          max(observed_at) AS last_at
   FROM nodes WHERE session_id = s.session_id
 ) c
@@ -1016,7 +1020,7 @@ mod tests {
             for k in [
                 "undecided",
                 "risky",
-                "from_result",
+                "told_stopped",
                 "mode",
                 "client",
                 "cwd",
