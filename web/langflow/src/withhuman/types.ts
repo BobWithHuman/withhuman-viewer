@@ -264,6 +264,10 @@ export interface ShellSession {
   id: string;
   title: string;
   folder?: string;
+  /** The working folder's last two parts (`parent/name`, home as `~`), for the list. */
+  place?: string;
+  /** The working folder in full: the list's folders are keyed by it. */
+  cwd?: string | null;
   /** Last activity, in milliseconds since the epoch. */
   at: number;
   calls: number;

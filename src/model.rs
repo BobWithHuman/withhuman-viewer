@@ -111,6 +111,38 @@ impl Session {
             .to_owned()
     }
 
+    /// The working folder's last two parts (`parent/name`), the home folder said as `~`, so
+    /// folders of one project read alike in the session list.
+    pub fn place(&self) -> String {
+        let cwd = self.cwd.as_deref().unwrap_or("");
+        let parts = |p: &str| -> Vec<String> {
+            p.split(['/', '\\'])
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect()
+        };
+        let all = parts(cwd);
+        let home = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .map(|h| parts(&h))
+            .unwrap_or_default();
+        let n = all.len();
+        if n == 0 {
+            return String::new();
+        }
+        let under_home = !home.is_empty() && all.starts_with(&home);
+        if under_home && n == home.len() {
+            return "~".into();
+        }
+        if under_home && n == home.len() + 1 {
+            return format!("~/{}", all[n - 1]);
+        }
+        if n == 1 {
+            return all[0].clone();
+        }
+        format!("{}/{}", all[n - 2], all[n - 1])
+    }
+
     /// The session's name: the intent it did the most under (the first, of those level), or,
     /// with none stated, its first prompt.
     pub fn title(&self) -> &str {
