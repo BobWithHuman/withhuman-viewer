@@ -29,6 +29,9 @@ const DATABASE: &str = "withhuman";
 pub const VIEWER_USER: &str = "withhuman_viewer";
 /// The engine's own default (withhuman-core's `TraceSettings`).
 pub const DEFAULT_MODEL: &str = "jev-1.14.0";
+/// The Jev models the app lets the person pick.
+#[cfg(not(feature = "admin"))]
+pub const OFFERED_MODELS: &[&str] = &[DEFAULT_MODEL];
 /// The keychain accounts of the engine's two passwords.
 const PG_ACCOUNT: &str = "engine-postgres";
 const VIEWER_ACCOUNT: &str = "engine-viewer";

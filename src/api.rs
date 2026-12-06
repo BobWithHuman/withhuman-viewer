@@ -771,18 +771,14 @@ impl Backend {
         crate::engine::check_jev(&self.client, key).await
     }
 
-    /// The Jev models the key can ask, the engine's own default first.
+    /// The Jev models the app offers: only the engine's own default for now (more are added
+    /// here when the app supports them), whatever else Jev serves the key.
     #[cfg(not(feature = "admin"))]
-    pub async fn jev_models(&self, key: &str) -> Vec<String> {
-        let mut models = vec![crate::own::DEFAULT_MODEL.to_owned()];
-        if let Ok(served) = crate::engine::jev_models(&self.client, key).await {
-            for m in served {
-                if !models.contains(&m) {
-                    models.push(m);
-                }
-            }
-        }
-        models
+    pub async fn jev_models(&self, _key: &str) -> Vec<String> {
+        crate::own::OFFERED_MODELS
+            .iter()
+            .map(|m| (*m).to_owned())
+            .collect()
     }
 
     /// Takes the personal app off this machine, all but the app itself: every WithHuman hook

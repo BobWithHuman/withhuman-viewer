@@ -16,7 +16,7 @@ struct WithHumanSetupApp: App {
             s.key = k
             s.jev = .ok
             s.jevText = "모델 3"
-            s.models = ["jev-1.14.0", "jev-1.13.2", "jev-latest"]
+            s.models = ["jev-1.14.0"]
         }
         s.listen()
         if let name = arg("WH_STEP"), let step = ["jev": Step.jev, "agents": .agents, "mode": .mode, "install": .install][name] {

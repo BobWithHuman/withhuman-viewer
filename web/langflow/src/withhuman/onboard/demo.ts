@@ -37,7 +37,7 @@ export const DEMO_ONBOARD: OnboardData = {
   done: false,
 };
 
-const MODELS = ["jev-1.14.0", "jev-1.13.2", "jev-latest"];
+const MODELS = ["jev-1.14.0"];
 const FOLDER = "~/work/shop";
 
 /** The step the demo opens on, and the choices made before it (from the hash). */

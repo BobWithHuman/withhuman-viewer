@@ -374,7 +374,7 @@ export const DEMO_VIEWS = {
   },
   engine: {
     parts: ["PostgreSQL", "Decision", "Generator", "Collector"].map((name) => ({ name, up: true })),
-    url: "http://127.0.0.1:47380", has_key: true, jev: true, models: ["jev-1.14.0", "jev-latest"], model: "jev-1.14.0", mode: "shadow",
+    url: "http://127.0.0.1:47380", has_key: true, jev: true, models: ["jev-1.14.0"], model: "jev-1.14.0", mode: "shadow",
     status: { state: "idle" as const, text: null },
   },
 };
