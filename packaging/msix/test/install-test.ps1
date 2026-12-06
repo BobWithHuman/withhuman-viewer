@@ -27,8 +27,19 @@ function Note([string]$what, $value) {
   $results | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $Out 'results.json') -Encoding UTF8
   Write-Host ("== {0}: {1}" -f $what, ($value | ConvertTo-Json -Compress -Depth 6))
 }
+$virtual = $null
 function Fail([string]$why) {
   Note 'failed' $why
+  # What the engine left, to tell where it stopped.
+  Note 'processes at failure' @(Get-Process withhuman-viewer, withhuman-local, postgres, initdb, pg_ctl -ErrorAction SilentlyContinue |
+    ForEach-Object { "$($_.ProcessName) $($_.Id) $($_.Path)" })
+  if ($virtual -and (Test-Path $virtual)) {
+    $engine = Join-Path $virtual 'Roaming\WithHuman\engine'
+    Note 'engine folder at failure' @(Get-ChildItem $engine -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue |
+      ForEach-Object { "$($_.FullName.Substring($engine.Length)) $(if ($_.PSIsContainer) { '<dir>' } else { $_.Length })" } | Select-Object -First 80)
+    Get-ChildItem $engine -Recurse -Filter *.log -ErrorAction SilentlyContinue |
+      ForEach-Object { Copy-Item $_.FullName (Join-Path $Out ("package-" + $_.Name)) }
+  }
   throw $why
 }
 function Shot([string]$name) {
@@ -103,6 +114,31 @@ $virtual = Join-Path $env:LOCALAPPDATA "Packages\$family\LocalCache"
 if (-not (Test-Path (Join-Path $pkg.InstallLocation 'AppxManifest.xml'))) { Fail 'no manifest beside the app' }
 if (Test-Path (Join-Path $pkg.InstallLocation 'uninstall.exe')) { Fail 'the NSIS uninstaller is in the package' }
 Note 'package files' (Get-ChildItem $pkg.InstallLocation -Name)
+
+# --- The same engine outside the package, for comparison -------------------------------------
+# withhuman-local as the installer's copy runs it, in a folder of its own: how long its first
+# start (PostgreSQL unpacked, its database made) takes on this machine without the package.
+$plain = Join-Path $env:RUNNER_TEMP 'msix-plain'
+Copy-Item $Msix "$plain.zip" -Force
+Expand-Archive "$plain.zip" $plain -Force
+$plainHome = Join-Path $env:RUNNER_TEMP 'engine-plain'
+$saved = @{}
+$plainEnv = @{ WITHHUMAN_HOME = $plainHome; WITHHUMAN_PG_PASSWORD = 'plain-test-1'; WITHHUMAN_VIEWER_PASSWORD = 'plain-test-2'; WITHHUMAN_MODE = 'shadow'; RUST_LOG = 'info' }
+foreach ($k in $plainEnv.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $plainEnv[$k]) }
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$plainEngine = Start-Process (Join-Path $plain 'withhuman-local.exe') -PassThru -NoNewWindow `
+  -RedirectStandardOutput (Join-Path $Out 'plain-engine.out.log') -RedirectStandardError (Join-Path $Out 'plain-engine.err.log')
+foreach ($k in $plainEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+$plainUp = $false
+while ($clock.Elapsed.TotalSeconds -lt 300 -and -not $plainEngine.HasExited) {
+  if (Answers "$collector/healthz") { $plainUp = $true; break }
+  Start-Sleep -Seconds 2
+}
+Note 'engine outside the package' @{ answered = $plainUp; seconds = [int]$clock.Elapsed.TotalSeconds; exited = $plainEngine.HasExited }
+Stop-Process -Id $plainEngine.Id -Force -ErrorAction SilentlyContinue
+Get-ChildItem (Join-Path $plainHome 'postgresql') -Recurse -Filter pg_ctl.exe -ErrorAction SilentlyContinue |
+  ForEach-Object { & $_.FullName stop -m fast -D (Join-Path $plainHome 'pg') 2>&1 | Out-Host }
+Start-Sleep -Seconds 3
 
 # --- Open it from its Start menu entry, its web view listening for this test ------------------
 # Claude Code is an agent the setup always offers; its settings folder, as an install leaves it.
