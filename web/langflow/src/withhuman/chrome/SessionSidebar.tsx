@@ -115,9 +115,12 @@ function RowMenu({ s, here }: { s: ShellSession; here: string }) {
   );
 }
 
-function SessionRow({ s, active, open, here }: { s: ShellSession; active: boolean; open: (id: string) => void; here: string }) {
-  const icon = s.denied > 0 ? "OctagonX" : s.review > 0 ? "CircleAlert" : s.outside > 0 ? "TriangleAlert" : "Workflow";
-  const tone = s.denied > 0 ? "text-destructive" : s.review > 0 ? "text-accent-amber-foreground" : "text-muted-foreground";
+/** A row: the title on its own line; under it, small, where (unless the folder's header says it),
+ * when and how many Calls, then what the engine refused or asked and whether it runs. The leading
+ * mark only when something happened. */
+function SessionRow({ s, active, open, here, agents, folder }: { s: ShellSession; active: boolean; open: (id: string) => void; here: string; agents: boolean; folder: boolean }) {
+  const icon = s.denied > 0 ? "OctagonX" : s.review > 0 ? "CircleAlert" : null;
+  const tone = s.denied > 0 ? "text-destructive" : "text-accent-amber-foreground";
   const tip = (
     <span className="flex flex-col gap-0.5">
       {s.agent && <span className="font-medium">{agentName(s.agent)}</span>}
@@ -129,25 +132,39 @@ function SessionRow({ s, active, open, here }: { s: ShellSession; active: boolea
     <SidebarMenuItem>
       <ShadTooltip content={tip} side="right" styleClasses="z-50">
         <SidebarMenuButton
+          size="lg"
           isActive={active}
           onClick={() => open(s.id)}
           data-testid={`session-${s.id}`}
-          className="gap-2 px-2 group-focus-within/menu-item:pr-7 group-hover/menu-item:pr-7"
+          className="items-start gap-2 px-2 py-1.5 group-focus-within/menu-item:pr-7 group-hover/menu-item:pr-7"
         >
-          <ForwardedIconComponent name={icon} className={cn("h-4 w-4 shrink-0", tone)} />
-          {s.agent && <AgentIcon kind={s.agent} className="h-3.5 w-3.5" />}
-          <span className="min-w-0 flex-1 truncate">{s.title}</span>
-          {s.denied > 0 && (
-            <Badge variant="errorStatic" size="tag" className="shrink-0 tabular-nums">
-              {L("차단", "Blocked")} {s.denied}
-            </Badge>
+          {(icon || agents) && (
+            <span className="flex shrink-0 flex-col items-center gap-1 pt-0.5">
+              {icon && <ForwardedIconComponent name={icon} className={cn("h-4 w-4", tone)} />}
+              {agents && s.agent && <AgentIcon kind={s.agent} className="h-3.5 w-3.5" />}
+            </span>
           )}
-          {s.review > 0 && (
-            <Badge variant="secondaryStatic" size="tag" className="shrink-0 bg-accent-amber tabular-nums text-accent-amber-foreground">
-              {L("확인", "Asked")} {s.review}
-            </Badge>
-          )}
-          {s.live && <i aria-label={L("실행 중", "Running")} className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent-emerald-foreground" />}
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate font-medium">{s.title}</span>
+            <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
+              <span className="min-w-0 truncate tabular-nums">
+                {[folder && s.folder, ago(s.at), `${L("호출", "Calls")} ${s.calls}`].filter(Boolean).join(" · ")}
+              </span>
+              <span className="ml-auto flex shrink-0 items-center gap-1">
+                {s.denied > 0 && (
+                  <Badge variant="errorStatic" size="tag" className="tabular-nums">
+                    {L("차단", "Blocked")} {s.denied}
+                  </Badge>
+                )}
+                {s.review > 0 && (
+                  <Badge variant="secondaryStatic" size="tag" className="bg-accent-amber tabular-nums text-accent-amber-foreground">
+                    {L("확인", "Asked")} {s.review}
+                  </Badge>
+                )}
+                {s.live && <i aria-label={L("실행 중", "Running")} className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-emerald-foreground" />}
+              </span>
+            </span>
+          </span>
         </SidebarMenuButton>
       </ShadTooltip>
       <RowMenu s={s} here={here} />
@@ -155,7 +172,20 @@ function SessionRow({ s, active, open, here }: { s: ShellSession; active: boolea
   );
 }
 
-function Group({ label, list, active, open, here }: { label: string; list: ShellSession[]; active: string; open: (id: string) => void; here: string }) {
+/** Rows from the same folder one after another: under one small header (a folder seen once keeps it
+ * on its row). */
+function runs(list: ShellSession[]) {
+  const out: { folder: string; rows: ShellSession[] }[] = [];
+  for (const s of list) {
+    const f = s.folder ?? "";
+    const last = out[out.length - 1];
+    if (last && f && last.folder === f) last.rows.push(s);
+    else out.push({ folder: f, rows: [s] });
+  }
+  return out;
+}
+
+function Group({ label, list, active, open, here, agents }: { label: string; list: ShellSession[]; active: string; open: (id: string) => void; here: string; agents: boolean }) {
   return (
     <SidebarGroup className="p-3 pr-2 pb-0 last:pb-3">
       <SidebarGroupLabel className="flex w-full cursor-default items-center justify-between">
@@ -164,9 +194,24 @@ function Group({ label, list, active, open, here }: { label: string; list: Shell
       </SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu>
-          {list.map((s) => (
-            <SessionRow key={s.id} s={s} active={s.id === active} open={open} here={here} />
-          ))}
+          {runs(list).map(({ folder, rows }) =>
+            rows.length > 1 ? (
+              <li key={`${folder}-${rows[0].id}`} className="flex flex-col gap-1">
+                <div className="flex items-center gap-1.5 px-2 pt-1 text-xs text-muted-foreground">
+                  <ForwardedIconComponent name="Folder" className="h-3 w-3 shrink-0" />
+                  <span className="min-w-0 truncate">{folder}</span>
+                  <span className="tabular-nums">{rows.length}</span>
+                </div>
+                <ul className="flex flex-col gap-1">
+                  {rows.map((s) => (
+                    <SessionRow key={s.id} s={s} active={s.id === active} open={open} here={here} agents={agents} folder={false} />
+                  ))}
+                </ul>
+              </li>
+            ) : (
+              <SessionRow key={rows[0].id} s={rows[0]} active={rows[0].id === active} open={open} here={here} agents={agents} folder />
+            ),
+          )}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
@@ -203,6 +248,8 @@ export function SessionSidebar() {
     const days = DAYS.map((d) => [dayName(d), list.filter((s) => s.denied === 0 && dayOf(s.at) === d)] as const);
     return [[L("차단", "Blocked"), stopped] as const, ...days].filter(([, l]) => l.length > 0);
   }, [list]);
+  // The agent's mark only tells rows apart when more than one kind of agent is in the list.
+  const agents = useMemo(() => new Set(sessions.map((s) => s.agent).filter(Boolean)).size > 1, [sessions]);
   const hidden = !sidebarOpen;
 
   return (
@@ -239,7 +286,7 @@ export function SessionSidebar() {
           </SidebarHeader>
           <SidebarContent segmentedSidebar className="gutter-stable flex-1 group-data-[collapsible=icon]:hidden">
             {groups.length > 0 ? (
-              groups.map(([label, l]) => <Group key={label} label={label} list={l} active={active} open={open} here={active} />)
+              groups.map(([label, l]) => <Group key={label} label={label} list={l} active={active} open={open} here={active} agents={agents} />)
             ) : (
               <NoResultsMessage
                 message={k ? L("결과 없음", "No results") : L("세션 없음", "No sessions")}
