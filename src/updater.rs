@@ -21,9 +21,26 @@ const ENDPOINT: &str = "https://github.com/BobWithHuman/withhuman-viewer/release
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Whether this copy runs from its MSIX package, the Microsoft Store's: the Store updates it, and
+/// the app never puts an installer of its own over it. The package's manifest is beside the
+/// binary there (scripts/package-msix.ps1), and nowhere else the app runs from.
+pub fn from_store() -> bool {
+    #[cfg(windows)]
+    {
+        std::env::current_exe()
+            .ok()
+            .is_some_and(|exe| exe.with_file_name("AppxManifest.xml").is_file())
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// What an update replaces: a Mac's `.app`, Windows's install (an `uninstall.exe` beside the
 /// binary: the NSIS installer put it there) or Linux's AppImage. `None` when it runs from
-/// elsewhere (`cargo run`, the Linux .deb), where there is nothing an update can put in place.
+/// elsewhere (`cargo run`, the Linux .deb, the Store's package), where there is nothing an update
+/// can put in place.
 pub fn installed() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
@@ -37,7 +54,7 @@ pub fn installed() -> Option<PathBuf> {
     {
         std::env::current_exe()
             .ok()
-            .filter(|exe| exe.with_file_name("uninstall.exe").is_file())
+            .filter(|exe| exe.with_file_name("uninstall.exe").is_file() && !from_store())
     }
     #[cfg(target_os = "linux")]
     {
@@ -73,6 +90,9 @@ pub async fn check() -> Result<Option<Update>, String> {
 /// the engine, which runs from the install's folder there, is stopped first so its files can be
 /// replaced (the hooks let calls through while it is down, and the new app starts it).
 pub async fn install(update: Update) -> Result<(), String> {
+    if from_store() {
+        return Err("Microsoft Store에서 업데이트하세요.".into());
+    }
     tokio::task::spawn_blocking(move || {
         let bytes = update.download()?;
         #[cfg(windows)]
@@ -159,5 +179,6 @@ mod tests {
     #[test]
     fn tests_do_not_run_inside_an_app() {
         assert!(installed().is_none());
+        assert!(!from_store());
     }
 }

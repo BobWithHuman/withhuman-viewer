@@ -60,7 +60,8 @@ pub fn UpdateBanner() -> Element {
         }
     });
     use_effect(move || {
-        if (state.check_updates)() > 0 {
+        // The Store's package has no such menu line: the Store updates it.
+        if (state.check_updates)() > 0 && !updater::from_store() {
             check(true);
         }
     });
