@@ -631,8 +631,12 @@ function Spans({ text }: { text: string }) {
 }
 
 /** What the agent was told: its first sentence (why) on its own, the rest one per line. */
+// The engine ends some reasons with "(세션 <id>, 호출 <n>)" for the agent to quote back; the
+// record already is that session and call.
+const withoutRef = (text: string) => text.replace(/\s*\(세션 [^,()]+, 호출 \d+\)\s*/g, " ").trim();
+
 function AgentSaid({ text }: { text: string }) {
-  const [why, ...rest] = saidLines(text);
+  const [why, ...rest] = saidLines(withoutRef(text));
   return (
     <div className="grid gap-1.5 text-[13px] leading-relaxed">
       <p className="m-0 font-medium text-foreground"><Spans text={why ?? ""} /></p>
