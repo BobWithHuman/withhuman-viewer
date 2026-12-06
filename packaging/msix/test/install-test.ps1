@@ -274,11 +274,22 @@ $command = $cfg.hooks.PreToolUse[-1].hooks[0].command
 Note 'PreToolUse command' $command
 # The command Claude Code runs: "<python>" "<hook>" <url>.
 if ($command -notmatch '^"([^"]+)"\s+"([^"]+)"\s+(\S+)$') { Fail "unexpected hook command: $command" }
-$answer = $event | & $Matches[1] $Matches[2] $Matches[3]
-Note 'PreToolUse answer (hook script)' ($answer -join "`n")
-if (-not ($answer -join '' | Select-String 'permissionDecision')) { Fail 'the hook got no decision from the engine' }
+$hookPython, $hookFile, $hookUrl = $Matches[1], $Matches[2], $Matches[3]
+$answer = $event | & $hookPython $hookFile $hookUrl
+$hookExit = $LASTEXITCODE
+# In the app's default mode (shadow) the engine lets the call go on and the hook prints nothing;
+# a refusal would print the engine's permissionDecision. Exit 0 is the call let through; the
+# hook's own fallback when the engine is away ("Collector unreachable") goes to stderr.
+Note 'PreToolUse answer (hook script)' @{ exit = $hookExit; stdout = ($answer -join "`n") }
+if ($hookExit -ne 0) { Fail "the hook exited $hookExit" }
 $r = Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body $event "$collector/v1/hooks/PreToolUse"
 Note 'PreToolUse over HTTP' @{ status = $r.StatusCode; body = $r.Content }
+if ($r.StatusCode -ne 200) { Fail "the Collector answered PreToolUse with $($r.StatusCode)" }
+# The hook's stderr too, to tell an answer from the engine from the hook's fallback.
+$err = Join-Path $env:RUNNER_TEMP 'hook.err'
+$event | & $hookPython $hookFile $hookUrl 2> $err | Out-Null
+Note 'PreToolUse hook stderr' ((Get-Content $err -ErrorAction SilentlyContinue) -join "`n")
+if ((Get-Content $err -Raw -ErrorAction SilentlyContinue) -match 'unreachable|answered') { Fail 'the hook did not reach the engine' }
 
 Start-Sleep -Seconds 5
 Shot '03-record'
