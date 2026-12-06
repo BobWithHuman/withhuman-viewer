@@ -148,6 +148,7 @@ jobs:
           Show-Install
           if ($code -ne 0) { exit 1 }
           if (-not (Test-Path $env:ARP)) { "no Apps entry"; exit 1 }
+          exit 0
       - name: Install over the installed one
         timeout-minutes: 6
         run: |
@@ -155,6 +156,9 @@ jobs:
           $code = Invoke-Winget @('install','--manifest','winget','--silent','--force','--accept-package-agreements','--accept-source-agreements') 240 'over'
           Show-Install
           if ($code -ne 0) { exit 1 }
+          $e = Get-ItemProperty $env:ARP -ErrorAction SilentlyContinue
+          if (-not $e -or $e.DisplayVersion -ne '1.0.7') { "Apps entry missing after installing over"; exit 1 }
+          exit 0
       - name: Keep the screens and logs
         if: always()
         uses: actions/upload-artifact@v4
