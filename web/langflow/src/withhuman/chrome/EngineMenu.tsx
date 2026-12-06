@@ -16,8 +16,7 @@ import useTheme from "@/customization/hooks/use-custom-theme";
 import { useCustomNavigate } from "@/customization/hooks/use-custom-navigate";
 import { cn } from "@/utils/utils";
 import { send, setDemo, useWithHuman } from "../bridge";
-import { startTour } from "../tour/store";
-import { PAGES } from "./app";
+import { PAGES, flowPath } from "./app";
 import { MODES, modeOf } from "./mode";
 import { L, getLang } from "../i18n/lang";
 
@@ -33,6 +32,12 @@ export function EngineMenu() {
   const ModeIcon = paused ? PowerOff : MODE_ICON[mode];
   const modeLabel = paused ? L("엔진 꺼둠", "Engine off") : MODES.find((m) => m.value === mode)!.label;
   const agents = shell?.agents ?? [];
+  // 기록: the session open now, else the latest one, else the list. The tour runs on its own once,
+  // after the first launch's setup, and is not offered here.
+  const openRecord = () => {
+    const id = record?.session.id ?? shell?.sessions?.[0]?.id;
+    navigate(id ? flowPath(id) : PAGES.home);
+  };
   const openEngine = () => (shell?.own ? navigate(PAGES.engine) : send({ do: "settings" }));
   // Jev picked with no key: from the 엔진 page's data while it was open, else from the shell when
   // the app sends `jev_on` / `has_key` there.
@@ -93,7 +98,7 @@ export function EngineMenu() {
               right={noHook ? <Flag tone="bg-destructive" text={L("연결 안 됨", "Not connected")} /> : hookCount ? <span>{L(`${hookCount}곳`, `${hookCount}`)}</span> : null} />
             <Row icon="Server" label={L("엔진 설정", "Engine settings")} onClick={openEngine} testid="menu_settings_button"
               right={missingKey ? <Flag tone="bg-accent-amber-foreground" text={L("키 없음", "No key")} /> : engine.jev ? <span>Jev</span> : null} />
-            <Row icon="Compass" label={L("둘러보기", "Tour")} onClick={startTour} testid="menu_tour_button" />
+            <Row icon="Workflow" label={L("기록", "Record")} onClick={openRecord} testid="menu_record_button" />
           </div>
 
           <div className="flex flex-col gap-2 px-4 py-3">
