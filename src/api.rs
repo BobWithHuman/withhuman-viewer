@@ -69,9 +69,16 @@ pub const EARLIER_APP_ID: &str = "dev.withhuman.viewer";
 
 /// The folder the app keeps its files in. The personal app's first run copies what it kept in
 /// the shared folder before: the copy, so hooks installed from there go on working.
+///
+/// In the Store's package AppData is a view only the package's own processes see: Python, which
+/// runs the hooks' setup from `client/` here, is installed outside it and would not find the
+/// files. There the folder is named by the real path that view keeps it at (the same files).
 pub fn config_dir() -> PathBuf {
     let base = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
-    let dir = base.join(APP_ID);
+    let dir = crate::updater::store_data()
+        .map(|store| store.join("Roaming"))
+        .unwrap_or_else(|| base.clone())
+        .join(APP_ID);
     // Not from a test run: the machine's real settings are not a test's to copy.
     #[cfg(not(any(feature = "admin", test)))]
     {
