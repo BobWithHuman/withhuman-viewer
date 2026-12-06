@@ -27,11 +27,11 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 ### Code Signing Policy (English)
 
-Windows installer releases (`WithHuman-Personal-Windows.exe`) are code-signed via SignPath.
+Windows releases are code-signed via SignPath: the installer (`WithHuman-Personal-Windows.exe`), the app's and the engine's executables it installs (`withhuman-viewer.exe`, `withhuman-local.exe`) and its uninstaller (`uninstall.exe`).
 
 - **Committers and reviewers**: [BobWithHuman organization members](https://github.com/orgs/BobWithHuman/people)
 - **Approvers**: [BobWithHuman organization owners](https://github.com/orgs/BobWithHuman/people?query=role%3Aowner)
-- **Scope**: Only binaries built by GitHub Actions (`.github/workflows/release.yml`) directly from the public source code of this repository and [withhuman-core](https://github.com/BobWithHuman/withhuman-core) are signed. Bundled PostgreSQL binaries are distributed unmodified from upstream and are not signed by this project.
+- **Scope**: Only binaries built by GitHub Actions (`.github/workflows/release.yml`) directly from the public source code of this repository and [withhuman-core](https://github.com/BobWithHuman/withhuman-core) are signed. Third-party binaries — PostgreSQL, which the engine unpacks on first run, and the NSIS plugins the installer uses while it runs — are distributed unmodified from upstream and are not signed by this project.
 
 #### Privacy policy
 
@@ -43,11 +43,11 @@ This program will not transfer any information to other networked systems unless
 
 ### 코드 서명 정책 (한국어)
 
-Windows 설치 파일(`WithHuman-Personal-Windows.exe`)은 SignPath로 서명합니다.
+Windows 설치 파일(`WithHuman-Personal-Windows.exe`)과 그것이 설치하는 앱·엔진 실행 파일(`withhuman-viewer.exe`, `withhuman-local.exe`), 제거 프로그램(`uninstall.exe`)을 SignPath로 서명합니다.
 
 - 커밋·리뷰: [BobWithHuman 멤버](https://github.com/orgs/BobWithHuman/people)
 - 서명 승인: [BobWithHuman 소유자](https://github.com/orgs/BobWithHuman/people?query=role%3Aowner)
-- 서명하는 것은 이 저장소와 [withhuman-core](https://github.com/BobWithHuman/withhuman-core)의 소스로 GitHub Actions가 빌드한 파일뿐입니다. 함께 들어가는 PostgreSQL 실행 파일은 원 배포본 그대로이고 서명하지 않습니다.
+- 서명하는 것은 이 저장소와 [withhuman-core](https://github.com/BobWithHuman/withhuman-core)의 소스로 GitHub Actions가 빌드한 파일뿐입니다. 엔진이 처음 실행할 때 푸는 PostgreSQL과 설치 파일이 실행 중에 쓰는 NSIS 플러그인은 원 배포본 그대로이고 서명하지 않습니다.
 
 #### 개인정보
 

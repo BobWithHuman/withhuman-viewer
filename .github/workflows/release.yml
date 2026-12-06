@@ -353,13 +353,19 @@ jobs:
   windows:
     name: Windows ${{ matrix.app }} app
     runs-on: windows-latest
-    timeout-minutes: 60
+    # Signed, each of the two SignPath requests waits for an approver.
+    timeout-minutes: 180
     strategy:
       matrix:
         app: [personal]
     defaults:
       run:
         shell: bash
+    env:
+      # Code-signed by SignPath (README's code signing policy) once the project is set up there:
+      # until the repository has the SIGNPATH_ORGANIZATION_ID variable the signing steps are
+      # skipped and the installer goes out unsigned, as before.
+      SIGN: ${{ matrix.app == 'personal' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -378,12 +384,53 @@ jobs:
           tool: cargo-packager@0.11.8
 
       - name: Package the installer
+        if: env.SIGN != 'true'
         env:
           # Signed as the Mac archives are, for the updater: the installer is what it runs.
           CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
           CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
+        run: scripts/package-windows.sh ${{ matrix.app }}
+
+      # Signed, every program the app puts on the computer is: Smart App Control stops any
+      # unsigned one. SignPath signs a request's files only after an approver allows it, so they
+      # go in two: the app's executables with the uninstaller first, the installer made around
+      # them after. The project's default artifact configuration takes each one as it comes:
+      # <zip-file><pe-file path="*.exe" max-count="unbounded"><authenticode-sign/></pe-file></zip-file>
+      - name: Build the app's executables and uninstaller to sign
+        if: env.SIGN == 'true'
+        run: SIGN_STAGE=inner scripts/package-windows.sh ${{ matrix.app }}
+
+      - name: Upload the executables to sign
+        id: inner
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: withhuman-windows-inner-unsigned
+          path: dist/windows-sign/unsigned/
+          retention-days: 1
+
+      - name: Sign the executables
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: withhuman-viewer
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.inner.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist/windows-sign/signed
+
+      - name: Package the installer around them
+        if: env.SIGN == 'true'
+        env:
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
+        run: SIGN_STAGE=installer scripts/package-windows.sh ${{ matrix.app }}
+
+      - name: Name the installer
         run: |
-          scripts/package-windows.sh ${{ matrix.app }}
           cd dist
           installer=$(ls ./*_x64-setup.exe)
           installer=${installer#./}
@@ -397,12 +444,9 @@ jobs:
           fi
           echo "INSTALLER=$installer" >> "$GITHUB_ENV"
 
-      # Code-signed by SignPath (README's code signing policy) once the project is set up there:
-      # until the repository has the SIGNPATH_ORGANIZATION_ID variable these steps are skipped and
-      # the installer goes out unsigned, as before.
       - name: Upload the installer to sign
         id: unsigned
-        if: matrix.app == 'personal' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: env.SIGN == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: withhuman-windows-unsigned
@@ -410,7 +454,7 @@ jobs:
           retention-days: 1
 
       - name: Sign the installer
-        if: matrix.app == 'personal' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: env.SIGN == 'true'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -419,10 +463,11 @@ jobs:
           signing-policy-slug: release-signing
           github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
           wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: dist/signed
 
       - name: Sign the signed installer again for the updater
-        if: matrix.app == 'personal' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: env.SIGN == 'true'
         env:
           CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
           CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
@@ -432,7 +477,13 @@ jobs:
           rm -f "dist/$INSTALLER.sig"
           cargo packager signer sign "dist/$INSTALLER"
           test -f "dist/$INSTALLER.sig"
-          powershell -NoProfile -Command "(Get-AuthenticodeSignature 'dist/$INSTALLER').Status"
+
+      # What a user's computer gets, installed here: the installer, the app's executables and the
+      # uninstaller it writes, each with a valid signature.
+      - name: Check every executable is signed
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: ./scripts/windows/check-signed.ps1 "dist/$env:INSTALLER" "${{ matrix.app == 'personal' && 'WithHuman' || 'WithHuman Viewer' }}"
 
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@v2
