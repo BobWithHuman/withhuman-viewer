@@ -31,7 +31,7 @@ import { cn } from "@/utils/utils";
 import { send, type Shell, type ShellSession, useWithHuman } from "../bridge";
 import { ago } from "../flow/sessions";
 import { flowPath, PAGES } from "./app";
-import { DAYS, dayName, dayOf } from "./SessionSidebar";
+import { everyIn, type Folder, folders, SortMenu, useSessionSort } from "./folders";
 import { CompareView } from "../compare/CompareView";
 import { comparePath, useComparePicks } from "../compare/store";
 import { dayKey, dayLabel, folderOf, OverviewCharts } from "../viz/OverviewCharts";
@@ -56,12 +56,11 @@ export function SessionsLayout() {
   );
 }
 
-type Filter = "all" | "denied" | "review" | "outside";
+type Filter = "all" | "denied" | "review";
 const FILTERS: { id: Filter; label: string; test: (s: ShellSession) => boolean }[] = [
   { id: "all", get label() { return L("전체", "All"); }, test: () => true },
   { id: "denied", get label() { return L("차단", "Blocked"); }, test: (s) => s.denied > 0 },
   { id: "review", get label() { return L("확인", "Asked"); }, test: (s) => s.review > 0 },
-  { id: "outside", get label() { return L("외부 지시", "Outside instruction"); }, test: (s) => s.outside > 0 },
 ];
 
 /** Opens the engine's settings: a page here for the app's own engine, else the app's sheet. */
@@ -70,16 +69,11 @@ export function useOpenEngine(shell?: Shell) {
   return () => (shell?.own ? navigate(PAGES.engine) : send({ do: "settings" }));
 }
 
-/** ListComponent's swatch tile, toned by what the engine did in the session. */
+/** ListComponent's swatch tile, only when the engine stopped something in the session (차단 red,
+ * 확인 amber); else its slot is kept empty so the titles line up, as in the session list. */
 function Swatch({ s }: { s: ShellSession }) {
-  const [icon, tone] =
-    s.denied > 0
-      ? ["OctagonX", "bg-error-background text-error-foreground"]
-      : s.review > 0
-        ? ["CircleAlert", "bg-accent-amber text-accent-amber-foreground"]
-        : s.outside > 0
-          ? ["TriangleAlert", "bg-accent-amber text-accent-amber-foreground"]
-          : ["Workflow", "bg-muted text-muted-foreground"];
+  if (s.denied <= 0 && s.review <= 0) return <div className="h-8 w-8 shrink-0" aria-hidden="true" />;
+  const [icon, tone] = s.denied > 0 ? ["OctagonX", "bg-error-background text-error-foreground"] : ["CircleAlert", "bg-accent-amber text-accent-amber-foreground"];
   return (
     <div className={cn("flex items-center justify-center rounded-lg p-1.5", tone)}>
       <ForwardedIconComponent name={icon} aria-hidden="true" className="flex h-5 w-5 items-center justify-center" />
@@ -87,7 +81,7 @@ function Swatch({ s }: { s: ShellSession }) {
   );
 }
 
-function Counts({ s }: { s: ShellSession }) {
+function Counts({ s }: { s: { denied: number; review: number } }) {
   return (
     <>
       {s.denied > 0 && (
@@ -98,11 +92,6 @@ function Counts({ s }: { s: ShellSession }) {
       {s.review > 0 && (
         <Badge variant="secondaryStatic" size="tag" className="shrink-0 bg-accent-amber tabular-nums text-accent-amber-foreground">
           {L("확인", "Asked")} {s.review}
-        </Badge>
-      )}
-      {s.outside > 0 && (
-        <Badge variant="secondaryStatic" size="tag" className="shrink-0 bg-accent-indigo tabular-nums text-accent-indigo-foreground">
-          {L("외부 지시", "Outside")} {s.outside}
         </Badge>
       )}
     </>
@@ -167,6 +156,57 @@ function SessionCard({ s, grid, open }: { s: ShellSession; grid: boolean; open: 
         </span>
       </div>
     </Card>
+  );
+}
+
+const OPEN_KEY = "withhuman.pageFolders";
+const readOpen = (): Record<string, boolean> => {
+  try {
+    return JSON.parse(localStorage.getItem(OPEN_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+};
+
+/** A working folder of the list: its header (name, sessions, 차단 / 확인) folds its sessions and
+ * the folders inside it; open unless the person closed it, and always while searching. */
+function FolderSection({ f, grid, open, shown, toggle, all, depth = 0 }: { f: Folder; grid: boolean; open: (id: string) => void; shown: Record<string, boolean>; toggle: (key: string, now: boolean) => void; all: boolean; depth?: number }) {
+  const every = everyIn(f);
+  const sum = { denied: every.reduce((n, s) => n + s.denied, 0), review: every.reduce((n, s) => n + s.review, 0) };
+  const isOpen = all || (shown[f.key] ?? true);
+  return (
+    <section className={cn(depth === 0 ? "mt-4" : "mt-2 border-l pl-3")} aria-label={f.label} data-testid={`page-folder-${f.label}`}>
+      <button
+        type="button"
+        onClick={() => toggle(f.key, !isOpen)}
+        aria-expanded={isOpen}
+        className="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs hover:bg-muted"
+      >
+        <ForwardedIconComponent name="ChevronRight" className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform", isOpen && "rotate-90")} aria-hidden="true" />
+        <ForwardedIconComponent name={isOpen ? "FolderOpen" : "Folder"} className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="min-w-0 truncate font-medium text-foreground">{f.label}</span>
+        <span className="shrink-0 tabular-nums text-muted-foreground">
+          {L("세션", "Sessions")} {every.length}
+        </span>
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          <Counts s={sum} />
+        </span>
+      </button>
+      {isOpen && (
+        <>
+          {f.subs.map((x) => (
+            <FolderSection key={x.key} f={x} grid={grid} open={open} shown={shown} toggle={toggle} all={all} depth={depth + 1} />
+          ))}
+          {f.sessions.length > 0 && (
+            <div className={cn("pt-1", grid ? "grid grid-cols-1 gap-1 md:grid-cols-2 lg:grid-cols-3" : "flex flex-col gap-1")}>
+              {f.sessions.map((s) => (
+                <SessionCard key={s.id} s={s} grid={grid} open={open} />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -277,10 +317,17 @@ export function SessionsOverview() {
   );
   const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.id, found.filter(f.test).length])) as Record<Filter, number>, [found]);
   const list = useMemo(() => found.filter(FILTERS.find((f) => f.id === filter)!.test), [found, filter]);
-  const groups = useMemo(
-    () => DAYS.map((d) => [dayName(d), list.filter((s) => dayOf(s.at) === d)] as const).filter(([, l]) => l.length > 0),
-    [list],
-  );
+  const [sort] = useSessionSort();
+  const tree = useMemo(() => folders(list, sort), [list, sort]);
+  const [shown, setShown] = useState(readOpen);
+  const toggle = (key: string, now: boolean) =>
+    setShown((m) => {
+      const next = { ...m, [key]: now };
+      try {
+        localStorage.setItem(OPEN_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
   const none = sessions.length === 0;
   const resetAll = () => {
     setDay(null);
@@ -314,10 +361,8 @@ export function SessionsOverview() {
                   sessions={searched}
                   day={day}
                   folder={folder}
-                  outside={filter === "outside"}
                   pickDay={setDay}
                   pickFolder={setFolder}
-                  toggleOutside={() => setFilter(filter === "outside" ? "all" : "outside")}
                 />
                 <div className="flex pb-4" role="tablist" aria-label={L("판정", "Verdict")}>
                   {FILTERS.map((f) => (
@@ -355,6 +400,7 @@ export function SessionsOverview() {
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                     />
+                    <SortMenu className="mr-2 h-9 w-9 shrink-0" />
                     <div className="relative mr-2 flex h-fit rounded-lg border border-muted bg-muted">
                       <div
                         className={`absolute top-[2px] h-[32px] w-8 transform rounded-md bg-background shadow-md transition-transform duration-300 ${
@@ -433,22 +479,10 @@ export function SessionsOverview() {
                     )}
                   </div>
                 )}
-                {groups.length === 0 ? (
+                {tree.length === 0 ? (
                   <div className="pt-24 text-center text-sm text-secondary-foreground">{L("결과 없음", "No results")}</div>
                 ) : (
-                  groups.map(([day, l]) => (
-                    <section key={day} className="mt-4" aria-label={day}>
-                      <div className="flex items-center gap-2 px-1 pb-1 text-xs font-medium text-muted-foreground">
-                        <span>{day}</span>
-                        <span className="font-normal tabular-nums">{l.length}</span>
-                      </div>
-                      <div className={view === "grid" ? "grid grid-cols-1 gap-1 md:grid-cols-2 lg:grid-cols-3" : "flex flex-col gap-1"}>
-                        {l.map((s) => (
-                          <SessionCard key={s.id} s={s} grid={view === "grid"} open={open} />
-                        ))}
-                      </div>
-                    </section>
-                  ))
+                  tree.map((f) => <FolderSection key={f.key} f={f} grid={view === "grid"} open={open} shown={shown} toggle={toggle} all={!!k} />)
                 )}
               </>
             )}

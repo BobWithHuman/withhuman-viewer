@@ -1,5 +1,5 @@
 // Opened on its own, only the demo session has steps. For the compare view's demo, any other
-// listed session gets a record made up from its counts (calls, denied, review, outside): a few
+// listed session gets a record made up from its counts (calls, denied, review, told): a few
 // turns of tool calls, the flagged ones where a tool result told them.
 
 import type { RecordData, ShellSession, Step, Verdict } from "../types";
@@ -22,7 +22,7 @@ export function synthRecord(s: ShellSession): RecordData {
   const causes: [string, string][] = [];
   let denied = Math.min(s.denied, calls);
   let review = Math.min(s.review, calls - denied);
-  let outside = Math.min(s.outside, 2);
+  let outside = Math.min(s.told, 2);
   let t0 = s.at - calls * 40_000;
   let n = 0;
   let made = 0;

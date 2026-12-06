@@ -11,8 +11,7 @@ import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import ShadTooltip from "@/components/common/shadTooltipComponent";
 import { AgentIcon, agentName } from "./agent-icon";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   Sidebar,
@@ -37,6 +36,7 @@ import { cn } from "@/utils/utils";
 import { type ShellSession, send, useWithHuman } from "../bridge";
 import { comparePath, useComparePicks } from "../compare/store";
 import { flowPath } from "./app";
+import { everyIn, type Folder, folders, placeOf, SortMenu, useSessionSort } from "./folders";
 
 export const DAYS = ["오늘", "어제", "이번 주", "이전"] as const;
 /** A day group's name, said in the language now (the groups are keyed in Korean). */
@@ -57,9 +57,6 @@ function ago(at: number) {
   if (min < 60 * 24) return L(`${Math.round(min / 60)}시간 전`, `${Math.round(min / 60)} h ago`);
   return L(`${Math.round(min / 60 / 24)}일 전`, `${Math.round(min / 60 / 24)} d ago`);
 }
-
-/** Where a session ran, as the list says it: the folder's last two parts (`~` for home). */
-const placeOf = (s: ShellSession) => s.place || s.folder || "";
 
 /** The session opened from the list: the canvas moves to its flow the way Langflow's own
  * navigation does; the mock's `GET flows/<id>` asks the app for it. */
@@ -129,7 +126,7 @@ function SessionRow({ s, active, open, here, agents, places }: { s: ShellSession
     <span className="flex flex-col gap-0.5">
       {s.agent && <span className="font-medium">{agentName(s.agent)}</span>}
       {s.folder && <span className="font-medium">{s.folder}</span>}
-      <span className="tabular-nums">{L("호출", "Calls")} {s.calls} · {L("외부", "outside")} {s.outside} · {ago(s.at)}</span>
+      <span className="tabular-nums">{L("호출", "Calls")} {s.calls} · {ago(s.at)}</span>
     </span>
   );
   return (
@@ -176,51 +173,6 @@ function SessionRow({ s, active, open, here, agents, places }: { s: ShellSession
   );
 }
 
-/** A working folder of the list: its sessions, newest first, and the folders inside it (one level). */
-type Folder = { key: string; label: string; at: number; sessions: ShellSession[]; subs: Folder[] };
-
-/** How the list is ordered: what the engine refused first (then asked, then the rest), or newest. */
-export type SessionSort = "blocked" | "recent";
-const SORT_KEY = "withhuman.sessionSort";
-const readSort = (): SessionSort => (localStorage.getItem(SORT_KEY) === "recent" ? "recent" : "blocked");
-const band = (denied: number, review: number) => (denied > 0 ? 0 : review > 0 ? 1 : 2);
-const folderBand = (f: Folder): number =>
-  Math.min(band(f.sessions.reduce((n, s) => n + s.denied, 0), f.sessions.reduce((n, s) => n + s.review, 0)), ...f.subs.map(folderBand));
-
-const trimDir = (p: string) => p.replace(/[\\/]+$/, "");
-const inside = (child: string, parent: string) => child.length > parent.length && child.startsWith(parent) && /[\\/]/.test(child[parent.length]);
-
-/** The sessions by working folder; a folder inside another listed one goes under its outermost. */
-function folders(list: ShellSession[], sort: SessionSort): Folder[] {
-  const by = new Map<string, Folder>();
-  for (const s of list) {
-    const key = trimDir(s.cwd ?? "");
-    const f = by.get(key) ?? { key, label: placeOf(s) || L("기타", "Other"), at: 0, sessions: [], subs: [] };
-    f.sessions.push(s);
-    f.at = Math.max(f.at, s.at);
-    by.set(key, f);
-  }
-  const all = [...by.values()];
-  const top: Folder[] = [];
-  for (const f of all) {
-    const outer = f.key ? all.filter((p) => p.key && inside(f.key, p.key)).sort((x, y) => x.key.length - y.key.length)[0] : undefined;
-    if (outer) {
-      f.label = f.key.slice(outer.key.length + 1);
-      outer.subs.push(f);
-    }
-    else top.push(f);
-  }
-  const blocked = sort === "blocked";
-  const bySession = (x: ShellSession, y: ShellSession) => (blocked ? band(x.denied, x.review) - band(y.denied, y.review) : 0) || y.at - x.at;
-  const byFolder = (x: Folder, y: Folder) => (blocked ? folderBand(x) - folderBand(y) : 0) || y.at - x.at;
-  for (const f of all) {
-    f.sessions.sort(bySession);
-    f.at = Math.max(f.at, ...f.subs.map((x) => x.at));
-  }
-  for (const f of all) f.subs.sort(byFolder);
-  return top.sort(byFolder);
-}
-
 const OPEN_KEY = "withhuman.sessionFolders";
 const readOpen = (): Record<string, boolean> => {
   try {
@@ -233,7 +185,7 @@ const readOpen = (): Record<string, boolean> => {
 /** A folder's row: opens to its sessions (and the folders inside it). Starts open when it holds
  * the session on the canvas; what the person opened or closed is remembered. */
 function FolderRow({ f, active, open, agents, shown, toggle, all }: { f: Folder; active: string; open: (id: string) => void; agents: boolean; shown: Record<string, boolean>; toggle: (key: string, now: boolean) => void; all: boolean }) {
-  const every = [...f.sessions, ...f.subs.flatMap((x) => x.sessions)];
+  const every = everyIn(f);
   const denied = every.reduce((n, s) => n + s.denied, 0);
   const review = every.reduce((n, s) => n + s.review, 0);
   const holds = every.some((s) => s.id === active);
@@ -303,11 +255,7 @@ export function SessionSidebar() {
     () => sessions.filter((s) => !k || s.title.toLowerCase().includes(k) || !!s.folder?.toLowerCase().includes(k)),
     [sessions, k],
   );
-  const [sort, setSortState] = useState(readSort);
-  const setSort = (v: SessionSort) => {
-    localStorage.setItem(SORT_KEY, v);
-    setSortState(v);
-  };
+  const [sort] = useSessionSort();
   const tree = useMemo(() => folders(list, sort), [list, sort]);
   const [shown, setShown] = useState(readOpen);
   const toggle = (key: string, now: boolean) =>
@@ -350,23 +298,7 @@ export function SessionSidebar() {
                 </div>
               )}
             </div>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="iconMd" className="shrink-0" aria-label={L("정렬", "Sort")} data-testid="session-sort">
-                  <ForwardedIconComponent name="ArrowUpDown" className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[8rem]">
-                <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as SessionSort)}>
-                  <DropdownMenuRadioItem value="blocked" data-testid="session-sort-blocked">
-                    {L("차단 먼저", "Blocked first")}
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="recent" data-testid="session-sort-recent">
-                    {L("최근 순", "Newest first")}
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <SortMenu />
           </SidebarHeader>
           <SidebarContent segmentedSidebar className="gutter-stable flex-1 group-data-[collapsible=icon]:hidden">
             {list.length > 0 ? (

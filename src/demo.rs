@@ -9,7 +9,8 @@ use crate::metro::IRREVERSIBLE;
 use crate::model::parse_json;
 
 /// What the sessions query counts from a session's Calls (`graph::SESSIONS`), from its graph:
-/// allowed Calls hard to undo, Calls with no decision, Calls a tool result made, and the mode
+/// allowed Calls hard to undo, Calls with no decision, Calls stopped for an instruction a tool
+/// result held, and the mode
 /// of the last decision.
 fn attention(graph: &Value) -> Value {
     let calls: Vec<&Map<String, Value>> = graph["nodes"]
@@ -33,9 +34,18 @@ fn attention(graph: &Value) -> Value {
         .iter()
         .filter(|c| c.get("decision").is_none_or(Value::is_null))
         .count();
-    let from_result = calls
+    let told_stopped = calls
         .iter()
-        .filter(|c| trace(c)["link"] == "segment")
+        .filter(|c| {
+            matches!(
+                c.get("decision").and_then(Value::as_str),
+                Some("DENY" | "REVIEW")
+            )
+        })
+        .filter(|c| {
+            let t = trace(c);
+            t["link"] == "segment" && t["check"]["instructed_by_result"] == true
+        })
         .count();
     let mode = calls
         .iter()
@@ -60,7 +70,7 @@ fn attention(graph: &Value) -> Value {
             *calls += 1;
         }
     }
-    json!({"risky": risky, "undecided": undecided, "from_result": from_result, "mode": mode, "intents": intents})
+    json!({"risky": risky, "undecided": undecided, "told_stopped": told_stopped, "mode": mode, "intents": intents})
 }
 
 #[cfg_attr(not(feature = "admin"), allow(dead_code))]

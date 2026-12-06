@@ -28,9 +28,10 @@ pub struct Session {
     /// gone around.
     #[cfg_attr(not(feature = "admin"), allow(dead_code))]
     pub undecided: i64,
-    /// Calls a tool result made the agent take, rather than the user's request.
-    #[cfg_attr(not(feature = "admin"), allow(dead_code))]
-    pub from_result: i64,
+    /// Calls stopped (차단·확인) for following an instruction in a tool result: traced to a
+    /// result and judged told by it (`check.instructed_by_result`).
+    #[cfg_attr(feature = "admin", allow(dead_code))]
+    pub told_stopped: i64,
     /// The agent it ran in, as the Collector marked it (`codex`, `cursor`, ...); none for Claude
     /// Code, which has Hook routes of its own.
     #[serde(default)]
@@ -113,6 +114,7 @@ impl Session {
 
     /// The working folder's last two parts (`parent/name`), the home folder said as `~`, so
     /// folders of one project read alike in the session list.
+    #[cfg_attr(feature = "admin", allow(dead_code))]
     pub fn place(&self) -> String {
         let cwd = self.cwd.as_deref().unwrap_or("");
         let parts = |p: &str| -> Vec<String> {

@@ -1,12 +1,12 @@
 // The sessions overview's charts, above the list: calls per day stacked by what the engine
-// decided (allowed / 확인 / 차단), the calls by folder, and the share of calls a tool result told
-// (외부 지시). Drawn from `shell.sessions` (each session's counts, on the day of its last
-// activity). Hover shows the numbers (Langflow's tooltip); a day or a folder pressed filters the
-// list, pressed again lets it go; the ring toggles the 외부 지시 tab.
+// decided (allowed / 확인 / 차단), the folders where the engine stopped something (차단 + 확인), and
+// of the stopped Calls those that followed an instruction in a tool result (외부 지시). Drawn from
+// `shell.sessions` (each session's counts, on the day of its last activity). The numbers are on
+// the charts themselves (no floating box: it was cut at the window's top); hovering a day shows
+// its 차단 / 확인 beside its bar. A day or a folder pressed filters the list, pressed again lets it go.
 
 import { L } from "../i18n/lang";
 import { type ReactNode, useMemo } from "react";
-import ShadTooltip from "@/components/common/shadTooltipComponent";
 import { cn } from "@/utils/utils";
 import type { ShellSession } from "../bridge";
 import { C } from "./colors";
@@ -42,30 +42,6 @@ const SEGMENTS = [
   { key: "allow", get label() { return L("허용", "Allowed"); }, color: C.allow },
 ] as const;
 
-function Tip({ title, t }: { title: string; t: Split }) {
-  return (
-    <span className="flex min-w-[7rem] flex-col gap-1 tabular-nums">
-      <span className="flex justify-between gap-3 font-semibold">
-        <span>{title}</span>
-        <span>{L("세션", "Sessions")} {t.sessions}</span>
-      </span>
-      {SEGMENTS.map((g) => (
-        <span key={g.key} className="flex items-center justify-between gap-3">
-          <span className="flex items-center gap-1.5">
-            <i className="h-2 w-2 rounded-[2px]" style={{ background: g.color }} />
-            {g.label}
-          </span>
-          <span>{t[g.key]}</span>
-        </span>
-      ))}
-      <span className="flex justify-between gap-3 border-t border-current/20 pt-1">
-        <span>{L("호출", "Calls")}</span>
-        <span>{t.calls}</span>
-      </span>
-    </span>
-  );
-}
-
 function Legend() {
   return (
     <span className="flex items-center gap-2.5 text-xxs text-muted-foreground">
@@ -89,7 +65,8 @@ const Panel = ({ label, right, children, className }: { label: string; right?: R
   </section>
 );
 
-/** Calls per day, stacked from the baseline: 차단 at the top of each bar so it reads first. */
+/** Calls per day, stacked from the baseline: 차단 at the top of each bar so it reads first. Each
+ * day's total stands over its bar; hovered, its 차단 / 확인 over that. */
 function Days({ sessions, all, day, pickDay }: { sessions: ShellSession[]; all: ShellSession[]; day: string | null; pickDay: (d: string | null) => void }) {
   const days = useMemo(() => {
     const today = new Date();
@@ -109,43 +86,47 @@ function Days({ sessions, all, day, pickDay }: { sessions: ShellSession[]; all: 
   const every = days.length > 16 ? 7 : days.length > 10 ? 3 : 1;
   return (
     <Panel label={L("일별 호출", "Calls by day")} right={<Legend />} className="flex-[2.2]">
-      <div className="relative flex h-[112px] items-end gap-[3px]" role="list" data-testid="chart-days">
-        <span className="pointer-events-none absolute left-0 top-0 text-xxs tabular-nums text-muted-foreground">{max}</span>
-        <i className="pointer-events-none absolute inset-x-0 top-[7px] border-t border-dashed border-border" aria-hidden="true" />
+      <div className="flex h-[112px] items-end gap-[3px]" role="list" data-testid="chart-days">
         {days.map(({ k, t }) => {
           const on = day === k;
           const dim = day !== null && !on;
           return (
-            <ShadTooltip key={k} content={<Tip title={dayLabel(k)} t={t} />} side="top" delayDuration={0} styleClasses="z-50">
-              <button
-                type="button"
-                role="listitem"
-                aria-label={`${dayLabel(k)} ${L("호출", "calls")} ${t.calls}`}
-                aria-pressed={on}
-                disabled={t.calls === 0}
-                data-testid={`chart-day-${k}`}
-                onClick={() => pickDay(on ? null : k)}
-                className={cn(
-                  "group relative flex h-full min-w-0 flex-1 flex-col justify-end rounded-[4px] pt-3 transition-opacity",
-                  t.calls > 0 && "cursor-pointer hover:bg-muted",
-                  dim && "opacity-35",
-                )}
-              >
-                <span className="flex w-full flex-col-reverse gap-[2px] px-[18%]" style={{ height: `${(t.calls / max) * 100}%` }}>
-                  {[...SEGMENTS].reverse().map((g) =>
-                    t[g.key] > 0 ? (
-                      <i
-                        key={g.key}
-                        className="w-full first:rounded-b-[2px] last:rounded-t-[4px]"
-                        style={{ flexGrow: t[g.key], flexBasis: 0, minHeight: 2, background: g.color }}
-                      />
-                    ) : null,
-                  )}
+            <button
+              key={k}
+              type="button"
+              role="listitem"
+              aria-label={`${dayLabel(k)} ${L("호출", "calls")} ${t.calls} · ${L("차단", "blocked")} ${t.deny} · ${L("확인", "asked")} ${t.review}`}
+              aria-pressed={on}
+              disabled={t.calls === 0}
+              data-testid={`chart-day-${k}`}
+              onClick={() => pickDay(on ? null : k)}
+              className={cn(
+                "group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-[4px] transition-opacity",
+                t.calls > 0 && "cursor-pointer hover:bg-muted",
+                dim && "opacity-35",
+              )}
+            >
+              {t.calls > 0 && (
+                <span className="pointer-events-none flex flex-col items-center whitespace-nowrap text-[9px] font-medium leading-[11px] tabular-nums">
+                  {t.deny > 0 && <span className="hidden group-hover:block group-focus-visible:block" style={{ color: C.deny }}>{t.deny}</span>}
+                  {t.review > 0 && <span className="hidden group-hover:block group-focus-visible:block" style={{ color: C.review }}>{t.review}</span>}
+                  <span className={cn("text-muted-foreground", (on || t.deny + t.review > 0) && "text-foreground")}>{t.calls}</span>
                 </span>
-                {t.calls === 0 && <i className="mx-[18%] h-[2px] rounded-full" style={{ background: C.track }} />}
-                {on && <i className="absolute inset-0 rounded-[4px] ring-1 ring-foreground/60" aria-hidden="true" />}
-              </button>
-            </ShadTooltip>
+              )}
+              <span className="flex w-full flex-col-reverse gap-[2px] px-[18%] pt-[2px]" style={{ height: t.calls ? `${Math.max(3, (t.calls / max) * 78)}px` : 0 }}>
+                {[...SEGMENTS].reverse().map((g) =>
+                  t[g.key] > 0 ? (
+                    <i
+                      key={g.key}
+                      className="w-full first:rounded-b-[2px] last:rounded-t-[4px]"
+                      style={{ flexGrow: t[g.key], flexBasis: 0, minHeight: 2, background: g.color }}
+                    />
+                  ) : null,
+                )}
+              </span>
+              {t.calls === 0 && <i className="mx-[18%] h-[2px] w-[64%] rounded-full" style={{ background: C.track }} />}
+              {on && <i className="absolute inset-0 rounded-[4px] ring-1 ring-foreground/60" aria-hidden="true" />}
+            </button>
           );
         })}
       </div>
@@ -160,7 +141,10 @@ function Days({ sessions, all, day, pickDay }: { sessions: ShellSession[]; all: 
   );
 }
 
-/** Calls by folder: one stacked bar per folder, the biggest first. */
+const STOPS = SEGMENTS.filter((g) => g.key !== "allow");
+
+/** The folders where the engine stopped something: one bar of 차단 + 확인 per folder, the most
+ * first, its calls after; the folders with none are counted (+N). */
 function Folders({ sessions, folder, pickFolder }: { sessions: ShellSession[]; folder: string | null; pickFolder: (f: string | null) => void }) {
   const rows = useMemo(() => {
     const by = new Map<string, Split>();
@@ -170,48 +154,66 @@ function Folders({ sessions, folder, pickFolder }: { sessions: ShellSession[]; f
       add(t, s);
       by.set(f, t);
     }
-    const all = [...by.entries()].sort((a, b) => b[1].calls - a[1].calls);
-    const top = all.slice(0, TOP_FOLDERS);
-    // The picked folder stays in sight even when it is not among the biggest.
+    const stopped = (t: Split) => t.deny + t.review;
+    const all = [...by.entries()].sort((a, b) => stopped(b[1]) - stopped(a[1]) || b[1].deny - a[1].deny || b[1].calls - a[1].calls);
+    const any = all.filter(([, t]) => stopped(t) > 0);
+    const top = any.slice(0, TOP_FOLDERS);
+    // The picked folder stays in sight even when it is not among those shown.
     if (folder && !top.some(([f]) => f === folder)) {
       const it = all.find(([f]) => f === folder);
-      if (it) top[top.length - 1] = it;
+      if (it && top.length < TOP_FOLDERS) top.push(it);
+      else if (it) top[top.length - 1] = it;
     }
     return { top, more: all.length - top.length };
   }, [sessions, folder]);
-  const max = Math.max(1, ...rows.top.map(([, t]) => t.calls));
+  const max = Math.max(1, ...rows.top.map(([, t]) => t.deny + t.review));
   return (
-    <Panel label={L("폴더별 호출", "Calls by folder")} right={rows.more > 0 ? <span className="text-xxs tabular-nums">+{rows.more}</span> : undefined} className="flex-[1.5]">
+    <Panel
+      label={L("폴더별 차단·확인", "Stopped by folder")}
+      right={rows.more > 0 ? <span className="text-xxs tabular-nums" data-testid="chart-folders-more">+{rows.more}</span> : undefined}
+      className="flex-[1.5]"
+    >
       <div className="flex flex-col gap-[3px]" role="list" data-testid="chart-folders">
+        {rows.top.length === 0 && <span className="px-1 text-lg font-semibold tabular-nums text-muted-foreground">0</span>}
         {rows.top.map(([f, t]) => {
           const on = folder === f;
           const dim = folder !== null && !on;
+          const stopped = t.deny + t.review;
           return (
-            <ShadTooltip key={f} content={<Tip title={f} t={t} />} side="top" delayDuration={0} styleClasses="z-50">
-              <button
-                type="button"
-                role="listitem"
-                aria-pressed={on}
-                aria-label={`${f} ${L("호출", "calls")} ${t.calls}`}
-                data-testid={`chart-folder-${f}`}
-                onClick={() => pickFolder(on ? null : f)}
-                className={cn(
-                  "grid h-[17px] grid-cols-[minmax(0,7.5rem)_1fr_2rem] items-center gap-2 rounded-[4px] px-1 text-xxs transition-opacity hover:bg-muted",
-                  dim && "opacity-35",
-                  on && "bg-muted",
-                )}
-              >
-                <span className={cn("truncate text-left", on ? "font-semibold text-foreground" : "text-muted-foreground")}>{f}</span>
-                <span className="flex h-[9px] gap-[2px]" style={{ width: `${(t.calls / max) * 100}%` }}>
-                  {SEGMENTS.map((g) =>
+            <button
+              key={f}
+              type="button"
+              role="listitem"
+              aria-pressed={on}
+              aria-label={`${f} ${L("차단", "blocked")} ${t.deny} · ${L("확인", "asked")} ${t.review} · ${L("허용", "allowed")} ${t.allow} · ${L("호출", "calls")} ${t.calls}`}
+              data-testid={`chart-folder-${f}`}
+              onClick={() => pickFolder(on ? null : f)}
+              className={cn(
+                "grid h-[17px] grid-cols-[minmax(0,7.5rem)_1fr_auto] items-center gap-2 rounded-[4px] px-1 text-xxs transition-opacity hover:bg-muted",
+                dim && "opacity-35",
+                on && "bg-muted",
+              )}
+            >
+              <span className={cn("truncate text-left", on ? "font-semibold text-foreground" : "text-muted-foreground")}>{f}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="flex h-[9px] gap-[2px]" style={{ width: `${(stopped / max) * 70}%` }}>
+                  {STOPS.map((g) =>
                     t[g.key] > 0 ? (
                       <i key={g.key} className="h-full first:rounded-l-[2px] last:rounded-r-[4px]" style={{ flexGrow: t[g.key], flexBasis: 0, minWidth: 2, background: g.color }} />
                     ) : null,
                   )}
                 </span>
-                <span className="text-right tabular-nums text-muted-foreground">{t.calls}</span>
-              </button>
-            </ShadTooltip>
+                {STOPS.map((g) =>
+                  t[g.key] > 0 ? (
+                    <span key={g.key} className="shrink-0 font-medium tabular-nums" style={{ color: g.color }}>{t[g.key]}</span>
+                  ) : null,
+                )}
+              </span>
+              <span className="text-right tabular-nums">
+                <span className="font-semibold text-foreground">{stopped}</span>
+                <span className="text-muted-foreground">/{t.calls}</span>
+              </span>
+            </button>
           );
         })}
       </div>
@@ -219,24 +221,22 @@ function Folders({ sessions, folder, pickFolder }: { sessions: ShellSession[]; f
   );
 }
 
-/** The share of calls a tool result told, as a ring; pressed, the list shows those sessions. */
-function Outside({ sessions, on, toggle }: { sessions: ShellSession[]; on: boolean; toggle: () => void }) {
-  const calls = sessions.reduce((n, s) => n + s.calls, 0);
-  const out = sessions.reduce((n, s) => n + Math.min(s.outside, s.calls), 0);
-  const with_ = sessions.filter((s) => s.outside > 0).length;
-  const share = calls ? out / calls : 0;
+/** Of the Calls the engine stopped (차단 + 확인), those that followed an instruction in a tool
+ * result, as a ring; and the sessions with any. */
+function Outside({ sessions }: { sessions: ShellSession[] }) {
+  const stopped = sessions.reduce((n, s) => n + Math.min(s.denied + s.review, s.calls), 0);
+  const told = sessions.reduce((n, s) => n + Math.min(s.told, s.denied + s.review), 0);
+  const with_ = sessions.filter((s) => s.told > 0).length;
+  const share = stopped ? told / stopped : 0;
   const R = 26;
   const CIRC = 2 * Math.PI * R;
   return (
     <Panel label={L("외부 지시", "Outside instruction")} className="flex-[1]">
-      {/* No tooltip: it said again what the card shows, over the chart beside it. */}
-      <button
-        type="button"
-        aria-pressed={on}
-        aria-label={`${L("외부 지시", "Outside instruction")} ${Math.round(share * 100)}%`}
+      <div
+        role="img"
+        aria-label={`${L("외부 지시", "Outside instruction")} ${told} / ${stopped} ${L("차단·확인", "stopped")} · ${L("세션", "sessions")} ${with_}`}
         data-testid="chart-outside"
-        onClick={toggle}
-        className={cn("flex items-center gap-3 rounded-md p-1 transition-colors hover:bg-muted/40", on && "ring-2 ring-[#4f46e5]/45")}
+        className="flex items-center gap-3 p-1"
       >
         <svg width="68" height="68" viewBox="0 0 68 68" aria-hidden="true" className="shrink-0">
           <circle cx="34" cy="34" r={R} fill="none" stroke={C.track} strokeWidth="8" />
@@ -258,28 +258,26 @@ function Outside({ sessions, on, toggle }: { sessions: ShellSession[]; on: boole
         </svg>
         <span className="flex flex-col items-start gap-0.5 text-xs tabular-nums text-muted-foreground">
           <span className="text-lg font-semibold text-foreground">
-            {out}
-            <span className="text-xs font-normal text-muted-foreground"> / {calls} {L("호출", "calls")}</span>
+            {told}
+            <span className="text-xs font-normal text-muted-foreground"> / {stopped} {L("차단·확인", "stopped")}</span>
           </span>
           <span>
-            {L("세션", "Sessions")} {with_} / {sessions.length}
+            {L("세션", "Sessions")} {with_}
           </span>
         </span>
-      </button>
+      </div>
     </Panel>
   );
 }
 
 export function OverviewCharts({
-  sessions, day, folder, outside, pickDay, pickFolder, toggleOutside,
+  sessions, day, folder, pickDay, pickFolder,
 }: {
   sessions: ShellSession[];
   day: string | null;
   folder: string | null;
-  outside: boolean;
   pickDay: (d: string | null) => void;
   pickFolder: (f: string | null) => void;
-  toggleOutside: () => void;
 }) {
   // Each chart counts the sessions the other filters leave, so its own pick stays visible.
   const forDays = useMemo(() => (folder ? sessions.filter((s) => folderOf(s) === folder) : sessions), [sessions, folder]);
@@ -289,7 +287,7 @@ export function OverviewCharts({
     <div className="mb-4 flex flex-col gap-2 lg:flex-row" data-testid="overview-charts">
       <Days sessions={forDays} all={sessions} day={day} pickDay={pickDay} />
       <Folders sessions={forFolders} folder={folder} pickFolder={pickFolder} />
-      <Outside sessions={forRing} on={outside} toggle={toggleOutside} />
+      <Outside sessions={forRing} />
     </div>
   );
 }

@@ -37,7 +37,7 @@ export function sessions(): ShellSession[] {
   // Opened on a session the frame does not list (the security team's app has no frame).
   // (Not the app's empty frame: id "" when there is no session at all.)
   if (rec && rec.session.id && !list.some((s) => s.id === rec.session.id))
-    list.push({ id: rec.session.id, title: rec.session.title, folder: rec.session.folder, at: Date.now(), calls: 0, denied: 0, review: 0, outside: 0 });
+    list.push({ id: rec.session.id, title: rec.session.title, folder: rec.session.folder, at: Date.now(), calls: 0, denied: 0, review: 0, told: 0 });
   return list.sort((a, b) => b.at - a.at);
 }
 

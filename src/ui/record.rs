@@ -1288,7 +1288,8 @@ fn demo_row(c: &Value, now: i64) -> Value {
     json!({
         "id": c["session"]["id"], "title": c["session"]["title"], "folder": c["session"]["folder"],
         "at": at, "calls": calls.len(), "denied": count("deny"), "review": count("review") + count("rejected"),
-        "outside": calls.iter().filter(|s| s["catch"].is_object()).count(), "live": false,
+        "told": calls.iter().filter(|s| s["catch"].is_object() && matches!(s["verdict"].as_str(), Some("deny" | "review" | "rejected"))).count(),
+        "live": false,
     })
 }
 
@@ -1322,7 +1323,7 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
                             "calls": s.calls,
                             "denied": s.denied,
                             "review": s.reviewed,
-                            "outside": s.from_result,
+                            "told": s.told_stopped,
                             "live": now - at < LIVE_MS,
                         })
                     })

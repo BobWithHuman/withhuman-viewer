@@ -33,7 +33,9 @@ RETURN s.session_id AS id, s.version AS version, s.created_at AS created_at,
        COUNT { (s)-[:CONTAINS]->(c:Call) WHERE c.decision IS NULL } AS undecided,
        COUNT { (s)-[:CONTAINS]->(c:Call) WHERE c.decision = 'ALLOW' AND c.trace_json =~ $irreversible }
          AS risky,
-       COUNT { (s)-[:CONTAINS]->(c:Call) WHERE c.trace_json CONTAINS '"link":"segment"' } AS from_result,
+       COUNT { (s)-[:CONTAINS]->(c:Call) WHERE c.decision IN ['DENY', 'REVIEW']
+               AND c.trace_json CONTAINS '"link":"segment"'
+               AND c.trace_json CONTAINS '"instructed_by_result":true' } AS told_stopped,
        COLLECT { MATCH (s)-[:CONTAINS]->(c:Call) WHERE c.decision_mode IS NOT NULL
                  RETURN c.decision_mode ORDER BY c.decided_at DESC LIMIT 1 }[0] AS mode,
        COLLECT { MATCH (s)-[:CONTAINS]->(r:Request) RETURN r.payload_json ORDER BY r.order LIMIT 1 }[0]
