@@ -76,7 +76,8 @@ jobs:
             if ($e) { $e | Select-Object DisplayName,DisplayVersion,Publisher,UninstallString,InstallLocation | Format-List | Out-String }
             else { "no Apps entry" }
             Get-ChildItem "$env:LOCALAPPDATA\WithHuman" -ErrorAction SilentlyContinue | Select-Object Name,Length | Out-String
-            winget list --id BobWithHuman.WithHuman --disable-interactivity --accept-source-agreements
+            winget list --name WithHuman --source winget --disable-interactivity --accept-source-agreements
+            winget list --name WithHuman --disable-interactivity --accept-source-agreements
             } | Out-Host
           }
           '@ | Set-Content "$env:RUNNER_TEMP\helpers.ps1"
@@ -112,8 +113,10 @@ jobs:
           foreach ($f in 'withhuman-viewer.exe','withhuman-local.exe','uninstall.exe') { if (-not (Test-Path "$env:LOCALAPPDATA\WithHuman\$f")) { "missing $f"; exit 1 } }
           Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Filter 'WithHuman*' -ErrorAction SilentlyContinue | Select-Object Name | Out-String
           Get-Process | Where-Object { $_.ProcessName -match 'withhuman' } | Select-Object Id,ProcessName | Out-String
-          $out = winget list --id BobWithHuman.WithHuman --disable-interactivity --accept-source-agreements | Out-String
+          $out = winget list --name WithHuman --disable-interactivity --accept-source-agreements | Out-String
           $out
+          if ($out -notmatch 'WithHuman\s+\S+\s+1\.0\.7') { "winget list does not show WithHuman 1.0.7"; exit 1 }
+          exit 0
       - name: Uninstall with winget
         timeout-minutes: 6
         run: |
