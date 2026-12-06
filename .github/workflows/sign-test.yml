@@ -1,0 +1,101 @@
+# Temporary: the signed Windows path with a self-signed test certificate standing in for SignPath.
+# Removed before merging.
+name: Sign test
+on:
+  push:
+    branches: [chore/sign-inner-binaries]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: personal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-packager@0.11.8
+
+      - name: Make a test certificate trusted here
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=WithHuman Test Signing' -CertStoreLocation Cert:\CurrentUser\My
+          $cer = Join-Path $env:RUNNER_TEMP 'test.cer'
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          "THUMB=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+
+      - name: Build the app's executables and uninstaller to sign
+        run: SIGN_STAGE=inner scripts/package-windows.sh personal
+
+      - name: Sign them (in place of SignPath)
+        shell: pwsh
+        run: |
+          $cert = Get-Item "Cert:\CurrentUser\My\$env:THUMB"
+          New-Item -ItemType Directory -Force dist/windows-sign/signed | Out-Null
+          Get-ChildItem dist/windows-sign/unsigned | ForEach-Object {
+            $out = Join-Path dist/windows-sign/signed $_.Name
+            Copy-Item $_.FullName $out
+            Set-AuthenticodeSignature -FilePath $out -Certificate $cert -HashAlgorithm SHA256 | Format-Table -AutoSize
+          }
+
+      - name: Package the installer around them
+        env:
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
+        run: SIGN_STAGE=installer scripts/package-windows.sh personal
+
+      - name: Name the installer
+        run: |
+          cd dist
+          installer=$(ls ./*_x64-setup.exe)
+          installer=${installer#./}
+          test -f "$installer.sig"
+          mv "$installer" WithHuman-Personal-Windows.exe
+          mv "$installer.sig" WithHuman-Personal-Windows.exe.sig
+          echo "INSTALLER=WithHuman-Personal-Windows.exe" >> "$GITHUB_ENV"
+
+      - name: Sign the installer (in place of SignPath)
+        shell: pwsh
+        run: |
+          $cert = Get-Item "Cert:\CurrentUser\My\$env:THUMB"
+          Set-AuthenticodeSignature -FilePath "dist/$env:INSTALLER" -Certificate $cert -HashAlgorithm SHA256 | Format-Table -AutoSize
+
+      - name: Sign the signed installer again for the updater
+        env:
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
+        run: |
+          rm -f "dist/$INSTALLER.sig"
+          cargo packager signer sign "dist/$INSTALLER"
+          test -f "dist/$INSTALLER.sig"
+
+      - name: Check every executable is signed
+        shell: pwsh
+        run: ./scripts/windows/check-signed.ps1 "dist/$env:INSTALLER" "WithHuman"
+
+      - name: What 7-Zip unpacks
+        if: always()
+        shell: pwsh
+        run: |
+          7z x -y -odist/x "dist/$env:INSTALLER" | Out-Null
+          Get-ChildItem dist/x -Recurse -Include *.exe, *.dll | ForEach-Object {
+            "{0,-14} {1}" -f (Get-AuthenticodeSignature $_.FullName).Status, $_.FullName }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sign-test
+          path: |
+            dist/WithHuman-Personal-Windows.exe
+            dist/windows-sign/
+          retention-days: 3
