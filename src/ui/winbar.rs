@@ -33,11 +33,19 @@ pub const HEAD: &str = r#"<style>
           position: fixed; top: 0; left: 0; right: 0; height: var(--wb-h); z-index: 1000;
           display: flex; align-items: center; pointer-events: none; color: var(--wb-fg);
           font-size: 13px; }
-/* The personal app's 기록 is its frame: the bar takes the frame's light or dark. */
-:root[data-frame="dark"] body:not(:has(.topbar, .titlebar)) .winbar {
-  --wb-fg: #e4e7ec; --wb-pop: #23272e; --wb-line: #363c46; --wb-hover: rgba(255,255,255,.09); }
-:root[data-frame="light"] body:not(:has(.topbar, .titlebar)) .winbar {
+/* The dark app top bar (Home, Hooks, Compare, admin): always light text over --af-bar. */
+body:has(.topbar) .winbar {
+  --wb-fg: var(--af-text); --wb-pop: #23272e; --wb-line: #363c46; --wb-hover: rgba(255,255,255,.09); }
+/* The personal app's 기록 and first-launch setup (their frame is .wh-record): the bar and
+   setup's own titlebar strip take the frame's light or dark, never .app's dark canvas. */
+body:has(.wh-record):not(:has(.topbar)) .titlebar {
+  box-sizing: border-box; background: #ffffff; border-bottom: 1px solid #dfe3e9; }
+body:has(.wh-record):not(:has(.topbar)) .winbar {
   --wb-fg: #1d2330; --wb-pop: #ffffff; --wb-line: #dfe3e9; --wb-hover: rgba(0,0,0,.06); }
+:root[data-frame="dark"] body:has(.wh-record):not(:has(.topbar)) .titlebar {
+  background: #17191d; border-bottom: 1px solid #2e343e; }
+:root[data-frame="dark"] body:has(.wh-record):not(:has(.topbar)) .winbar {
+  --wb-fg: #e4e7ec; --wb-pop: #23272e; --wb-line: #363c46; --wb-hover: rgba(255,255,255,.09); }
 .winbar > * { pointer-events: auto; }
 .winbar button { background: transparent; border: 0; border-radius: 5px; color: inherit;
                  font: inherit; padding: 0; cursor: default; }
