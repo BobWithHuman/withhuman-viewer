@@ -37,17 +37,15 @@ function Fail([string]$why) {
   Note 'initdb at failure' @(Get-CimInstance Win32_Process -Filter "Name='initdb.exe' or Name='postgres.exe' or Name='cmd.exe' or Name='conhost.exe'" |
     ForEach-Object { "$($_.ProcessId)<-$($_.ParentProcessId) $($_.CommandLine)" })
   Note 'engine folder outside the package store' (Test-Path (Join-Path $env:APPDATA 'WithHuman\engine'))
-  if ($script:family) {
-    # initdb run by hand inside the package, its output kept.
-    $bin = Join-Path $env:APPDATA 'WithHuman\engine\postgresql\16.16.0\bin'
-    $probe = Join-Path $env:TEMP 'initdb-probe'
-    $log = Join-Path $Out 'initdb-in-package.log'
-    try {
-      Invoke-CommandInDesktopPackage -PackageFamilyName $script:family -AppId WithHuman -Command 'cmd.exe' `
-        -Args "/c `"`"$bin\initdb.exe`" --version > `"$log`" 2>&1 && `"$bin\initdb.exe`" -D `"$probe`" -U postgres -A trust >> `"$log`" 2>&1`""
-      Start-Sleep -Seconds 60
-      Note 'initdb by hand in the package' ((Get-Content $log -ErrorAction SilentlyContinue) -join "`n")
-    } catch { Note 'initdb by hand in the package' "could not run: $_" }
+  # Where each stuck initdb waits: its threads' stacks, read without stopping it.
+  $cdb = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+  Note 'debugger' ($cdb.FullName)
+  if ($cdb) {
+    foreach ($proc in Get-Process initdb, postgres -ErrorAction SilentlyContinue) {
+      $stack = & $cdb.FullName -pv -p $proc.Id -y 'srv*C:\symbols*https://msdl.microsoft.com/download/symbols' -c '~*kn 30; q' 2>&1 |
+        Select-String -Pattern '^\s*[0-9a-f]{2} |^\s*#|Id:' | ForEach-Object { $_.Line.Trim() }
+      Note "stack of $($proc.ProcessName) $($proc.Id)" @($stack | Select-Object -First 80)
+    }
   }
   if ($virtual -and (Test-Path $virtual)) {
     $engine = Join-Path $virtual 'Roaming\WithHuman\engine'
