@@ -16,6 +16,8 @@ import { Changes, Folded } from "./Changes";
 import { type Way, clock } from "./model";
 import { argsOf, eul, eulOf, namedBefore, objectOf, pathsOf, roOf, shellAct, shellTitle, str, tailOf, titleOf, verbOf } from "./plain";
 import { isNotice } from "../flow/turns";
+import { TINT } from "../flow/tint";
+import { longPaths, stepsOf, tokens, type ShellStep, type Tok } from "./shellTint";
 import { useRecordPanel } from "./store";
 
 // --- what the record says, in words -------------------------------------------
@@ -637,143 +639,140 @@ function Command({ text, marks }: { text: string; marks: string[] }) {
   );
 }
 
-/** A shell command's parts, one per line: split where `;`, `&&`, `||`, `|` or a new line join
- *  them (inside a single-quoted `sh -c` script too, not inside double quotes), each joiner kept
- *  at the start of the line it begins. A part keeps its own new lines: a quoted script, a
- *  continued line, a here-document. For reading only: the command itself is as the record has it. */
-export function commandLines(text: string): string[] {
-  const out: string[] = [];
-  let cur = "";
-  let quote: string | null = null;
-  let single = false;
-  let depth = 0;
-  let heredoc: string | null = null;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quote) {
-      cur += c;
-      if (c === "\\" && quote === '"' && i + 1 < text.length) cur += text[++i];
-      else if (c === quote) quote = null;
+const MARK_BG = TINT[0];
+const TOK: Record<NonNullable<Tok["k"]>, string> = {
+  prog: "text-foreground",
+  flag: "text-sky-700 dark:text-sky-400",
+  str: "text-emerald-700 dark:text-emerald-400",
+  var: "text-violet-700 dark:text-violet-400",
+  com: "italic text-muted-foreground",
+  op: "text-muted-foreground",
+};
+const PATH = "text-amber-800 dark:text-amber-300";
+
+type Seg = { t: string; k: Tok["k"] | "path"; m: boolean; full?: string };
+
+/** One source line in pieces to paint: tint by token, marks on top, a long path by its tail. */
+function segsOf(line: string, offs: number[], lit: boolean[]): Seg[] {
+  const kind: (Tok["k"] | "path")[] = [];
+  for (const tk of tokens(line)) for (let j = 0; j < tk.t.length; j++) kind.push(tk.k);
+  const paths = longPaths(line);
+  const out: Seg[] = [];
+  for (let i = 0; i < line.length; ) {
+    const p = paths.find(([s]) => s === i);
+    if (p) {
+      const [s, e, short] = p;
+      out.push({ t: short, k: "path", m: offs.slice(s, e).some((o) => o >= 0 && lit[o]), full: line.slice(s, e) });
+      i = e;
       continue;
     }
-    // Single quotes most often hold a script run by `sh -c`: its parts are split too, its lines
-    // not. Double quotes hold a string, kept whole.
-    if (c === '"') {
-      quote = c;
-      cur += c;
-      continue;
-    }
-    if (c === "'") single = !single;
-    // A line continued (`\` in sh, a backtick in PowerShell) is the same part.
-    if ((c === "\\" || c === "`") && text[i + 1] === "\n") {
-      cur += `${c}\n`;
-      i++;
-      continue;
-    }
-    if (!single && text.startsWith("<<", i) && text[i + 2] !== "<") heredoc = text.slice(i + 2).match(/^-?\s*(['"]?)([A-Za-z_][\w-]*)\1/)?.[2] ?? heredoc;
-    if (c === "(") depth++;
-    if (c === ")") depth = Math.max(0, depth - 1);
-    if (c === "\n" && depth === 0 && !single) {
-      // A here-document's lines, through the one that ends it, are its command's.
-      if (heredoc) {
-        const end = new RegExp(`\\n[\\t ]*${heredoc}[\\t ]*(?=\\n|$)`).exec(text.slice(i));
-        const to = end ? i + end.index + end[0].length : text.length;
-        cur += text.slice(i, to);
-        i = to - 1;
-        heredoc = null;
-        continue;
-      }
-      // A joiner at a line's end leads the next line in.
-      if (cur.trim() && !/^(&&|\|\||\|)\s*$/.test(cur)) {
-        out.push(cur.trim());
-        cur = "";
-      }
-      continue;
-    }
-    if (depth === 0) {
-      const two = text.slice(i, i + 2);
-      const op = two === "&&" || two === "||" ? two : c === ";" || (c === "|" && text[i + 1] !== "|") ? c : null;
-      if (op && cur.trim()) {
-        out.push(op === ";" ? `${cur.trim()};` : cur.trim());
-        cur = op === ";" ? "" : `${op} `;
-        i += op.length - 1;
-        continue;
-      }
-    }
-    cur += c;
+    const k = kind[i] == null && looksPath(line, i) ? "path" : kind[i];
+    const on = (j: number) => offs[j] >= 0 && !!lit[offs[j]];
+    // A space put in between two marked characters stays inside the mark.
+    const m = offs[i] >= 0 ? on(i) : i > 0 && i + 1 < line.length && on(i - 1) && on(i + 1);
+    const last = out[out.length - 1];
+    if (last && !last.full && last.k === k && last.m === m) last.t += line[i];
+    else out.push({ t: line[i], k, m });
+    i++;
   }
-  if (cur.trim()) out.push(cur.trim());
-  return out.map((line) => line.replace(/^(&&|\|\||\|)\s+/, "$1 "));
+  return out;
 }
 
-/** One part of a command as read: the joiner that leads it in (`&&`, `||`, `|`), the program it
- *  runs, and the rest, with redirections (`2>&1`, `>/dev/null`) apart to be shown quieter. */
-export function commandPart(line: string): { join: string; program: string; rest: { text: string; quiet: boolean }[] } {
-  let text = line.replace(/;$/, "").trim();
-  const join = text.match(/^(&&|\|\||\|)\s+/)?.[1] ?? "";
-  if (join) text = text.slice(join.length).trimStart();
-  const program = text.match(/^\S+/)?.[0] ?? "";
-  const rest: { text: string; quiet: boolean }[] = [];
-  const after = text.slice(program.length);
-  const redirect = /\s+(?:\d?>>?&?\d*\s*(?:\/dev\/null)?|&>\s*\/dev\/null)(?=\s|$)/g;
-  let at = 0;
-  for (const m of after.matchAll(redirect)) {
-    if (m.index! > at) rest.push({ text: after.slice(at, m.index), quiet: false });
-    rest.push({ text: m[0], quiet: true });
-    at = m.index! + m[0].length;
+/** Whether a character sits in a path-like word (`./x`, `/tmp/y`, `a/b.html`), quoted or not. */
+function looksPath(line: string, i: number): boolean {
+  const word = /[^\s"'`;|&<>()=]+/g;
+  let m: RegExpExecArray | null;
+  while ((m = word.exec(line))) {
+    if (m.index > i) return false;
+    if (i < m.index + m[0].length) return /^(~|\.{1,2})?\/|^[\w.-]+\/[\w./-]*\.\w+$/.test(m[0]) && !/:\/\//.test(m[0]);
   }
-  if (at < after.length) rest.push({ text: after.slice(at), quiet: false });
-  return { join, program, rest };
+  return false;
 }
 
-/** A value of the call: a command a line per part, folded past eight lines. Each part starts at
- *  the same edge with its joiner in a gutter before it and its program in bold; a part too long
- *  for the panel wraps under itself, indented, so a wrapped line never reads as a new part. A
- *  part's own further lines (a quoted script, a here-document) follow under it, indented, as
- *  written. */
-function ShellCommand({ text, marks }: { text: string; marks: string[] }) {
-  const [open, setOpen] = useState(false);
-  const lines = commandLines(text);
-  const total = lines.reduce((n, l) => n + l.split("\n").length, 0);
-  let left = open ? total : 8;
-  const shown = lines
-    .map((line) => {
-      const rows = line.split("\n").slice(0, Math.max(0, left));
-      left -= rows.length;
-      return rows;
-    })
-    .filter((rows) => rows.length > 0);
-  const joins = lines.some((l) => /^(&&|\|\||\|)\s/.test(l));
+/** Where a mark falls in a line shown apart from the command: every place the marked value is in it. */
+function litIn(line: string, marks: string[]): boolean[] {
+  const lit: boolean[] = new Array(line.length).fill(false);
+  for (const m of marks.filter(Boolean)) for (let i = line.indexOf(m); i >= 0; i = line.indexOf(m, i + 1)) lit.fill(true, i, i + m.length);
+  return lit;
+}
+
+/** One line of a command, soft-wrapped with the rest hung under its start; a light tint (only
+ *  strings, comments and paths inside a script). */
+function CodeLine({ text, marks, script, indent = 0 }: { text: string; marks: string[]; script?: boolean; indent?: number }) {
+  const offs = Array.from(text, (_, i) => i);
   return (
-    <div className="flex min-w-0 flex-col gap-1" data-testid="call-command">
-      {shown.map(([head, ...more], i) => {
-        const part = commandPart(head);
-        return (
-          <div key={i} className="flex min-w-0 items-baseline gap-1.5">
-            {joins && <span className="w-4 shrink-0 text-right text-muted-foreground/70">{part.join}</span>}
-            <span className="min-w-0 flex-1 pl-4 -indent-4 [overflow-wrap:anywhere]">
-              <span className="font-semibold">
-                <Marked text={part.program} marks={marks} />
-              </span>
-              {part.rest.map((r, j) =>
-                r.quiet ? (
-                  <span key={j} className="text-muted-foreground/70">{r.text}</span>
-                ) : (
-                  <Marked key={j} text={r.text} marks={marks} />
-                ),
-              )}
-              {more.length > 0 && (
-                <span className="block whitespace-pre-wrap indent-0">
-                  <Marked text={more.join("\n")} marks={marks} />
-                </span>
-              )}
-            </span>
-          </div>
+    <div className="whitespace-pre-wrap [overflow-wrap:anywhere]" style={{ paddingLeft: `${indent * 2 + 2}ch`, textIndent: "-2ch" }}>
+      {segsOf(text, offs, litIn(text, marks)).map((g, i) => {
+        const k = script && g.k !== "str" && g.k !== "com" && g.k !== "path" ? null : g.k;
+        const tint = k === "path" ? PATH : k ? TOK[k] : undefined;
+        return g.m ? (
+          <mark key={i} className="text-black" style={{ background: MARK_BG }} title={g.full}>{g.t}</mark>
+        ) : (
+          <span key={i} className={cn(tint, g.full && "cursor-help")} title={g.full}>{g.t}</span>
         );
       })}
-      {total > 8 && (
+      {!text && " "}
+    </div>
+  );
+}
+
+const SEP_SHOWN: Record<string, string> = { "&&": "&&", "||": "||", ";": ";", "&": "&" };
+
+/** How many lines a step takes. */
+const stepLines = (st: ShellStep) => 1 + (st.script?.lines.length ?? 0) + (st.sub ? 2 : 0) + (st.raw ? 1 : 0);
+
+/** A shell command as the steps it runs: each `&&`/`;`/`||` command its own numbered row, the joint
+ *  between rows a small grey mark; an inline script or a substitution in its own box under its
+ *  program. Everything wraps, nothing scrolls sideways; past twelve lines, folded in place. */
+function ShellCommand({ text, marks }: { text: string; marks: string[] }) {
+  const [open, setOpen] = useState(false);
+  const steps = stepsOf(text);
+  const total = steps.reduce((n, st) => n + stepLines(st), 0);
+  let budget = open ? Infinity : 12;
+  const shown: { st: ShellStep; lines: number }[] = [];
+  for (const st of steps) {
+    if (budget <= 0) break;
+    const n = stepLines(st);
+    shown.push({ st, lines: Math.min(n, budget) });
+    budget -= n;
+  }
+  const hidden = total - shown.reduce((n, x) => n + x.lines, 0);
+  const many = steps.length > 1;
+  const box = "grid min-w-0 gap-0.5 rounded border border-border bg-background/70 px-2 py-1.5";
+  return (
+    <div className="flex min-w-0 flex-col gap-1" data-testid="call-command">
+      <div className="grid min-w-0 font-mono text-[12px] leading-[1.6] [font-variant-ligatures:none] [font-feature-settings:'calt'_0,'liga'_0]">
+        {shown.map(({ st, lines }, i) => (
+          <div key={i} className="grid min-w-0">
+            {i > 0 && SEP_SHOWN[steps[i - 1].sep] && (
+              <span className={cn("select-none text-[10.5px] leading-[1.4] text-muted-foreground/60", many && "pl-[22px]")}>{SEP_SHOWN[steps[i - 1].sep]}</span>
+            )}
+            <div className={cn("grid min-w-0", many && "grid-cols-[16px_minmax(0,1fr)] gap-x-1.5")}>
+              {many && <span className="select-none pt-px text-right font-sans text-[10.5px] tabular-nums text-muted-foreground/60">{i + 1}</span>}
+              <div className="grid min-w-0 gap-1">
+                <CodeLine text={st.head} marks={marks} />
+                {st.sub && lines > 1 && (
+                  <div className={cn(box, "grid-cols-[auto_minmax(0,1fr)] gap-x-2.5")}>
+                    <span className="select-none font-sans text-[11px] text-muted-foreground">{L("찾기", "Find")}</span>
+                    <CodeLine text={st.sub.find} marks={marks} script />
+                    {lines > 2 && <span className="select-none font-sans text-[11px] text-muted-foreground">{L("바꾸기", "Replace")}</span>}
+                    {lines > 2 && <CodeLine text={st.sub.replace} marks={marks} script />}
+                  </div>
+                )}
+                {st.raw && lines > 1 && <div className={box}><CodeLine text={st.raw} marks={marks} script /></div>}
+                {st.script && lines > 1 && (
+                  <div className={box}>
+                    {st.script.lines.slice(0, lines - 1).map((l, j) => <CodeLine key={j} text={l.text} indent={l.indent} marks={marks} script />)}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {(hidden > 0 || open) && total > 12 && (
         <button type="button" className="self-start font-sans text-[11.5px] text-muted-foreground hover:text-foreground" onClick={() => setOpen(!open)}>
-          {open ? L("접기", "Fold") : L(`펼치기 (${total}줄)`, `Show all (${total} lines)`)}
+          {open ? L("접기", "Fold") : L(`${hidden}줄 더 보기`, `${hidden} more lines`)}
         </button>
       )}
     </div>
