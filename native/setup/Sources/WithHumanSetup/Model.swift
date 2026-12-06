@@ -228,7 +228,7 @@ final class Setup {
             case "check_jev":
                 try? await Task.sleep(for: .milliseconds(1100))
                 if key.hasPrefix("jev_") {
-                    models = ["jev-1.14.0", "jev-1.13.2", "jev-latest"]
+                    models = ["jev-1.14.0"]
                     jev = .ok
                     jevText = T("모델 \(models.count)", "\(models.count) models")
                 } else {
