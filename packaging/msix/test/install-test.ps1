@@ -47,6 +47,26 @@ function Fail([string]$why) {
       Note "stack of $($proc.ProcessName) $($proc.Id)" @($stack | Select-Object -First 80)
     }
   }
+  # Which library the loader could not give initdb inside the package: initdb --version run
+  # there under the debugger with the loader's trace on.
+  if ($cdb -and $script:family) {
+    $bin = Join-Path $env:APPDATA 'WithHuman\engine\postgresql\16.16.0\bin'
+    $trace = Join-Path $Out 'initdb-loader.log'
+    $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\initdb.exe'
+    New-Item $ifeo -Force | Out-Null
+    New-ItemProperty $ifeo -Name GlobalFlag -Value 2 -PropertyType DWord -Force | Out-Null
+    try {
+      Invoke-CommandInDesktopPackage -PackageFamilyName $script:family -AppId WithHuman -Command $cdb.FullName `
+        -Args "-logo `"$trace`" -g -G -c `"q`" `"$bin\initdb.exe`" --version"
+      Start-Sleep -Seconds 40
+      Get-Process cdb, initdb -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+      Note 'loader trace' @(Get-Content $trace -ErrorAction SilentlyContinue |
+        Select-String -Pattern 'ERROR|failed|not found|0xc0000135|0xc0000139|LdrpSearchPath|LdrpResolveDllName|LdrpProcessWork|DLL name' |
+        ForEach-Object { $_.Line.Trim() } | Select-Object -First 80)
+    } catch { Note 'loader trace' "could not run: $_" }
+    Remove-Item $ifeo -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  Note 'PostgreSQL bin' @(Get-ChildItem (Join-Path $virtual 'Roaming\WithHuman\engine\postgresql\16.16.0\bin') -Filter *.dll -ErrorAction SilentlyContinue | ForEach-Object Name)
   if ($virtual -and (Test-Path $virtual)) {
     $engine = Join-Path $virtual 'Roaming\WithHuman\engine'
     Note 'engine folder at failure' @(Get-ChildItem $engine -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue |
@@ -200,7 +220,7 @@ Note 'setup data' (Cdp "document.title")
 
 # --- The setup's 시작: the engine on this machine, no Jev, hooks for Claude Code ----------------
 Cdp "window.__whConsoleSend('onboard', {do: 'start', jev: false, key: '', model: 'jev-1.14.0', mode: 'shadow', agents: ['claude']}); true" | Out-Null
-Wait-Until { Answers "$collector/healthz" } 420 'the engine (Collector) to answer'
+Wait-Until { Answers "$collector/healthz" } 150 'the engine (Collector) to answer'
 Wait-Until { (Answers 'http://127.0.0.1:47381/healthz') -and (Answers 'http://127.0.0.1:47382/healthz') } 120 'the Generator and Decision'
 Note 'engine parts' @{
   collector = Answers "$collector/healthz"; generator = Answers 'http://127.0.0.1:47381/healthz'; decision = Answers 'http://127.0.0.1:47382/healthz'
