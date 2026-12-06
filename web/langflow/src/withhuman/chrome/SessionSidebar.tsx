@@ -56,6 +56,9 @@ function ago(at: number) {
   return L(`${Math.round(min / 60 / 24)}일 전`, `${Math.round(min / 60 / 24)} d ago`);
 }
 
+/** Where a session ran, as the list says it: the folder's last two parts (`~` for home). */
+const placeOf = (s: ShellSession) => s.place || s.folder || "";
+
 /** The session opened from the list: the canvas moves to its flow the way Langflow's own
  * navigation does; the mock's `GET flows/<id>` asks the app for it. */
 export function useOpenSession() {
@@ -117,7 +120,7 @@ function RowMenu({ s, here }: { s: ShellSession; here: string }) {
 
 /** A row: the title on its own line; under it, small, where, when and how many Calls, then what the engine refused or asked and whether it runs. The leading
  * mark only when something happened; its slot is kept so the titles line up. */
-function SessionRow({ s, active, open, here, agents }: { s: ShellSession; active: boolean; open: (id: string) => void; here: string; agents: boolean }) {
+function SessionRow({ s, active, open, here, agents, places }: { s: ShellSession; active: boolean; open: (id: string) => void; here: string; agents: boolean; places: boolean }) {
   const icon = s.denied > 0 ? "OctagonX" : s.review > 0 ? "CircleAlert" : null;
   const tone = s.denied > 0 ? "text-destructive" : "text-accent-amber-foreground";
   const tip = (
@@ -145,7 +148,7 @@ function SessionRow({ s, active, open, here, agents }: { s: ShellSession; active
             <span className="truncate font-medium">{s.title}</span>
             <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
               <span className="min-w-0 truncate tabular-nums">
-                {[s.folder, ago(s.at), `${L("호출", "Calls")} ${s.calls}`].filter(Boolean).join(" · ")}
+                {[places && placeOf(s), ago(s.at), `${L("호출", "Calls")} ${s.calls}`].filter(Boolean).join(" · ")}
               </span>
               <span className="ml-auto flex shrink-0 items-center gap-1">
                 {s.denied > 0 && (
@@ -169,7 +172,7 @@ function SessionRow({ s, active, open, here, agents }: { s: ShellSession; active
   );
 }
 
-function Group({ label, list, active, open, here, agents }: { label: string; list: ShellSession[]; active: string; open: (id: string) => void; here: string; agents: boolean }) {
+function Group({ label, list, active, open, here, agents, places }: { label: string; list: ShellSession[]; active: string; open: (id: string) => void; here: string; agents: boolean; places: boolean }) {
   return (
     <SidebarGroup className="p-3 pr-2 pb-0 last:pb-3">
       <SidebarGroupLabel className="flex w-full cursor-default items-center justify-between">
@@ -179,7 +182,7 @@ function Group({ label, list, active, open, here, agents }: { label: string; lis
       <SidebarGroupContent>
         <SidebarMenu>
           {list.map((s) => (
-            <SessionRow key={s.id} s={s} active={s.id === active} open={open} here={here} agents={agents} />
+            <SessionRow key={s.id} s={s} active={s.id === active} open={open} here={here} agents={agents} places={places} />
           ))}
         </SidebarMenu>
       </SidebarGroupContent>
@@ -219,6 +222,8 @@ export function SessionSidebar() {
   }, [list]);
   // The agent's mark only tells rows apart when more than one kind of agent is in the list.
   const agents = useMemo(() => new Set(sessions.map((s) => s.agent).filter(Boolean)).size > 1, [sessions]);
+  // Where each ran, only when the list holds more than one folder.
+  const places = useMemo(() => new Set(sessions.map(placeOf)).size > 1, [sessions]);
   const hidden = !sidebarOpen;
 
   return (
@@ -255,7 +260,7 @@ export function SessionSidebar() {
           </SidebarHeader>
           <SidebarContent segmentedSidebar className="gutter-stable flex-1 group-data-[collapsible=icon]:hidden">
             {groups.length > 0 ? (
-              groups.map(([label, l]) => <Group key={label} label={label} list={l} active={active} open={open} here={active} agents={agents} />)
+              groups.map(([label, l]) => <Group key={label} label={label} list={l} active={active} open={open} here={active} agents={agents} places={places} />)
             ) : (
               <NoResultsMessage
                 message={k ? L("결과 없음", "No results") : L("세션 없음", "No sessions")}
