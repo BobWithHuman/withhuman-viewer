@@ -28,11 +28,27 @@ function Note([string]$what, $value) {
   Write-Host ("== {0}: {1}" -f $what, ($value | ConvertTo-Json -Compress -Depth 6))
 }
 $virtual = $null
+$family = $null
 function Fail([string]$why) {
   Note 'failed' $why
   # What the engine left, to tell where it stopped.
   Note 'processes at failure' @(Get-Process withhuman-viewer, withhuman-local, postgres, initdb, pg_ctl -ErrorAction SilentlyContinue |
     ForEach-Object { "$($_.ProcessName) $($_.Id) $($_.Path)" })
+  Note 'initdb at failure' @(Get-CimInstance Win32_Process -Filter "Name='initdb.exe' or Name='postgres.exe' or Name='cmd.exe' or Name='conhost.exe'" |
+    ForEach-Object { "$($_.ProcessId)<-$($_.ParentProcessId) $($_.CommandLine)" })
+  Note 'engine folder outside the package store' (Test-Path (Join-Path $env:APPDATA 'WithHuman\engine'))
+  if ($script:family) {
+    # initdb run by hand inside the package, its output kept.
+    $bin = Join-Path $env:APPDATA 'WithHuman\engine\postgresql\16.16.0\bin'
+    $probe = Join-Path $env:TEMP 'initdb-probe'
+    $log = Join-Path $Out 'initdb-in-package.log'
+    try {
+      Invoke-CommandInDesktopPackage -PackageFamilyName $script:family -AppId WithHuman -Command 'cmd.exe' `
+        -Args "/c `"`"$bin\initdb.exe`" --version > `"$log`" 2>&1 && `"$bin\initdb.exe`" -D `"$probe`" -U postgres -A trust >> `"$log`" 2>&1`""
+      Start-Sleep -Seconds 60
+      Note 'initdb by hand in the package' ((Get-Content $log -ErrorAction SilentlyContinue) -join "`n")
+    } catch { Note 'initdb by hand in the package' "could not run: $_" }
+  }
   if ($virtual -and (Test-Path $virtual)) {
     $engine = Join-Path $virtual 'Roaming\WithHuman\engine'
     Note 'engine folder at failure' @(Get-ChildItem $engine -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue |
@@ -109,6 +125,7 @@ $pkg = Get-AppxPackage -Name $IdentityName
 if (-not $pkg) { Fail 'the package is not installed' }
 Note 'installed' @{ name = $pkg.Name; version = $pkg.Version.ToString(); family = $pkg.PackageFamilyName; location = $pkg.InstallLocation; signature = $pkg.SignatureKind.ToString() }
 $family = $pkg.PackageFamilyName
+$script:family = $family
 $aumid = "$family!WithHuman"
 $virtual = Join-Path $env:LOCALAPPDATA "Packages\$family\LocalCache"
 if (-not (Test-Path (Join-Path $pkg.InstallLocation 'AppxManifest.xml'))) { Fail 'no manifest beside the app' }
@@ -139,8 +156,34 @@ Stop-Process -Id $plainEngine.Id -Force -ErrorAction SilentlyContinue
 Get-ChildItem (Join-Path $plainHome 'postgresql') -Recurse -Filter pg_ctl.exe -ErrorAction SilentlyContinue |
   ForEach-Object { & $_.FullName stop -m fast -D (Join-Path $plainHome 'pg') 2>&1 | Out-Host }
 Start-Sleep -Seconds 3
+# Again without a console, as the app starts it (CREATE_NO_WINDOW, its output to a file).
+$quietHome = Join-Path $env:RUNNER_TEMP 'engine-quiet'
+$info = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $plain 'withhuman-local.exe')
+$info.UseShellExecute = $false; $info.CreateNoWindow = $true
+$info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
+foreach ($k in $plainEnv.Keys) { $info.EnvironmentVariables[$k] = $plainEnv[$k] }
+$info.EnvironmentVariables['WITHHUMAN_HOME'] = $quietHome
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$quiet = [System.Diagnostics.Process]::Start($info)
+$quietUp = $false
+while ($clock.Elapsed.TotalSeconds -lt 180 -and -not $quiet.HasExited) {
+  if (Answers "$collector/healthz") { $quietUp = $true; break }
+  Start-Sleep -Seconds 2
+}
+Note 'engine outside the package, no console' @{ answered = $quietUp; seconds = [int]$clock.Elapsed.TotalSeconds; exited = $quiet.HasExited }
+Stop-Process -Id $quiet.Id -Force -ErrorAction SilentlyContinue
+Get-Process initdb -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-ChildItem (Join-Path $quietHome 'postgresql') -Recurse -Filter pg_ctl.exe -ErrorAction SilentlyContinue |
+  ForEach-Object { & $_.FullName stop -m fast -D (Join-Path $quietHome 'pg') 2>&1 | Out-Host }
+Start-Sleep -Seconds 3
 
 # --- Open it from its Start menu entry, its web view listening for this test ------------------
+# Python where python.org's installer puts it for the user, where the app looks for it (the
+# runner's own is in its tool cache, on no PATH a Start menu launch gets).
+$py = (Get-Command python).Source
+$pyDir = Join-Path $env:LOCALAPPDATA ("Programs\Python\Python3" + (& $py -c "import sys; print(sys.version_info[1])"))
+if (-not (Test-Path (Join-Path $pyDir 'python.exe'))) { Copy-Item (Split-Path $py) $pyDir -Recurse }
+Note 'python for the app' $pyDir
 # Claude Code is an agent the setup always offers; its settings folder, as an install leaves it.
 New-Item -ItemType Directory -Force -Path (Join-Path $env:USERPROFILE '.claude') | Out-Null
 $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
