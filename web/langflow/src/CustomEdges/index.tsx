@@ -43,8 +43,12 @@ export const DefaultEdge = memo(function DefaultEdge({
 
   const targetHandleObject = scapeJSONParse(targetHandleId!);
 
+  // Langflow draws a dot on the way out, and the line starts past it; a record's node draws none,
+  // so its line starts at the border.
   const sourceXNew =
-    (sourceNode?.position.x ?? 0) + (sourceNode?.measured?.width ?? 0) + 7;
+    (sourceNode?.position.x ?? 0) +
+    (sourceNode?.measured?.width ?? 0) +
+    (source.startsWith("Withhuman") ? 0 : 7);
   const targetXNew = (targetNode?.position.x ?? 0) - 7;
 
   const distance = 200 + 0.1 * ((sourceXNew - targetXNew) / 2);
