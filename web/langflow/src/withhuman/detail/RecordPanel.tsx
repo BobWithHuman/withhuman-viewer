@@ -28,7 +28,7 @@ import { type Hop, ONLY, type Only, TIE, TONE, type Way, clock, flagged, judgeLa
 import { DEFAULT_W, type Tab, useRecordPanel } from "./store";
 import { Output } from "./text";
 import { isBig, loudCalls, subagentOf } from "../flow/turns";
-import { titleOf } from "./plain";
+import { shellTitle, titleOf } from "./plain";
 import { usePathOnly } from "../flow/pathOnly";
 
 /** The open session's record, while its canvas is the one shown. */
@@ -38,7 +38,7 @@ export function useOpenRecord() {
   return record && record.session.id === flowId ? record : null;
 }
 
-const nameOf = (s: Step) => (s.quote ? `"${s.name}"` : term(s.name));
+const nameOf = (s: Step) => shellTitle(s) ?? (s.quote ? `"${s.name}"` : term(s.name));
 /** A text's first lines as one reading line: markdown's marks off, spaces folded. */
 const plain = (text: string) =>
   text
@@ -318,7 +318,6 @@ function HopLine({ h }: { h: Hop }) {
       <span className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color }}>
         <ForwardedIconComponent name="ArrowDown" className="h-3 w-3" />
         {h.label}
-        {h.p != null && <span className="font-medium tabular-nums">{pct(h.p)}</span>}
       </span>
     </div>
   );
@@ -346,7 +345,7 @@ function WayItem({ s, end, open, onClick, find, go }: { s: Step; end: boolean; o
           </span>
           <span className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
             {term(s.type)}<span className="text-border">|</span>{clock(s.at)}
-            {s.judge && judgeLabel(s.judge) && <><span className="text-border">|</span><span className={TONE[toneOf(s)].text}>{judgeLabel(s.judge)}</span></>}
+            {s.judge && !!s.verdict && s.verdict !== "allow" && judgeLabel(s.judge) && <><span className="text-border">|</span><span className={TONE[toneOf(s)].text}>{judgeLabel(s.judge)}</span></>}
           </span>
           {said && <span className="mt-1 line-clamp-2 text-xs leading-relaxed text-secondary-foreground">"{said}"</span>}
           {s.catch && (

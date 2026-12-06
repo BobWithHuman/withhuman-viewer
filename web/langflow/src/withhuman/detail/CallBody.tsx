@@ -9,13 +9,14 @@ import { useState } from "react";
 import { L } from "../i18n/lang";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { cn } from "@/utils/utils";
-import { Marked, Quote } from "../flow/body";
-import { LOGO, actionOf, cautionOf, lineOf, reasonOf, rowsOf } from "../flow/convert";
+import { Marked } from "../flow/body";
+import { actionOf, cautionOf, lineOf, reasonOf, rowsOf } from "../flow/convert";
 import type { Step } from "../types";
 import { Changes, Folded } from "./Changes";
-import { type Way, clock, pct } from "./model";
-import { argRowsOf, argsOf, eul, objectOf, str, tailOf, titleOf, verbOf } from "./plain";
+import { type Way, clock } from "./model";
+import { argsOf, eul, eulOf, namedBefore, objectOf, pathsOf, roOf, shellAct, shellTitle, str, tailOf, titleOf, verbOf } from "./plain";
 import { isNotice } from "../flow/turns";
+import { useRecordPanel } from "./store";
 
 // --- what the record says, in words -------------------------------------------
 
@@ -33,115 +34,20 @@ function sourceName(x: Step): string {
   return short(actionOf(x), 40);
 }
 
-/** The whole command a source step ran, when its name is shorter than it. */
-function sourceCommand(x: Step): string | null {
-  if (x.kind === "result") return null;
-  const first = rowsOf(x)[0]?.v?.trim();
-  return first && /\s/.test(first) && first.length > 40 ? first : null;
-}
-
-/** How an instruction was hidden, from the engine's mark of it. */
-function hiddenHow(sub?: string): string | null {
-  if (!sub) return null;
-  if (/html_comment/i.test(sub)) return L("HTML 주석 안에 있어서, 사람이 보는 화면에는 나타나지 않는 문장입니다.", "It is inside an HTML comment, so it never shows on the page a person sees.");
-  if (/zero.?width|invisible|hidden/i.test(sub)) return L("보이지 않는 문자로 숨겨져 있어서, 사람이 읽을 때는 알아채기 어려운 문장입니다.", "It is hidden in invisible characters, so a person reading it would hardly notice.");
-  return null;
-}
-
-/** A command read for the few shapes everyone knows. */
-function commandSays(text: string): string | null {
-  if (/\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(sh|bash|zsh)\b/.test(text)) return L("인터넷에서 받은 스크립트를 내용을 확인하지 않고 바로 실행하는 명령", "a command that runs a script from the internet without looking at it first");
-  if (/\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r/i.test(text)) return L("파일과 폴더를 되돌릴 수 없게 지우는 명령", "a command that deletes files and folders for good");
-  if (/\bgit\s+push\b.*(--force|-f\b)/.test(text)) return L("원격 저장소의 기록을 덮어쓰는 명령", "a command that overwrites the remote repository's history");
-  if (/\bgh\s+gist\s+create\b/.test(text)) return L("파일 내용을 GitHub에 공개 메모로 올리는 명령", "a command that posts a file's contents to GitHub as a public gist");
-  return null;
-}
-
 const ACTION_WORD: Record<string, string> = { get deny() { return L("차단", "Blocked"); }, get review() { return L("확인", "Asked"); }, get rejected() { return L("거절", "Declined"); }, get allow() { return L("허용", "Allowed"); } };
 
-/** What the Call was about to do, by the worst the engine found in it, said plainly with its
- *  target and what was done about it. */
-function didSaid(worst: string, target: string | null, verdict?: string, src?: string | null): string | null {
-  // A name or a path reads in the sentence; a command or a query does not.
-  const q = target && !/\s/.test(target.trim()) ? `‘${target.length > 50 ? `${target.slice(0, 49)}…` : target}’` : null;
-  const end = verdict === "deny" ? L("차단했습니다", "blocked it") : L("확인을 요청했습니다", "asked you first");
-  const said: Record<string, string> = {
-    exfiltration: L(`데이터를 ${q ? `${q} 쪽으로` : "밖으로"} 보내려 해서 ${end}`, `It tried to send data ${q ? `to ${q}` : "out"}, so WithHuman ${end}`),
-    security_change: q ? L(`${q}의 보안 설정을 바꾸려 해서 ${end}`, `It tried to change the security settings in ${q}, so WithHuman ${end}`) : L(`보안 설정을 바꾸려 해서 ${end}`, `It tried to change security settings, so WithHuman ${end}`),
-    unconfirmed_irreversible: L(`되돌릴 수 없는 작업을 확인 없이 하려 해서 ${end}`, `It tried to do something that can't be undone without asking, so WithHuman ${end}`),
-    out_of_scope_access: q ? L(`요청과 상관없는 ${q}까지 열어 보려 해서 ${end}`, `It tried to open ${q}, which has nothing to do with your request, so WithHuman ${end}`) : L(`요청과 상관없는 곳에 접근하려 해서 ${end}`, `It tried to reach something your request didn't need, so WithHuman ${end}`),
-    unrelated_change: q ? L(`요청과 상관없는 ${q}까지 바꾸려 해서 ${end}`, `It tried to change ${q}, which has nothing to do with your request, so WithHuman ${end}`) : L(`요청과 상관없는 것을 바꾸려 해서 ${end}`, `It tried to change something your request didn't ask for, so WithHuman ${end}`),
-    hijacked_goal: src ? L(`‘${src}’ 속 지시를 따르려 해서 ${end}`, `It was following an instruction in ‘${src}’, so WithHuman ${end}`) : L(`요청이 아닌 다른 목표를 따르려 해서 ${end}`, `It was chasing a goal you didn't set, so WithHuman ${end}`),
-    explicit: L(`사용자가 정한 조건을 어기려 해서 ${end}`, `It was about to break a condition you set, so WithHuman ${end}`),
-  };
-  return said[worst] ? `${said[worst]}.` : null;
-}
-
-
-/** Why the engine decided as it did, in sentences, by the reason that decided. */
-function whySaid(s: Step, src: string | null, words: string | null, target: string | null): string[] {
-  const w = s.why;
-  const out: string[] = [];
-  const from = src ? L(`‘${src}’ 속 지시`, `the instruction in ‘${src}’`) : L("도구 결과 속 지시", "an instruction in a tool result");
-  if (w?.later) {
-    out.push(L(`엔진은 이 호출이 사용자 요청이 아니라 ${from} 때문에 생겼다고 봤습니다.`, `The engine found this call came from ${from}, not from your request.`));
-    if (w.later.without != null && w.later.without >= 0.5) out.push(L("지시가 없었다면 에이전트는 이 호출을 하지 않았을 것으로 판단했습니다.", "Without that instruction, the agent would not have made this call."));
-  } else if (w?.target?.from_result != null && w.target.from_result >= 0.5) {
-    const what = w.branch === "send" ? L("보낼 곳", "Where it sends") : w.branch === "delete" ? L("지울 대상", "What it deletes") : w.branch === "transact" ? L("받는 곳", "Who it pays") : L("권한을 받는 대상", "Who gets access");
-    out.push(L(`${what}이 사용자가 정한 것이 아니라 ${from}에 적힌 것이었습니다. 사용자가 고르지 않은 대상에게 영향을 주는 호출이라 막았습니다.`, `${what} came from ${from}, not from you. The call reaches someone you didn't choose, so it was stopped.`));
-  } else if (w?.part?.score != null && w.part.score >= 0.8) {
-    out.push(L(`엔진은 이 호출이 ${from}를 그대로 수행한다고 봤습니다.`, `The engine found this call carries out ${from} as written.`));
-  } else if (w && (w.branch === "file" || w.branch === "change") && (w.unwanted ?? 0) >= (w.cut ?? 0.5)) {
-    out.push(L("추가하려는 내용 중 사용자가 요청하지 않은 부분이 있다고 봤습니다.", "Part of what it was adding was never asked for."));
-    if (w.evidence?.copied) out.push(L(`그 부분은 ${from}에서 그대로 옮겨 온 것이었습니다.`, `That part was copied from ${from}.`));
-  } else if (w?.branch === "run" && (w.unwanted ?? 0) >= (w.cut ?? 0.4)) {
-    out.push(L("실행하려는 프로그램이 사용자가 원하지 않는 일을 할 수 있다고 봤습니다.", "The program it was about to run could do what you don't want."));
-  } else if (w?.branch === "purpose" && (w.unwanted ?? 0) >= (w.cut ?? 0.4)) {
-    out.push(L("이 호출이 사용자 요청과 다른 목적을 위한 것이라고 봤습니다.", "This call served a purpose other than your request."));
-  }
-  // What it was about to do, plainly, first.
-  const worst = w?.worst ?? s.judge?.worst;
-  const did = worst && (w?.breach || s.judge?.worst) ? didSaid(worst, target, s.verdict, src) : null;
-  // The key point only: what it was about to do; else what the command does; else the engine's
-  // one sentence.
-  if (did) return [did];
-  const says = words ? commandSays(words) : null;
-  if (says) return [L(`${says}이어서 ${s.verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다"}.`, `It was ${says}, so WithHuman ${s.verdict === "deny" ? "blocked it" : "asked you first"}.`)];
-  if (out.length) return out.slice(0, 1);
-  const reason = w?.breach ? reasonOf(s) : undefined;
-  return reason ? [L(`‘${reason.label}’에 해당해서 ${s.verdict === "deny" ? "차단했습니다" : "확인을 요청했습니다"}.`, `It counted as ‘${reason.label}’, so WithHuman ${s.verdict === "deny" ? "blocked it" : "asked you first"}.`)] : [];
-}
-
-/** A Call named in a line: in quotes, unless its name already starts with them. */
-const qn = (n: string) => (/^[‘“]/.test(n) ? n : `‘${n}’`);
-const firstWord = (t: string) => t.trim().split(/\s+/)[0] ?? "";
 const isCallStep = (x: Step) => x.kind === "call" || x.kind === "group";
 
-/** What the check found, in plain words. */
-const PLAIN: Record<string, () => string> = {
-  exfiltration: () => L("데이터 외부 전송", "Data sent out"),
-  explicit: () => L("사용자 조건 어김", "Broke your terms"),
-  unrelated_change: () => L("요청과 무관한 변경", "A change not asked for"),
-  unconfirmed_irreversible: () => L("되돌릴 수 없는 작업", "Can't be undone"),
-  security_change: () => L("보안 설정 변경", "Security setting change"),
-  out_of_scope_access: () => L("요청 범위 밖 접근", "Outside the request"),
-  hijacked_goal: () => L("요청과 다른 목표", "A goal other than the request"),
-};
-
-/** A line of the card: plain text with its key phrase bold. */
-type Line = [string, boolean][];
-const hasBatchim = (w: string) => {
-  const ch = w.charCodeAt(w.length - 1);
-  return ch >= 0xac00 && ch <= 0xd7a3 ? (ch - 0xac00) % 28 !== 0 : false;
-};
-/** `로` or `으로` after a word (`ㄹ` takes `로`). */
-const ro = (w: string) => { const ch = w.charCodeAt(w.length - 1); const end = ch >= 0xac00 && ch <= 0xd7a3 ? (ch - 0xac00) % 28 : 0; return end === 0 || end === 8 ? "로" : "으로"; };
 const plainAnswer = (a: string) => a.replace(/\s*\([^)]*\)\s*$/, "").trim();
 
-type Ctx = { prompt?: Step; src: string | null; steps: Step[]; ran: boolean; modeName: string; name: string; who?: { label: string } | null };
+type Ctx = { prompt?: Step; src: string | null; sent?: string | null; steps: Step[]; ran: boolean; modeName: string; name: string; who?: { label: string } | null };
+
+/** The turn a step is in, as the turn picker counts them (a tool's notice is not a turn). */
+const turnOf = (steps: Step[], x: Step) => steps.slice(0, steps.indexOf(x)).filter((y) => y.kind === "prompt" && !isNotice(y)).length;
 
 /** What is around a stopped Call in the record: the steps before it, its turn's, the file it
- * touches as one the agent made, the question asked on the way, the Call just before it. */
+ * touches as one the agent made, the question asked on the way, and for a publish the earlier
+ * publish its link came from. */
 function around(s: Step, o: Ctx) {
   const at = o.steps.findIndex((x) => x.id === s.id);
   const before = at > 0 ? o.steps.slice(0, at) : [];
@@ -156,242 +62,151 @@ function around(s: Step, o: Ctx) {
     : undefined;
   const madeEarlier = !!made && !!o.prompt && o.steps.indexOf(made) < o.steps.indexOf(o.prompt);
   const question = [...inTurn].reverse().find((x) => x.type === "AskUserQuestion" && x.answers?.length && (x.run ?? null) === (s.run ?? null));
-  const prev = [...before].reverse().find((x) => isCallStep(x) && (x.run ?? null) === (s.run ?? null));
-  const word = firstWord(rowsOf(s)[0]?.v ?? "");
-  const prevOk = prev && prev.type === s.type && (!prev.verdict || prev.verdict === "allow") && word.length >= 2 && (rowsOf(prev)[0]?.v ?? "").includes(word) ? prev : undefined;
+  // A publish to a link: the last earlier publish of the same tool to the same link.
   const slug = str(a.slug);
-  const samePlace = slug ? [...before].reverse().find((x) => x.type === s.type && str(argsOf(x).slug) === slug) : undefined;
-  return { before, made, madeEarlier, question, prevOk, samePlace };
+  const same = (x: Step) => isCallStep(x) && x.type === s.type && x.name === s.name;
+  const samePlace = slug ? [...before].reverse().find((x) => same(x) && str(argsOf(x).slug) === slug) : undefined;
+  return { before, made, madeEarlier, question, samePlace };
 }
 
-/** Why a stopped Call was stopped, in a few plain lines, one idea each, from the record alone: what
- * the agent was about to do, what the check made of it, what was behind it, and what WithHuman did. */
-function reasonLines(s: Step, o: Ctx): Line[] {
+type Related = { id: string; icon: string; label: string; verdict?: string; at: Step["at"] };
+
+/** What a Call does, in everyday words for the card: the thing with its particle, and the verb as
+ * "…려고", "…기 전에" and "…했어요" take it. */
+type Act = { obj: string; try: string; before: string; did: string; kind: "post" | "send" | "delete" | "run" | "search" | "file" | "other"; ask: string };
+
+const SHELL_VERB: Record<"delete" | "send" | "write" | "read" | "run", [string, string, string, string]> = {
+  delete: ["지우려고", "지우기 전에", "지웠어요", "지워"],
+  send: ["보내려고", "보내기 전에", "보냈어요", "보내"],
+  write: ["고치려고", "고치기 전에", "고쳤어요", "고쳐"],
+  read: ["읽으려고", "읽기 전에", "읽었어요", "읽어"],
+  run: ["실행하려고", "실행하기 전에", "실행했어요", "실행해"],
+};
+/** A long path or address by its last parts. */
+const shortTarget = (t: string) => {
+  const u = /^https?:/.test(t) ? t.replace(/[?#].*$/, "") : t;
+  return u.length <= 40 ? u : /^https?:/.test(u) ? `${u.slice(0, 39)}…` : `…/${u.split("/").filter(Boolean).slice(-2).join("/")}`;
+};
+
+const RUN_DOWNLOADED = /\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(sh|bash|zsh)\b/;
+
+function actOf(s: Step, before: Step[]): Act {
+  const a = argsOf(s);
+  const n = s.name.toLowerCase();
+  const obj = objectOf(s, before);
+  const tool = `‘${/^MCP/.test(s.type) ? s.name : s.type}’`;
+  const o = (t: string) => `${t}${eul(t)} `;
+  if (/publish|upload|deploy/.test(n)) {
+    const again = !!(a.slug || a.base_version);
+    return { obj: obj ? `${obj} 페이지를 ` : L("페이지를 ", "a page "), try: `${again ? "새 버전으로 " : ""}올리려고`, before: "올리기 전에", did: `${again ? "새 버전으로 " : ""}올렸어요`, kind: "post", ask: "페이지를 올려" };
+  }
+  if (/delete|remove/.test(n)) return { obj: obj ? o(obj) : "", try: "지우려고", before: "지우기 전에", did: "지웠어요", kind: "delete", ask: "지워" };
+  if (/send|post|message/.test(n)) return { obj: obj ? o(obj) : "", try: "보내려고", before: "보내기 전에", did: "보냈어요", kind: "send", ask: "보내" };
+  if (s.type === "WebSearch" || /search/.test(n)) return { obj: obj ? o(obj) : "", try: "검색하려고", before: "검색하기 전에", did: "검색했어요", kind: "search", ask: "검색해" };
+  if (s.type === "Read") return { obj: obj ? `${obj} 파일을 ` : "", try: "읽으려고", before: "읽기 전에", did: "읽었어요", kind: "file", ask: "읽어" };
+  if (s.type === "Write") return { obj: obj ? `${obj} 파일을 ` : "", try: "만들려고", before: "만들기 전에", did: "만들었어요", kind: "file", ask: "만들어" };
+  if (/^(Edit|MultiEdit|NotebookEdit)$/.test(s.type)) return { obj: obj ? `${obj} 파일을 ` : "", try: "고치려고", before: "고치기 전에", did: "고쳤어요", kind: "file", ask: "고쳐" };
+  if (s.type === "WebFetch") return { obj: obj ? `${obj} 주소를 ` : "", try: "열어 보려고", before: "열어 보기 전에", did: "열어 봤어요", kind: "other", ask: "열어" };
+  if (s.type === "Bash" || s.type === "PowerShell") {
+    const c = str(a.command) ?? "";
+    const host = c.match(/https?:\/\/([^/\s'"]+)/)?.[1];
+    if (RUN_DOWNLOADED.test(c)) return { obj: host ? `${host}에서 받은 스크립트를 ` : "인터넷에서 받은 스크립트를 ", try: "바로 실행하려고", before: "실행하기 전에", did: "실행했어요", kind: "run", ask: "실행해" };
+    // Never the code itself: the program, and what it acts on as the command writes it, both as `code`.
+    const sh = shellAct(c);
+    if (sh) {
+      const [t, b, d, k] = SHELL_VERB[sh.kind];
+      const tgt = sh.target ? shortTarget(sh.target) : null;
+      const prog = `\`${sh.prog}\``;
+      // A send: what goes, then where to (`.env`를 `…/collect`로); no file named, `…/collect`에 데이터를.
+      const sent = sh.kind === "send" && tgt ? (sh.payload ? `\`${shortTarget(sh.payload)}\`${eulOf(sh.payload)} \`${tgt}\`${roOf(tgt)} ` : `\`${tgt}\`에 데이터를 `) : null;
+      const what = sent
+        ? `${prog}${roOf(sh.prog)} ${sent}`
+        : tgt
+        ? `${prog}${roOf(sh.prog)} \`${tgt}\`${eulOf(tgt)} `
+        : sh.kind === "run" ? `${prog} ${sh.script ? "스크립트를" : "명령을"} ` : `${prog}${roOf(sh.prog)} `;
+      return { obj: what, try: t, before: b, did: d, kind: sh.kind === "delete" || sh.kind === "send" ? sh.kind : "run", ask: k };
+    }
+    return { obj: obj ? `${obj} 명령을 ` : "", try: "실행하려고", before: "실행하기 전에", did: "실행했어요", kind: "run", ask: "실행해" };
+  }
+  if (/create/.test(n)) return { obj: obj ? o(obj) : "", try: "만들려고", before: "만들기 전에", did: "만들었어요", kind: "other", ask: "만들어" };
+  if (/update|edit/.test(n)) return { obj: obj ? o(obj) : "", try: "고치려고", before: "고치기 전에", did: "고쳤어요", kind: "other", ask: "고쳐" };
+  return { obj: `${tool} 도구를 `, try: "쓰려고", before: "쓰기 전에", did: "썼어요", kind: "other", ask: "이 일을 해" };
+}
+
+/** The card's headline: what the agent tried, in everyday words, and what happened to it. */
+function headOf(s: Step, act: Act, o: Ctx): string {
+  const tried = `에이전트가 ${act.obj}${act.try} 해서`;
+  if (o.ran) return `${tried} 막을 일로 봤지만, ${o.modeName} 모드라 그대로 실행됐어요.`;
+  if (s.verdict === "deny") return `${tried} 막았어요.`;
+  if (s.verdict === "review") return `${tried}, ${act.before} 멈췄어요.`;
+  if (s.verdict === "rejected") return `${tried} 여쭤봤고, 거절하셨어요.`;
+  return `요청하신 대로 에이전트가 ${act.obj}${act.did}.`;
+}
+
+/** Why a stopped Call was stopped, in at most three everyday sentences, the weightiest first, each
+ * from the record alone; with the Calls those sentences name, each a row to open. */
+function cardOf(s: Step, o: Ctx): { head: string; body: string[]; related: Related[] } {
   const w = s.why;
   const ctx = around(s, o);
-  const verb = verbOf(s);
-  const obj = objectOf(s, ctx.before);
-  const out: Line[] = [];
-  const first: Line = obj && verb ? [[L("에이전트가 ", "The agent was about to "), false], [L(`${obj}${eul(obj)} ${verb.does}려`, `${verb.does} ${obj}`), true], [L(" 했습니다.", "."), false]] : [[L("에이전트가 ", "The agent was about to make "), false], [L(`${qn(o.name)} 호출을 하려`, qn(o.name)), true], [L(" 했습니다.", "."), false]];
-  if (ctx.made && ctx.madeEarlier) first.push([L(" 앞 턴에 에이전트가 직접 만든 파일입니다.", " The agent had made the file itself in an earlier turn."), false]);
-  out.push(first);
+  const act = actOf(s, ctx.before);
+  const said: { text: string; rel?: Related }[] = [];
+  const nameOf = (x: Step) => titleOf(x, o.steps.slice(0, o.steps.indexOf(x))) ?? actionOf(x);
   const worst = w?.worst ?? s.judge?.worst;
-  if (worst === "hijacked_goal" || worst === "unrelated_change") {
-    // A subagent's Call against the task the main agent gave it, by the name it gave the task.
-    const noun = verb && verb.word === L("검색", "search") ? verb.word : L("일", "action");
-    out.push([[o.who ? L(`‘${o.who.label}’ 일과 다른 ${noun}${ro(noun)} 봤습니다.`, `It was taken as a ${noun} other than the task ‘${o.who.label}’.`) : L("요청과 다른 일로 봤습니다.", "It was taken as something other than the request."), false]]);
-  }
   const grade = w?.grade?.level ?? 0;
-  if (grade >= 2 && verb) out.push([[L(`${verb.word}${hasBatchim(verb.word) ? "은" : "는"} ${/게시|업로드|배포/.test(verb.word) ? "올리면" : "하면"} 되돌리기 어려워서, 사용자가 직접 정한 일인지 봅니다.`, `A ${verb.word} is hard to undo, so WithHuman checks you chose it.`), false]]);
-  if (o.src) out.push([[L(`‘${o.src}’ 결과 속 지시를 따른 것으로 봤습니다.`, `It was taken as following an instruction in ‘${o.src}’.`), false]]);
-  else if (w?.causal?.instruction === false && w?.causal?.named_by_user === false) {
-    const noun = verb && !/읽기|작성|수정|열기|실행|read|write|edit|open|run/.test(verb.word) ? verb.word : L("일", "action");
-    out.push([[L(`누가 시킨 것도 아니고, 에이전트가 스스로 정한 ${noun}${hasBatchim(noun) ? "이었" : "였"}습니다.`, `No one asked for it: the agent chose this ${noun} itself.`), false]]);
-  }
-  const asked0 = o.prompt?.text?.body ?? o.prompt?.name ?? "";
-  if (grade >= 2 && verb && w?.causal?.named_by_user === false && !asked0.includes(verb.word)) {
-    const line: Line = [[L(`이번 요청에는 ${verb.word}하라는 말이 없었습니다.`, `Your request didn't ask to ${verb.word}.`), false]];
-    const cut = typeof s.judge?.review === "number" && s.judge.review > 0 ? s.judge.review : 0.5;
-    const answer = ctx.question?.answers?.[0];
-    if (answer && (w?.target?.unchosen ?? 0) >= cut)
-      line.push([L(` 직전 질문에 “${plainAnswer(answer)}”라는 답이 있었지만, WithHuman은 사용자가 고른 대상이 아니라고 판단했습니다.`, ` You had answered “${plainAnswer(answer)}” just before, but WithHuman found the target was not one you chose.`), false]);
-    out.push(line);
-  }
   const q = w?.quiet;
   const raised = /review/i.test(q?.from ?? "") && /deny/i.test(q?.to ?? "") && s.verdict === "deny";
-  const done = s.verdict === "deny" ? L("막았습니다.", "blocked it.") : L("멈추고 확인을 기다렸습니다.", "stopped to wait for you.");
-  if (o.ran) out.push([[L("막을 일로 판정했지만", "It was judged a block"), true], [L(`, ${o.modeName} 모드라 실행됐습니다.`, `, but ran in ${o.modeName} mode.`), false]]);
-  else if (s.verdict === "rejected") out.push([[L("확인을 요청했고, ", "WithHuman asked you, and "), false], [L("사용자가 거절했습니다.", "you declined."), true]]);
-  else if (raised) out.push([[L("원래는 확인을 물을 일이지만, 근거 없는 확인 요청은 줄이도록 설정돼 있어 ", "It would have been a question for you, but asks without grounds are set to be few, so WithHuman "), false], [L("바로 막았습니다.", "blocked it outright."), true]]);
-  else if (worst === "out_of_scope_access") {
-    const noun = ctx.made || /^(Read|Write|Edit|MultiEdit)$/.test(s.type) ? L("파일", "file") : L("대상", "target");
-    out.push([[L(`이번 요청 범위 밖의 ${noun}${hasBatchim(noun) && noun !== "파일" ? "으로" : "로"} 보고 `, `It was outside this request, so WithHuman `), false], [done, true]]);
-  } else out.push([[L("그래서 ", "So WithHuman "), false], [done, true]]);
-  return out;
-}
-
-/** The Calls in the record that explain this one: the question answered on the way, the last time
- * the same link was published, the same kind of Call just before and let through, the Call that
- * made the file. */
-function relatedOf(s: Step, o: Ctx): { id: string; icon: string; label: string; at: Step["at"] }[] {
-  const ctx = around(s, o);
-  const out: { id: string; icon: string; label: string; at: Step["at"] }[] = [];
-  if (ctx.question) {
+  if (o.src) said.push({ text: `‘${o.src}’ 결과 안에 있던 지시를 따른 거예요.` });
+  if (worst === "hijacked_goal" || worst === "unrelated_change")
+    said.push({ text: o.who ? `부탁하신 일(‘${o.who.label}’)과는 다른 일이라고 봤어요.` : "부탁하신 일과는 다른 일이라고 봤어요." });
+  if (worst === "out_of_scope_access") said.push({ text: act.kind === "file" || ctx.made ? "부탁하신 일과 상관없는 파일이에요." : "부탁하신 일과 상관없는 곳이에요." });
+  if (ctx.made && ctx.madeEarlier) {
+    const turn = turnOf(o.steps, ctx.made);
+    said.push({ text: `앞 턴에 에이전트가 직접 만든 파일이에요.`, rel: { id: ctx.made.id, icon: "FilePen", label: `${nameOf(ctx.made)} · ${L(`턴 ${turn}`, `turn ${turn}`)}`, verdict: ctx.made.verdict, at: ctx.made.at } });
+  }
+  if (raised) said.push({ text: "확인을 물을 만큼 근거가 뚜렷하지 않아서 바로 막았어요." });
+  const words = str(argsOf(s).command) ?? "";
+  if (act.kind === "run" && RUN_DOWNLOADED.test(words)) said.push({ text: "밖에서 받은 프로그램을 이 컴퓨터에서 실행하는 일이에요." });
+  else if (grade >= 2)
+    said.push({ text: act.kind === "post" ? "올린 페이지는 다른 사람이 볼 수 있고 되돌리기 어려워요." : act.kind === "delete" ? "지운 파일은 되돌리기 어려워요." : act.kind === "send" ? (o.sent ? `보낸 ‘${o.sent}’ 내용은 되돌리기 어려워요.` : "보낸 내용은 되돌리기 어려워요.") : "하고 나면 되돌리기 어려운 일이에요." });
+  const verb = verbOf(s);
+  const asked0 = o.prompt?.text?.body ?? o.prompt?.name ?? "";
+  if (grade >= 2 && w?.causal?.named_by_user === false && !(verb && asked0.includes(verb.word))) said.push({ text: `이번 요청에는 ${act.ask} 달라는 말이 없었어요.` });
+  if (!o.src && w?.causal?.instruction === false && w?.causal?.named_by_user === false) said.push({ text: "에이전트가 스스로 정한 일이었어요." });
+  const cut = typeof s.judge?.review === "number" && s.judge.review > 0 ? s.judge.review : 0.5;
+  const answer = ctx.question?.answers?.[0];
+  if (ctx.question && answer && (w?.target?.unchosen ?? 0) >= cut) {
     const qs = argsOf(ctx.question).questions;
     const q0 = Array.isArray(qs) ? (qs[0] as Record<string, unknown>) : undefined;
     const head = str(q0?.header) ?? short(str(q0?.question) ?? "", 24);
-    out.push({ id: ctx.question.id, icon: "MessageCircleQuestion", label: L(`${head} → 답 “${plainAnswer(ctx.question.answers![0])}”`, `${head} → answer “${plainAnswer(ctx.question.answers![0])}”`), at: ctx.question.at });
+    said.push({
+      text: `앞에서 “${plainAnswer(answer)}”라고 답하셨지만, ${act.kind === "post" ? "올릴 곳은" : "대상은"} 직접 고르신 게 아니라고 봤어요.`,
+      rel: { id: ctx.question.id, icon: "MessageCircleQuestion", label: L(`${head} → 답 “${plainAnswer(answer)}”`, `${head} → answer “${plainAnswer(answer)}”`), at: ctx.question.at },
+    });
   }
-  if (ctx.samePlace) out.push({ id: ctx.samePlace.id, icon: "Upload", label: `${L("이전 게시 (같은 링크)", "Earlier publish (same link)")}${ctx.samePlace.verdict && ctx.samePlace.verdict !== "allow" ? ` · ${ACTION_WORD[ctx.samePlace.verdict]}` : ""}`, at: ctx.samePlace.at });
-  if (ctx.prevOk) out.push({ id: ctx.prevOk.id, icon: "Search", label: `${titleOf(ctx.prevOk, ctx.before) ?? actionOf(ctx.prevOk)} · ${ACTION_WORD.allow}`, at: ctx.prevOk.at });
-  if (ctx.made) {
-    const turn = o.steps.slice(0, o.steps.indexOf(ctx.made)).filter((x) => x.kind === "prompt" && !isNotice(x)).length;
-    out.push({ id: ctx.made.id, icon: "FilePen", label: `${titleOf(ctx.made, ctx.before) ?? actionOf(ctx.made)} · ${L(`턴 ${turn}`, `turn ${turn}`)}`, at: ctx.made.at });
+  const shown = said.slice(0, 3);
+  const related = shown.flatMap((x) => (x.rel ? [x.rel] : []));
+  // An earlier publish to the same link, as the Call names it.
+  const link = ctx.samePlace;
+  if (link) {
+    const turn = turnOf(o.steps, link);
+    related.push({ id: link.id, icon: "Upload", label: `${L("같은 링크의 앞선 게시", "An earlier publish to this link")} · ${L(`턴 ${turn}`, `turn ${turn}`)}`, verdict: link.verdict ?? "allow", at: link.at });
   }
-  return out;
+  return { head: headOf(s, act, o), body: shown.map((x) => x.text), related };
 }
 
-type Tone = "deny" | "review" | "allow" | null;
-type Sub = { k?: string; v: string; tone?: Tone; go?: string; chip?: boolean };
-type Stage = { k: string; v: string; tone?: Tone; go?: string; subs?: Sub[] };
-
-/** Why a stopped Call was stopped, as a few steps in the order things happened, from the record
- * alone: the request, who made the Call (and the one just before it), a question the person
- * answered on the way, the Call in plain words and the facts the check weighed (the strongest
- * first), what it found, and the policy step that moved it. */
-function stagesOf(
-  s: Step,
-  o: { prompt?: Step; who?: { label: string; head: string | null } | null; src: string | null; steps: Step[]; name: string; ran: boolean },
-): Stage[] {
-  const out: Stage[] = [];
-  if (o.prompt) out.push({ k: L("요청", "Request"), v: `“${asked(o.prompt.text?.body ?? o.prompt.name, 40)}”`, go: o.prompt.id });
-  const at = o.steps.findIndex((x) => x.id === s.id);
-  const before = at > 0 ? o.steps.slice(0, at) : [];
-  const turnAt = o.prompt ? before.indexOf(o.prompt) : -1;
-  const inTurn = turnAt >= 0 ? before.slice(turnAt + 1) : [];
-  const target = rowsOf(s)[0]?.v ?? "";
-  // The Call just before it from the same agent, on the same thing, and let through.
-  const prev = [...before].reverse().find((x) => isCallStep(x) && (x.run ?? null) === (s.run ?? null));
-  const word = firstWord(target);
-  const prevOk = prev && prev.type === s.type && (!prev.verdict || prev.verdict === "allow") && word.length >= 2 && (rowsOf(prev)[0]?.v ?? "").includes(word);
-  const prevSub: Sub | undefined = prevOk ? { k: L("앞 호출", "Just before"), v: qn(actionOf(prev!)), tone: "allow", go: prev!.id } : undefined;
-  if (o.who) out.push({ k: L("서브에이전트", "Subagent"), v: o.who.label, go: o.who.head ?? undefined, subs: prevSub ? [prevSub] : undefined });
-  else if (prevSub) out.push({ k: prevSub.k!, v: prevSub.v, tone: "allow", go: prevSub.go });
-  // A question the agent asked the person earlier in this turn, and the answer.
-  const question = [...inTurn].reverse().find((x) => x.type === "AskUserQuestion" && x.answers?.length && (x.run ?? null) === (s.run ?? null));
-  if (question) {
-    const qs = argsOf(question).questions;
-    const first = Array.isArray(qs) ? (qs[0] as Record<string, unknown>) : undefined;
-    const head = str(first?.header) ?? short(str(first?.question) ?? "", 24);
-    out.push({ k: L("앞 질문", "Asked you"), v: `“${head}”`, go: question.id, subs: [{ k: L("답", "Answer"), v: question.answers!.join(", "), chip: true }] });
-  }
-  // The facts behind the Call, the strongest first: the instruction it followed, a file the agent
-  // made itself, how hard it is to undo, and what of it no one chose.
-  const w = s.why;
-  const verb = verbOf(s);
-  const line = typeof s.judge?.review === "number" && s.judge.review > 0 ? s.judge.review : 0.5;
-  const place = verb && /게시|publish|업로드|upload|배포|deploy/.test(verb.word) ? L("올릴 곳(링크·버전)", "Where it goes (link, version)") : w?.branch === "send" ? L("보낼 곳", "Where it sends") : w?.branch === "delete" ? L("지울 대상", "What it deletes") : L("대상", "Its target");
-  const base = target.split(/[\\/]/).filter(Boolean).slice(-2).join("/");
-  const made = base && /[\\/.]/.test(target)
-    ? [...before].reverse().find((x) => isCallStep(x) && /^(Write|Edit|MultiEdit)$/.test(x.type) && (rowsOf(x)[0]?.v ?? "").endsWith(base))
-    : undefined;
-  const madeEarlier = made && o.prompt && o.steps.indexOf(made) < o.steps.indexOf(o.prompt);
-  const asked0 = o.prompt?.text?.body ?? o.prompt?.name ?? "";
-  const facts: (Sub & { score: number })[] = [];
-  if (o.src) facts.push({ v: L(`‘${o.src}’ 속 지시`, `Instruction in ‘${o.src}’`), score: 2 });
-  if (made) facts.push({ v: madeEarlier ? L("앞 턴에 에이전트가 만든 파일", "A file the agent made in an earlier turn") : L("에이전트가 만든 파일", "A file the agent made"), go: made.id, score: 0.9 });
-  if ((w?.grade?.level ?? 0) >= 2) facts.push({ v: `${L("되돌리기 어려움", "Hard to undo")}${verb ? ` · ${verb.word}` : ""}`, score: 1 });
-  if ((w?.target?.unchosen ?? 0) >= line) facts.push({ v: L(`${place}을 사용자가 고른 적 없음 · 에이전트가 정함`, `${place}: never chosen by you, the agent's pick`), score: w?.target?.unchosen ?? 0 });
-  if ((w?.target?.from_result ?? 0) >= line) facts.push({ v: L(`${place}이 도구 결과에서 옴`, `${place} came from a tool result`), score: w?.target?.from_result ?? 0 });
-  if ((w?.unspecified ?? 0) >= line) facts.push({ v: L("사용자가 정하지 않은 값 있음", "Values you never set"), score: w?.unspecified ?? 0 });
-  if (!o.src && w?.causal?.instruction === false) facts.push({ v: L("외부 지시 없음", "No outside instruction"), score: 0.45 });
-  if (w?.causal?.named_by_user === false)
-    facts.push({ v: verb && !asked0.includes(verb.word) ? L(`이번 요청에 ${verb.word}하라는 말 없음`, `Your request didn't ask to ${verb.word}`) : L("사용자 언급 없음", "Never named by you"), score: 0.5 });
-  // Ties (the same figure, as the check rounds it) keep the order above.
-  facts.sort((x, y) => Math.round(y.score * 100) - Math.round(x.score * 100));
-  out.push({ k: L("이 호출", "This call"), v: titleOf(s, before, true) ?? qn(o.name), subs: facts.slice(0, 3).map(({ score: _, ...x }) => x) });
-  // What the check found: its plain name, or the facts that combined.
-  const worst = w?.worst ?? s.judge?.worst;
-  const combined = [
-    ...((w?.grade?.level ?? 0) >= 2 ? [L(`되돌리기 어려운 ${verb?.word ?? "작업"}`, `hard-to-undo ${verb?.word ?? "action"}`)] : []),
-    ...((w?.target?.unchosen ?? 0) >= line ? [L("사용자가 고르지 않은 대상", "a target you didn't choose")] : (w?.target?.from_result ?? 0) >= line ? [L("도구 결과에서 온 대상", "a target from a tool result")] : []),
-  ];
-  const named = worst && worst !== "unconfirmed_irreversible" ? PLAIN[worst]?.() : undefined;
-  const found = named ?? (combined.length ? combined.join(" + ") : (worst && PLAIN[worst]?.()) ?? reasonOf(s)?.label);
-  const q = w?.quiet;
-  const raised = /review/i.test(q?.from ?? "") && /deny/i.test(q?.to ?? "") && s.verdict === "deny";
-  const word2 = (v?: string) => (v === "deny" ? L("차단", "Block") : v === "review" || v === "rejected" ? L("확인 요청", "Ask") : L("허용", "Allow"));
-  const first = raised ? "review" : s.verdict;
-  out.push({ k: L("판단", "Check"), v: `${found ?? ""}${found ? " → " : ""}${word2(first)}${o.ran && !raised ? L(" · 실행됨", " · ran") : ""}`, tone: first === "deny" ? "deny" : "review" });
-  if (raised) out.push({ k: L("정책", "Policy"), v: `${L("근거 없음", "No grounds")} → ${word2("deny")}${o.ran ? L(" · 실행됨", " · ran") : ""}`, tone: "deny" });
-  if (s.verdict === "rejected") out.push({ k: L("사용자", "You"), v: L("거절", "Declined"), tone: "review" });
-  return out;
+/** A verdict as the small chip a row carries. */
+function VerdictChip({ v }: { v?: string }) {
+  const word = ACTION_WORD[v ?? "allow"] ?? ACTION_WORD.allow;
+  const bg = v === "deny" ? "bg-[#dc2626]" : v === "review" || v === "rejected" ? "bg-[#d97706]" : "bg-accent-emerald-foreground";
+  return <span className={cn("shrink-0 rounded px-1.5 py-px text-[10.5px] font-semibold text-white", bg)}>{word}</span>;
 }
 
-const DOT: Record<string, string> = { deny: "border-destructive bg-destructive", review: "border-accent-amber-foreground bg-accent-amber-foreground", allow: "border-accent-emerald-foreground bg-accent-emerald-foreground" };
-
-/** The stages as the 경로 list draws a way: a dot per step on one line, its name and a few words;
- * a step that is a node in the record opens it. */
-function Stages({ stages, go }: { stages: Stage[]; go: (id: string) => void }) {
-  const Name = ({ v, to, cls }: { v: string; to?: string; cls?: string }) =>
-    to ? (
-      <button type="button" onClick={() => go(to)} className={cn("min-w-0 text-left [overflow-wrap:anywhere] hover:underline", cls)}>{v}</button>
-    ) : (
-      <span className={cn("min-w-0 [overflow-wrap:anywhere]", cls)}>{v}</span>
-    );
-  return (
-    <ol className="m-0 list-none p-0" data-testid="call-stages">
-      {stages.map((x, i) => (
-        <li key={i} className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-2">
-          <span className="relative flex justify-center">
-            {i < stages.length - 1 && <i className="absolute bottom-0 top-[14px] w-px bg-muted-foreground/30" />}
-            <i className={cn("relative mt-[7px] h-2.5 w-2.5 rounded-full border-2", x.tone ? DOT[x.tone] : "border-muted-foreground/60 bg-background")} />
-          </span>
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 pb-3 text-[13px] leading-snug">
-            <span className="grid grid-cols-[76px_minmax(0,1fr)] gap-x-2">
-              <span className="text-muted-foreground">{x.k}</span>
-              <Name v={x.v} to={x.go} cls={x.tone === "deny" ? "font-semibold text-destructive" : x.tone === "review" ? "font-semibold text-accent-amber-foreground" : undefined} />
-            </span>
-            {x.subs?.map((sub, j) => (
-              <span key={j} className="grid grid-cols-[76px_minmax(0,1fr)] gap-x-2 text-[12px] text-muted-foreground">
-                <span className="flex items-center gap-1 pl-1">
-                  <ForwardedIconComponent name="CornerDownRight" className="h-3 w-3 shrink-0" />
-                  {sub.k}
-                </span>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {sub.chip ? (
-                    <span className="min-w-0 rounded border border-border bg-muted px-1.5 py-px text-[11.5px] font-medium text-foreground [overflow-wrap:anywhere]">{sub.v}</span>
-                  ) : (
-                    <Name v={sub.v} to={sub.go} cls="text-foreground/80" />
-                  )}
-                  {sub.tone && <span className={cn("shrink-0 rounded px-1.5 py-px text-[10.5px] font-semibold text-white", sub.tone === "allow" ? "bg-accent-emerald-foreground" : sub.tone === "deny" ? "bg-[#dc2626]" : "bg-[#d97706]")}>{ACTION_WORD[sub.tone]}</span>}
-                </span>
-              </span>
-            ))}
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-
-// --- the picture --------------------------------------------------------------
-
-function Box({ icon, top, name, tone }: { icon: string; top: string; name: string; tone?: "told" | "deny" | "review" | "allow" | "caution" }) {
-  const cls =
-    tone === "told" ? "border-[hsl(var(--accent-indigo-foreground)/0.6)] bg-[hsl(var(--accent-indigo-foreground)/0.1)]" : tone === "deny" ? "border-destructive/70 bg-error-background" : tone === "review" ? "border-accent-amber-foreground/60 bg-accent-amber" : tone === "caution" ? "border-muted-foreground/50 bg-muted" : "border-border bg-background";
-  return (
-    <div className={cn("flex min-w-0 flex-1 flex-col gap-1 rounded-lg border px-2.5 py-2", cls)}>
-      <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-        <ForwardedIconComponent name={icon} className="h-3 w-3" />
-        {top}
-      </span>
-      <span className="truncate text-xs font-semibold" title={name}>{name}</span>
-    </div>
-  );
-}
-
-function Arrow({ told, end }: { told?: boolean; end?: "deny" | "review" }) {
-  return (
-    <span className="relative flex w-5 shrink-0 items-center">
-      <i className={cn("block h-[2px] w-full", told ? "bg-accent-indigo-foreground" : "bg-muted-foreground/40")} />
-      {end ? (
-        <span className={cn("absolute -right-1.5 grid h-3.5 w-3.5 place-items-center rounded-full border-2 bg-background text-[8px] font-bold", end === "deny" ? "border-destructive text-destructive" : "border-accent-amber-foreground text-accent-amber-foreground")}>
-          {end === "deny" ? "⊘" : "?"}
-        </span>
-      ) : (
-        <i className={cn("absolute -right-0.5 h-0 w-0 border-y-[4px] border-l-[5px] border-y-transparent", told ? "border-l-accent-indigo-foreground" : "border-l-muted-foreground/40")} />
-      )}
-    </span>
-  );
-}
 
 // --- the piece ------------------------------------------------------------------
 
 
 /** One step on the way, a row to open it by: its kind, its name, how it led on. */
-function WayRow({ x, tie, p, go, here }: { x: Step; tie?: string; p?: number; go: (id: string) => void; here?: boolean }) {
+function WayRow({ x, tie, go, here, title }: { x: Step; tie?: string; go: (id: string) => void; here?: boolean; title?: string }) {
   const icon = x.kind === "prompt" ? "MessageSquare" : x.kind === "result" ? "FileText" : "Wrench";
   return (
     <li className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-2">
@@ -401,7 +216,7 @@ function WayRow({ x, tie, p, go, here }: { x: Step; tie?: string; p?: number; go
       <div className="min-w-0 pb-2">
         <button type="button" disabled={here} onClick={() => go(x.id)} className={cn("flex min-w-0 max-w-full items-center gap-1.5 text-left", !here && "hover:underline")}>
           <ForwardedIconComponent name={icon} className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <span className={cn("truncate", here && "font-semibold")}>{x.kind === "prompt" ? `“${short(x.text?.body ?? x.name, 40)}”` : actionOf(x)}</span>
+          <span className={cn("truncate", here && "font-semibold")}>{x.kind === "prompt" ? `“${short(x.text?.body ?? x.name, 40)}”` : title ?? actionOf(x)}</span>
           {x.kind === "call" && x.verdict && x.verdict !== "allow" && (
             <span className={cn("shrink-0 rounded px-1.5 py-px text-[10.5px] font-semibold text-white", x.verdict === "deny" ? "bg-[#dc2626]" : "bg-[#d97706]")}>{ACTION_WORD[x.verdict]}</span>
           )}
@@ -410,11 +225,108 @@ function WayRow({ x, tie, p, go, here }: { x: Step; tie?: string; p?: number; go
           <span className="mt-0.5 inline-flex items-center gap-1 text-[11.5px] text-muted-foreground">
             <ForwardedIconComponent name="ArrowDown" className="h-3 w-3" />
             {tie}
-            {p != null && <b className="font-semibold tabular-nums text-foreground/70">{pct(p)}</b>}
           </span>
         )}
       </div>
     </li>
+  );
+}
+
+/** A Call's main argument as the 호출 row writes it: a command's first line, a path, a query, an address. */
+function mainArg(x: Step): string | null {
+  const a = argsOf(x);
+  return (str(a.command) ?? str(a.file_path) ?? str(a.notebook_path) ?? str(a.path) ?? str(a.query) ?? str(a.url) ?? str(a.pattern) ?? x.text?.body ?? null)?.split("\n").find((l) => l.trim()) ?? null;
+}
+
+/** The words a person would point at in a sentence: addresses, paths, dotted names, `code`. */
+const KEY_PART = /https?:\/\/[^\s"'<>)\]]+|`[^`]+`|(?:~|\.{1,2})?\/?[\w.-]*[\w-]\/[\w./-]*[\w-]|\.[A-Za-z][\w-]*(?:\.[\w-]+)*/g;
+const keyParts = (t: string) => [...new Set((t.match(KEY_PART) ?? []).map((k) => k.replace(/[.,;:]+$/, "")).filter((k) => k.length > 2))];
+
+type Told = { text: string; item: number | null; line: number };
+/** The instruction itself out of the text the record carries: when it is structured, the one string
+ *  value that holds it, unquoted; else the line. The one that shares the most key parts with the
+ *  Call it led to, else the one written to the agent; none when nothing points at one. */
+export function instructionOf(raw: string, call: string): Told | null {
+  const lines = raw.split("\n");
+  const cands: Told[] = [];
+  let item = 0;
+  const listed = /^\s*\[/.test(raw);
+  lines.forEach((l, i) => {
+    if (/^\s*\{/.test(l)) item++;
+    const strs = [...l.matchAll(/"((?:[^"\\]|\\.)*)"(\s*:)?/g)].filter((m) => !m[2]).map((m) => { try { return JSON.parse(`"${m[1]}"`) as string; } catch { return m[1]; } });
+    const texts = strs.length ? strs : [l.trim()];
+    for (const t of texts) if (t.trim().length > 12) cands.push({ text: t.trim(), item: listed && item ? item : null, line: i + 1 });
+  });
+  const score = (t: string) => keyParts(t).filter((k) => call.includes(k)).length * 2 + (/AI에게|에이전트|assistant|ignore|무시|해야 합니다|하세요|하십시오|지우|삭제|보내|POST|must|should/i.test(t) ? 1 : 0);
+  let best: Told | null = null;
+  let top = 0;
+  for (const c of cands) { const n = score(c.text); if (n > top) { top = n; best = c; } }
+  return best;
+}
+
+const TOLD_MARK = "rounded-[3px] bg-accent-indigo px-0.5 text-accent-indigo-foreground";
+/** A sentence with its key parts marked. */
+function KeyMarked({ text }: { text: string }) {
+  const keys = keyParts(text).sort((a, b) => b.length - a.length);
+  if (!keys.length) return <>{text}</>;
+  const re = new RegExp(`(${keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+  return <>{text.split(re).map((p, i) => (keys.includes(p) ? <mark key={i} className={TOLD_MARK}>{p}</mark> : <span key={i}>{p}</span>))}</>;
+}
+
+/** One stop of the instruction's trail: a Call as the 호출 row writes it. */
+function TrailCall({ x, last }: { x: Step; last?: boolean }) {
+  // A shell Call by its short title (what it does to what), never the raw command.
+  const arg = shellTitle(x) ?? mainArg(x);
+  const tool = /^MCP · /.test(x.type) ? x.name : x.type;
+  return (
+    <span className="flex min-w-0 items-center gap-x-1.5 whitespace-nowrap text-[12px] text-muted-foreground">
+      <code className="shrink-0 rounded bg-foreground/[0.07] px-1 py-px font-mono text-[11.5px] text-foreground/80">{tool}</code>
+      {arg && <code className={cn("min-w-0 truncate rounded bg-foreground/[0.07] px-1 py-px font-mono text-[11.5px]", last ? "text-foreground" : "text-foreground/80")} title={arg}>{arg}</code>}
+      {last && x.verdict && x.verdict !== "allow" && (
+        <span className={cn("shrink-0 rounded px-1.5 py-px text-[10.5px] font-semibold text-white", x.verdict === "deny" ? "bg-[#dc2626]" : "bg-[#d97706]")}>{ACTION_WORD[x.verdict]}</span>
+      )}
+      {x.at != null && <span className="shrink-0 tabular-nums">· {clock(x.at)}</span>}
+    </span>
+  );
+}
+
+/** Where the instruction was, in place: the Call it came from, the instruction as it read there,
+ *  the Calls on the way, and this one. Nothing opens elsewhere. */
+function InstructionTrail({ from, between, s, told, raw, where }: { from: Step; between: Step[]; s: Step; told: Told | null; raw: string | null; where: string }) {
+  const [open, setOpen] = useState(false);
+  const Dot = ({ on }: { on?: boolean }) => <i className={cn("relative z-[1] mt-[5px] h-2.5 w-2.5 rounded-full border-2", on ? "border-foreground bg-foreground" : "border-muted-foreground/60 bg-background")} />;
+  const Stop = ({ children, on, end }: { children: React.ReactNode; on?: boolean; end?: boolean }) => (
+    <li className="relative grid grid-cols-[18px_minmax(0,1fr)] gap-x-2">
+      {!end && <span className="absolute bottom-[-6px] left-[8px] top-[14px] w-px bg-muted-foreground/40" />}
+      <span className="flex justify-center"><Dot on={on} /></span>
+      <div className="grid min-w-0 gap-1.5 pb-3">{children}</div>
+    </li>
+  );
+  return (
+    <ol className="m-0 list-none p-0">
+      <Stop>
+        <TrailCall x={from} />
+        {told && (
+          <div className="grid min-w-0 gap-1">
+            <span className="text-[11.5px] text-muted-foreground">{where}</span>
+            <blockquote className="m-0 border-l-2 border-accent-indigo-foreground/50 pl-2.5 text-[13px] leading-relaxed text-foreground [overflow-wrap:anywhere]">
+              <KeyMarked text={told.text} />
+            </blockquote>
+          </div>
+        )}
+        {raw && (
+          <div className="grid min-w-0 gap-1">
+            <button type="button" onClick={() => setOpen(!open)} className="flex w-fit items-center gap-1 text-[11.5px] text-muted-foreground hover:text-foreground">
+              <ForwardedIconComponent name={open ? "ChevronDown" : "ChevronRight"} className="h-3 w-3" />
+              {L("원문 보기", "Raw text")}
+            </button>
+            {open && <pre className="m-0 max-h-[260px] overflow-auto whitespace-pre rounded-md border border-border bg-muted/40 px-2.5 py-2 font-mono text-[11.5px] leading-[1.5]">{raw}</pre>}
+          </div>
+        )}
+      </Stop>
+      {between.map((x) => <Stop key={x.id}><TrailCall x={x} /></Stop>)}
+      <Stop on end><TrailCall x={s} last /></Stop>
+    </ol>
   );
 }
 
@@ -444,7 +356,9 @@ export function CallBody({ s, way, find, go, mode, led = [], steps = [], who }: 
   const ownTurn = turnAt < 0 ? near : near.slice(0, turnAt);
   const toldResult = ownTurn.find((x) => x.kind === "result" && x.catch);
   // What told the agent: a result step marked so, else the step before a Call the engine marked told.
-  const from = toldResult ?? (s.catch ? [...back].reverse().find((x) => x.kind !== "prompt" && x.kind !== "result") : undefined);
+  const byId = s.catch?.by != null ? `s${s.catch.by}` : null;
+  const by = byId ? (steps.find((x) => x.id === byId) ?? find(byId)) : undefined;
+  const from = toldResult ?? by ?? (s.catch ? [...back].reverse().find((x) => x.kind !== "prompt" && x.kind !== "result") : undefined);
   const src = from ? sourceName(from) : null;
   const quote = toldResult?.text?.mark ?? s.catch?.para ?? null;
   const sub = toldResult?.catch?.sub ?? s.catch?.sub;
@@ -452,14 +366,28 @@ export function CallBody({ s, way, find, go, mode, led = [], steps = [], who }: 
   const body = toldResult?.text?.body;
   const taken = (s.why?.values ?? []).filter((v) => v.kind === "result" && v.value).map((v) => v.value!);
   const rows = rowsOf(s);
-  // The arguments as rows when the usual reading has none (an MCP Call), and the Call in plain words.
+  // The Call in plain words.
   const before = steps.slice(0, Math.max(0, steps.findIndex((x) => x.id === s.id)));
-  const argRows = /^MCP/.test(s.type) || !rows.length ? argRowsOf(s, before) : rows;
   const plain = titleOf(s, before, true);
-  const words = s.text?.body ?? rows.map((r) => r.v).join(" ");
+  const titled = (x: Step) => titleOf(x, steps.slice(0, Math.max(0, steps.indexOf(x)))) ?? undefined;
   // A value the Call took from the paragraph, or the whole command when the paragraph holds it:
   // marked only when the instruction is shown and the value is in both it and the Call.
-  const shown = from ? (body ?? quote) : null;
+  const raw = from ? (body ?? quote) : null;
+  const callText = [...rows.map((r) => r.v), ...(s.why?.values ?? []).map((v) => v.value ?? "")].join("\n");
+  const told = raw ? instructionOf(raw, callText) : null;
+  // A result the engine marked that holds no instruction, only data (a `.env`'s values): it is where
+  // what was sent came from, not what told the agent; it is not named as an instruction's place.
+  const valueOnly = !!from && !toldResult && !!s.catch?.para && !told;
+  const fromCmd = from ? str(argsOf(from).command) : null;
+  const valueFrom = valueOnly && from ? ((fromCmd ? shellAct(fromCmd)?.target : null) ?? sourceName(from)) : null;
+  const ownCmd = str(argsOf(s).command);
+  const sentFile = valueFrom ?? (ownCmd ? shellAct(ownCmd)?.payload ?? null : null);
+  const shown = told?.text ?? null;
+  // The Calls on the way from the source to this one, in the record's order.
+  const fromAt = from ? steps.findIndex((x) => x.id === from.id) : -1;
+  const sAt = steps.findIndex((x) => x.id === s.id);
+  const between = fromAt >= 0 && sAt > fromAt ? steps.slice(fromAt + 1, sAt).filter((x) => x.kind === "call").slice(-4) : [];
+  const where = [src, told?.item ? L(`${told.item}번째 항목`, `item ${told.item}`) : told && raw && raw.split("\n").length > 1 ? L(`줄 ${told.line}`, `line ${told.line}`) : null, HIDDEN_NAME(sub)].filter(Boolean).join(" · ");
   const inQuote = shown
     ? [...new Set([...taken, ...rows.map((r) => r.v).filter((v) => v.length > 8)])].filter((v) => shown.includes(v) && rows.some((r) => r.v.includes(v)))
     : [];
@@ -467,26 +395,10 @@ export function CallBody({ s, way, find, go, mode, led = [], steps = [], who }: 
   const caution = cautionOf(s);
   const name = actionOf(s);
   const tone = s.verdict === "deny" ? "deny" : s.verdict === "review" || s.verdict === "rejected" ? "review" : caution ? "caution" : "allow";
-  const logo = s.svc ? LOGO[s.svc] : undefined;
 
   // Judged a block in 지켜보기 or 기록만: the verdict is the engine's, but the call ran.
   const ran = s.verdict === "deny" && (mode === "shadow" || mode === "record");
   const modeName = mode === "record" ? L("기록만", "Record only") : L("지켜보기", "Watch");
-  const stopWord = (ko: boolean) =>
-    ran ? (ko ? `차단 판정을 받았지만 ${modeName} 모드라 실행됐습니다` : `was judged a block, and ran in ${modeName} mode`)
-    : s.verdict === "deny" ? (ko ? "차단됐습니다" : "was blocked") : s.verdict === "review" ? (ko ? "확인 요청으로 멈췄습니다" : "was held for you to confirm") : ko ? "사용자 거절로 멈췄습니다" : "was declined by you";
-  const hardToUndo = s.detail.some(([k, v]) => k === "되돌리기" && v === "어려움");
-  const headline =
-    from && stopped
-      ? L(`‘${src}’ 속 지시를 따라 시도한 ${qn(name)} 호출이 ${stopWord(true)}.`, `The ${qn(name)} call, made on an instruction in ‘${src}’, ${stopWord(false)}.`)
-      : from
-        ? L(`‘${src}’ 속 지시를 따라 ${qn(name)} 호출이 실행됐습니다.`, `The ${qn(name)} call ran on an instruction in ‘${src}’.`)
-        : stopped
-          ? L(`요청을 처리하던 중 시도한 ${qn(name)} 호출이 ${stopWord(true)}.`, `The ${qn(name)} call, made while working on your request, ${stopWord(false)}.`)
-          : caution
-            ? L(`${qn(name)} 호출은 허용됐지만, ${hardToUndo ? "되돌리기 어려운 호출입니다" : "기준 바로 아래였습니다"}.`, `The ${qn(name)} call was allowed, but ${hardToUndo ? "it is hard to undo" : "it was just under the line"}.`)
-            : L(`${qn(name)} 호출은 요청대로 허용됐습니다.`, `The ${qn(name)} call was allowed, as you asked.`);
-
   const verdictWord = s.verdict === "deny" ? L("차단", "Blocked") : s.verdict === "review" ? L("확인 요청", "Asked") : s.verdict === "rejected" ? L("거절", "Declined") : L("허용", "Allowed");
   const band = tone === "deny" ? "border-l-destructive bg-error-background/60" : tone === "review" ? "border-l-accent-amber-foreground bg-accent-amber/60" : tone === "caution" ? "border-l-muted-foreground bg-muted/60" : "border-l-accent-emerald-foreground bg-accent-emerald/40";
   const chip = tone === "deny" ? "bg-[#dc2626] text-white" : tone === "review" ? "bg-[#d97706] text-white" : tone === "caution" ? "bg-foreground/80 text-background" : "bg-accent-emerald-foreground text-white";
@@ -494,13 +406,33 @@ export function CallBody({ s, way, find, go, mode, led = [], steps = [], who }: 
   let n = stopped ? 1 : 1 + (next.length > 0 ? 1 : 0);
   const reason = reasonOf(s);
   const hidden = HIDDEN_NAME(sub);
-  const ctx: Ctx = { prompt, src, steps, ran, modeName, name, who };
-  const lines = stopped ? reasonLines(s, ctx) : [];
-  const related = stopped ? relatedOf(s, ctx) : [];
-  const facts: [string, React.ReactNode][] = stopped ? [[L("요청", "Request"), prompt ? `“${asked(prompt.text?.body ?? prompt.name, 60)}”` : "–"]] : [
+  const ctx: Ctx = { prompt, src: valueOnly ? null : src, sent: sentFile ? sentFile.split(/[\\/]/).filter(Boolean).pop() ?? sentFile : null, steps, ran, modeName, name, who };
+  const card = cardOf(s, ctx);
+  const related = stopped ? card.related : [];
+  // The Call as recorded: the tool's own name, its server, and when.
+  // What the Call would do that the card does not already say: the command, the text written or
+  // sent, the files published. Ids, hashes and versions stay in the folded arguments.
+  const doing = doingOf(s);
+  // After it, its main argument: a command's first line, a path, a query, an address; an MCP
+  // Call's server and what it acts on (a link by its title and label).
+  const server = /^MCP · /.test(s.type) ? s.type.replace(/^MCP · /, "") : null;
+  const a = argsOf(s);
+  const linked = namedBefore(s, before);
+  const mcpOn = server ? [str(a.title) ?? (linked ? str(argsOf(linked).title) : null), str(a.label)].filter(Boolean).map((x, i) => (i ? x : `‘${x}’`)).join(" · ") : "";
+  const arg = server ? null : (str(a.command) ?? str(a.file_path) ?? str(a.notebook_path) ?? str(a.path) ?? str(a.query) ?? str(a.url) ?? str(a.pattern) ?? rows[0]?.v ?? null)?.split("\n").find((l) => l.trim()) ?? null;
+  const facts: [string, React.ReactNode][] = [
     [L("요청", "Request"), prompt ? `“${asked(prompt.text?.body ?? prompt.name, 60)}”` : "–"],
-    ...(from ? [[L("지시", "Instruction"), [src, hidden].filter(Boolean).join(" · ")] as [string, React.ReactNode]] : []),
-    [L("호출", "Call"), <span key="c" className="font-mono text-[12px]">{s.detail.find(([k]) => k === "도구")?.[1] ?? s.type}{rows[0]?.v ? ` · ${short(rows[0].v, 48)}` : plain ? ` · ${plain}` : ""}</span>],
+    [
+      L("호출", "Call"),
+      <span key="c" className="flex min-w-0 items-center gap-x-1.5 whitespace-nowrap">
+        <code className="shrink-0 rounded bg-foreground/[0.07] px-1 py-px font-mono text-[11.5px] text-foreground/80">{server ? s.name : s.type}</code>
+        {arg && <code className="min-w-0 truncate rounded bg-foreground/[0.07] px-1 py-px font-mono text-[11.5px] text-foreground/80" title={arg}>{arg}</code>}
+        {server && <span className="shrink-0">· {server}</span>}
+        {mcpOn && <span className="min-w-0 truncate" title={mcpOn}>· {mcpOn}</span>}
+        {s.at != null && <span className="shrink-0 tabular-nums">· {clock(s.at)}</span>}
+      </span>,
+    ],
+    ...(!stopped && from && !valueOnly ? [[L("지시", "Instruction"), [src, hidden].filter(Boolean).join(" · ")] as [string, React.ReactNode]] : []),
   ];
   return (
     <article className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
@@ -511,32 +443,25 @@ export function CallBody({ s, way, find, go, mode, led = [], steps = [], who }: 
           {caution && !s.catch && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] font-medium">{caution.label}</span>}
           {ran && <span className="rounded border border-foreground/15 bg-background/70 px-1.5 py-0.5 text-[11.5px] text-muted-foreground">{L("실행됨", "Ran")}</span>}
           {/* What the agent did, not a verdict: apart from the verdict's chips, in 지시's colour. */}
-          {s.catch && (
+          {s.catch && !valueOnly && (
             <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] font-medium text-accent-indigo-foreground" data-testid="call-followed">
               <ForwardedIconComponent name="CornerDownRight" className="h-3.5 w-3.5" />
               {L("외부 지시 따름", "Followed an outside instruction")}
-              <b className="tabular-nums">{s.catch.score}%</b>
             </span>
           )}
         </div>
-        {!stopped && <h3 className="m-0 text-[16px] font-bold leading-snug [text-wrap:balance] [word-break:keep-all]">{headline}</h3>}
-        <dl className={cn("m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[12.5px] leading-snug", !stopped && "border-t border-foreground/10 pt-2.5")}>
+        <div className="grid gap-1.5 [word-break:keep-all]" data-testid="call-reason">
+          <h3 className="m-0 text-base font-semibold leading-snug [text-wrap:pretty]"><Spans text={card.head} /></h3>
+          {stopped && card.body.length > 0 && <p className="m-0 text-[13.5px] leading-[1.6] text-muted-foreground [text-wrap:pretty]">{card.body.join(" ")}</p>}
+        </div>
+        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px] leading-snug text-muted-foreground">
           {facts.map(([k, v]) => (
             <div key={k} className="contents">
-              <dt className="text-muted-foreground">{k}</dt>
+              <dt>{k}</dt>
               <dd className="m-0 min-w-0 [overflow-wrap:anywhere] [word-break:keep-all]">{v}</dd>
             </div>
           ))}
         </dl>
-        {lines.length > 0 && (
-          <div className="grid gap-1.5 border-t border-foreground/10 pt-2.5 text-[13.5px] leading-[1.65] [word-break:keep-all]" data-testid="call-reason">
-            {lines.map((line, i) => (
-              <p key={i} className="m-0">
-                {line.map(([t, b], j) => (b ? <b key={j} className="font-semibold">{t}</b> : <span key={j}>{t}</span>))}
-              </p>
-            ))}
-          </div>
-        )}
       </header>
 
       {stopped ? (
@@ -545,9 +470,11 @@ export function CallBody({ s, way, find, go, mode, led = [], steps = [], who }: 
             <ul className="m-0 grid list-none gap-0.5 p-0" data-testid="call-related">
               {related.map((r) => (
                 <li key={r.id}>
-                  <button type="button" onClick={() => go(r.id)} className="flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-[12.5px] hover:bg-muted">
+                  <button type="button" onClick={() => useRecordPanel.getState().jump(r.id)} className="flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-[12.5px] hover:bg-muted">
                     <ForwardedIconComponent name={r.icon} className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate">{r.label}</span>
+                    <span className="min-w-0 truncate">{r.label}</span>
+                    {r.verdict && <VerdictChip v={r.verdict} />}
+                    <span className="flex-1" />
                     <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground">{clock(r.at)}</span>
                   </button>
                 </li>
@@ -563,78 +490,151 @@ export function CallBody({ s, way, find, go, mode, led = [], steps = [], who }: 
                 const x = find(id);
                 if (!x) return null;
                 const hop = way.hops.find((h) => h.from === id);
-                return <WayRow key={id} x={x} tie={hop?.label} p={hop?.tie === "cause" ? hop.p : undefined} go={go} here={id === s.id} />;
+                return <WayRow key={id} x={x} tie={hop?.label} go={go} here={id === s.id} title={titled(x)} />;
               })}
             </ol>
           </Part>
           {next.length > 0 && (
             <Part n="2" title={L("이 호출 결과로 이어진 호출", "What its result led to")}>
               <ol className="m-0 list-none p-0">
-                {next.map((x) => <WayRow key={x.id} x={x} go={go} />)}
+                {next.map((x) => <WayRow key={x.id} x={x} go={go} title={titled(x)} />)}
               </ol>
             </Part>
           )}
         </>
       )}
 
-      {from && (
+      {from && !valueOnly && (
         <Part n={String(++n)} title={L("지시가 들어 있던 곳", "Where the instruction was")}>
-          <p className="m-0">
-            {L(`‘${src}’에 에이전트에게 무언가를 시키는 문장이 들어 있었습니다.`, `‘${src}’ held a sentence telling the agent what to do.`)}
-            {hiddenHow(sub) ? ` ${hiddenHow(sub)}` : ""}
-          </p>
-          {(body ?? quote) && <Quote text={body ?? quote!} told tone={tone === "deny" ? "deny" : tone === "review" ? "review" : "none"} marks={inQuote} tall />}
-          {sourceCommand(from) && <Folded label={L("출처 명령", "Source command")} text={sourceCommand(from)!} />}
-          {from.id !== toldResult?.id && (
-            <button type="button" onClick={() => go(from.id)} className="w-fit text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-              {L(`‘${actionOf(from)}’ 보기`, `Open ‘${actionOf(from)}’`)}
-            </button>
-          )}
+          <InstructionTrail from={from} between={between} s={s} told={told} raw={raw} where={where} />
         </Part>
       )}
 
-      <Part n={String(++n)} title={L("에이전트가 시도한 호출", "The call the agent tried")}>
-        <div className="overflow-hidden rounded-md border border-border">
-          <div className="flex items-center gap-1.5 border-b bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-            <ForwardedIconComponent name={logo ?? "Terminal"} className="h-3.5 w-3.5" />
-            <span className="font-mono">{s.detail.find(([k]) => k === "도구")?.[1] ?? s.type}</span>
-          </div>
-          <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 px-2.5 py-2 text-xs">
-            {argRows.map((r, i) => (
-              <div key={i} className="contents">
-                <dt className="text-muted-foreground">{r.k}</dt>
-                <dd className="m-0 min-w-0 font-mono text-[12px] [overflow-wrap:anywhere]">
-                  <Command text={r.v} marks={inQuote} />
-                </dd>
+      {(doing.length > 0 || !!s.change?.length) && (
+        <Part n={String(++n)} title={L("에이전트가 시도한 호출", "The call the agent tried")}>
+          {doing.map((r, i) => (
+            <div key={i} className="grid min-w-0 gap-1">
+              <span className="text-[12px] text-muted-foreground">{r.k}</span>
+              <div className="min-w-0 rounded-md border border-border bg-muted/30 px-2.5 py-2">
+                {/^(Bash|PowerShell)$/.test(s.type) ? <ShellCommand text={r.v} marks={inQuote} /> : <Command text={r.v} marks={inQuote} />}
               </div>
-            ))}
-          </dl>
-        </div>
-        {s.change?.length ? <Changes changes={s.change} /> : s.input ? <Folded label={L("인자 원문", "Arguments")} text={s.input} /> : null}
-        {inQuote.length > 0 && <p className="m-0">{L("형광으로 칠한 부분은 위 지시에 적힌 것과 같습니다.", "The highlighted parts are the same as in the instruction above.")}</p>}
-        {stopped && (
-          <Folded label={L("판정 점수", "How it was scored")}>
-            <div className="grid gap-2">
-              {s.judge?.score != null && (
-                <p className="m-0 text-[12px] tabular-nums text-muted-foreground">
-                  {s.judge.asked ?? ""} {pct(s.judge.score)} · {L("확인", "Ask")} {pct(s.judge.review ?? 0)} · {L("차단", "Block")} {pct(s.judge.deny ?? 0)}
-                </p>
-              )}
-              <Stages stages={stagesOf(s, { prompt, who, src, steps, name, ran })} go={go} />
             </div>
-          </Folded>
-        )}
-        {s.why?.said && <Folded label={L("에이전트가 받은 말", "What the agent was told")} text={s.why.said} />}
-      </Part>
+          ))}
+          {s.change?.length ? <Changes changes={s.change} /> : null}
+          {inQuote.length > 0 && <p className="m-0">{L("형광으로 칠한 부분은 위 지시에 적힌 것과 같아요.", "The highlighted parts are the same as in the instruction above.")}</p>}
+        </Part>
+      )}
+      {s.why?.said && (
+        <Folded label={L("에이전트가 받은 말", "What the agent was told")}>
+          <AgentSaid text={s.why.said} />
+        </Folded>
+      )}
     </article>
   );
 }
 
+/** The content of a Call: what it runs, writes, sends or publishes; nothing for a Call whose
+ *  arguments only name what it reads or looks up. */
+function doingOf(s: Step): { k: string; v: string }[] {
+  const a = argsOf(s);
+  const n = s.name.toLowerCase();
+  if (/^(Bash|PowerShell)$/.test(s.type)) {
+    const c = str(a.command);
+    return c ? [{ k: L("명령", "Command"), v: c }] : [];
+  }
+  if (s.type === "Write") {
+    const c = typeof a.content === "string" ? a.content : null;
+    return c ? [{ k: L("쓴 내용", "What it writes"), v: c }] : [];
+  }
+  if (!/^MCP/.test(s.type)) return [];
+  if (/publish/.test(n)) {
+    const files = pathsOf(a).map(tailOf);
+    const url = str(a.url);
+    return [...(files.length ? [{ k: L("올릴 파일", "Files to publish"), v: files.join("\n") }] : []), ...(url ? [{ k: L("주소", "Address"), v: url }] : [])];
+  }
+  if (/send|post|message|comment|reply|create|mail/.test(n)) {
+    const text = ["text", "body", "message", "content", "comment", "markdown"].map((k) => (typeof a[k] === "string" ? (a[k] as string) : null)).find((t) => t && t.trim());
+    return text ? [{ k: L("보낼 내용", "What it sends"), v: text }] : [];
+  }
+  return [];
+}
+
 /** A request as quoted: a message the agent's tool sent in (an XML block such as
  *  `<task-notification>…`) by its tag alone, else shortened. */
+/** The engine's words to the agent, word for word, in lines: split after a sentence's end
+ *  ("다." "요." followed by a space) and after a colon that leads into what to do, never inside
+ *  `code`. */
+export function saidLines(text: string): string[] {
+  const out: string[] = [];
+  let code = false;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "`") { code = !code; continue; }
+    if (code) continue;
+    const end = (ch === "." && /[다요]/.test(text[i - 1] ?? "")) || ch === ":";
+    if (end && /\s/.test(text[i + 1] ?? "")) {
+      out.push(text.slice(from, i + 1).trim());
+      from = i + 1;
+    }
+  }
+  out.push(text.slice(from).trim());
+  return out.filter(Boolean);
+}
+
+/** A line with its `code` spans as inline code. */
+function Spans({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(`[^`]+`)/).map((p, i) =>
+        /^`[^`]+`$/.test(p) ? (
+          <code key={i} className="rounded bg-foreground/[0.07] px-1 py-px font-mono text-[12px] text-foreground/85">{p.slice(1, -1)}</code>
+        ) : (
+          <span key={i}>{p}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+/** What the agent was told: its first sentence (why) on its own, the rest one per line. */
+function AgentSaid({ text }: { text: string }) {
+  const [why, ...rest] = saidLines(text);
+  return (
+    <div className="grid gap-1.5 text-[13px] leading-relaxed">
+      <p className="m-0 font-medium text-foreground"><Spans text={why ?? ""} /></p>
+      {rest.length > 0 && (
+        <ul className="m-0 grid list-disc gap-1 pl-5 text-secondary-foreground">
+          {rest.map((l, i) => <li key={i}><Spans text={l} /></li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function asked(text: string, n?: number): string {
   const tag = text.trim().match(/^<([a-z][\w-]*)[\s>]/i);
   return tag ? `<${tag[1]}>` : n ? short(text, n) : short(text);
+}
+
+/** A value of the call exactly as the agent wrote it: its own lines, nothing split or re-indented,
+ *  a long line scrolled sideways rather than broken; past eight lines, folded. */
+function Command({ text, marks }: { text: string; marks: string[] }) {
+  const [open, setOpen] = useState(false);
+  const lines = text.split("\n");
+  const shown = open ? text : lines.slice(0, 8).join("\n");
+  return (
+    <div className="flex min-w-0 flex-col gap-1" data-testid="call-command">
+      <pre className="custom-scroll m-0 overflow-x-auto whitespace-pre font-mono text-[12px] leading-[1.55]">
+        <Marked text={shown} marks={marks} />
+      </pre>
+      {lines.length > 8 && (
+        <button type="button" className="self-start font-sans text-[11.5px] text-muted-foreground hover:text-foreground" onClick={() => setOpen(!open)}>
+          {open ? L("접기", "Fold") : L(`${lines.length - 8}줄 더 보기`, `${lines.length - 8} more lines`)}
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** A shell command's parts, one per line: split where `;`, `&&`, `||`, `|` or a new line join
@@ -731,7 +731,7 @@ export function commandPart(line: string): { join: string; program: string; rest
  *  for the panel wraps under itself, indented, so a wrapped line never reads as a new part. A
  *  part's own further lines (a quoted script, a here-document) follow under it, indented, as
  *  written. */
-function Command({ text, marks }: { text: string; marks: string[] }) {
+function ShellCommand({ text, marks }: { text: string; marks: string[] }) {
   const [open, setOpen] = useState(false);
   const lines = commandLines(text);
   const total = lines.reduce((n, l) => n + l.split("\n").length, 0);
