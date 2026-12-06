@@ -377,13 +377,54 @@ jobs:
         with:
           tool: cargo-packager@0.11.8
 
+      - name: Build the Windows binaries
+        run: scripts/package-windows.sh ${{ matrix.app }} --build-only
+
+      # Code-signed by SignPath (README's code signing policy) once the project is set up there:
+      # sign the inner app and local-engine binaries before NSIS packages them, then sign the
+      # installer itself so Smart App Control trusts every executable we ship. Until the repository
+      # has the SIGNPATH_ORGANIZATION_ID variable these steps are skipped and builds go out
+      # unsigned, as before.
+      - name: Upload the app binaries to sign
+        id: unsigned_binaries
+        if: matrix.app == 'personal' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: withhuman-windows-binaries-unsigned
+          path: |
+            target/release/withhuman-viewer.exe
+            target/release/withhuman-local.exe
+          retention-days: 1
+
+      - name: Sign the app binaries
+        if: matrix.app == 'personal' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: withhuman-viewer
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned_binaries.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/signed-binaries
+
+      - name: Place the signed app binaries
+        if: matrix.app == 'personal' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        run: |
+          for exe in withhuman-viewer.exe withhuman-local.exe; do
+            mv "dist/signed-binaries/$exe" "target/release/$exe"
+            status=$(powershell -NoProfile -Command "(Get-AuthenticodeSignature 'target/release/$exe').Status" | tr -d '\r')
+            echo "$exe: $status"
+            test "$status" = "Valid"
+          done
+
       - name: Package the installer
         env:
           # Signed as the Mac archives are, for the updater: the installer is what it runs.
           CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
           CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
         run: |
-          scripts/package-windows.sh ${{ matrix.app }}
+          scripts/package-windows.sh ${{ matrix.app }} --package-only
           cd dist
           installer=$(ls ./*_x64-setup.exe)
           installer=${installer#./}
@@ -397,9 +438,6 @@ jobs:
           fi
           echo "INSTALLER=$installer" >> "$GITHUB_ENV"
 
-      # Code-signed by SignPath (README's code signing policy) once the project is set up there:
-      # until the repository has the SIGNPATH_ORGANIZATION_ID variable these steps are skipped and
-      # the installer goes out unsigned, as before.
       - name: Upload the installer to sign
         id: unsigned
         if: matrix.app == 'personal' && vars.SIGNPATH_ORGANIZATION_ID != ''
@@ -432,7 +470,9 @@ jobs:
           rm -f "dist/$INSTALLER.sig"
           cargo packager signer sign "dist/$INSTALLER"
           test -f "dist/$INSTALLER.sig"
-          powershell -NoProfile -Command "(Get-AuthenticodeSignature 'dist/$INSTALLER').Status"
+          status=$(powershell -NoProfile -Command "(Get-AuthenticodeSignature 'dist/$INSTALLER').Status" | tr -d '\r')
+          echo "$INSTALLER: $status"
+          test "$status" = "Valid"
 
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@v2

@@ -27,7 +27,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 ### Code Signing Policy (English)
 
-Windows installer releases (`WithHuman-Personal-Windows.exe`) are code-signed via SignPath.
+Windows releases (`WithHuman-Personal-Windows.exe`, `withhuman-viewer.exe`, and `withhuman-local.exe`) are code-signed via SignPath.
 
 - **Committers and reviewers**: [BobWithHuman organization members](https://github.com/orgs/BobWithHuman/people)
 - **Approvers**: [BobWithHuman organization owners](https://github.com/orgs/BobWithHuman/people?query=role%3Aowner)
@@ -43,7 +43,7 @@ This program will not transfer any information to other networked systems unless
 
 ### 코드 서명 정책 (한국어)
 
-Windows 설치 파일(`WithHuman-Personal-Windows.exe`)은 SignPath로 서명합니다.
+Windows 릴리즈(`WithHuman-Personal-Windows.exe`, `withhuman-viewer.exe`, `withhuman-local.exe`)는 SignPath로 서명합니다.
 
 - 커밋·리뷰: [BobWithHuman 멤버](https://github.com/orgs/BobWithHuman/people)
 - 서명 승인: [BobWithHuman 소유자](https://github.com/orgs/BobWithHuman/people?query=role%3Aowner)
