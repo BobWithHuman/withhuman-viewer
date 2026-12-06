@@ -11,7 +11,8 @@ import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import ShadTooltip from "@/components/common/shadTooltipComponent";
 import { AgentIcon, agentName } from "./agent-icon";
 import { Badge } from "@/components/ui/badge";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   Sidebar,
@@ -173,32 +174,22 @@ function SessionRow({ s, active, open, here, agents, places }: { s: ShellSession
   );
 }
 
-function Group({ label, list, active, open, here, agents, places }: { label: string; list: ShellSession[]; active: string; open: (id: string) => void; here: string; agents: boolean; places: boolean }) {
-  return (
-    <SidebarGroup className="p-3 pr-2 pb-0 last:pb-3">
-      <SidebarGroupLabel className="flex w-full cursor-default items-center justify-between">
-        <span>{label}</span>
-        <span className="font-normal tabular-nums text-muted-foreground">{list.length}</span>
-      </SidebarGroupLabel>
-      <SidebarGroupContent>
-        <SidebarMenu>
-          {list.map((s) => (
-            <SessionRow key={s.id} s={s} active={s.id === active} open={open} here={here} agents={agents} places={places} />
-          ))}
-        </SidebarMenu>
-      </SidebarGroupContent>
-    </SidebarGroup>
-  );
-}
-
 /** A working folder of the list: its sessions, newest first, and the folders inside it (one level). */
 type Folder = { key: string; label: string; at: number; sessions: ShellSession[]; subs: Folder[] };
+
+/** How the list is ordered: what the engine refused first (then asked, then the rest), or newest. */
+export type SessionSort = "blocked" | "recent";
+const SORT_KEY = "withhuman.sessionSort";
+const readSort = (): SessionSort => (localStorage.getItem(SORT_KEY) === "recent" ? "recent" : "blocked");
+const band = (denied: number, review: number) => (denied > 0 ? 0 : review > 0 ? 1 : 2);
+const folderBand = (f: Folder): number =>
+  Math.min(band(f.sessions.reduce((n, s) => n + s.denied, 0), f.sessions.reduce((n, s) => n + s.review, 0)), ...f.subs.map(folderBand));
 
 const trimDir = (p: string) => p.replace(/[\\/]+$/, "");
 const inside = (child: string, parent: string) => child.length > parent.length && child.startsWith(parent) && /[\\/]/.test(child[parent.length]);
 
 /** The sessions by working folder; a folder inside another listed one goes under its outermost. */
-function folders(list: ShellSession[]): Folder[] {
+function folders(list: ShellSession[], sort: SessionSort): Folder[] {
   const by = new Map<string, Folder>();
   for (const s of list) {
     const key = trimDir(s.cwd ?? "");
@@ -217,13 +208,15 @@ function folders(list: ShellSession[]): Folder[] {
     }
     else top.push(f);
   }
-  const newest = (x: Folder, y: Folder) => y.at - x.at;
+  const blocked = sort === "blocked";
+  const bySession = (x: ShellSession, y: ShellSession) => (blocked ? band(x.denied, x.review) - band(y.denied, y.review) : 0) || y.at - x.at;
+  const byFolder = (x: Folder, y: Folder) => (blocked ? folderBand(x) - folderBand(y) : 0) || y.at - x.at;
   for (const f of all) {
-    f.sessions.sort((x, y) => y.at - x.at);
-    f.subs.sort(newest);
+    f.sessions.sort(bySession);
     f.at = Math.max(f.at, ...f.subs.map((x) => x.at));
   }
-  return top.sort(newest);
+  for (const f of all) f.subs.sort(byFolder);
+  return top.sort(byFolder);
 }
 
 const OPEN_KEY = "withhuman.sessionFolders";
@@ -308,8 +301,12 @@ export function SessionSidebar() {
     () => sessions.filter((s) => !k || s.title.toLowerCase().includes(k) || !!s.folder?.toLowerCase().includes(k)),
     [sessions, k],
   );
-  const stopped = useMemo(() => list.filter((s) => s.denied > 0), [list]);
-  const tree = useMemo(() => folders(list), [list]);
+  const [sort, setSortState] = useState(readSort);
+  const setSort = (v: SessionSort) => {
+    localStorage.setItem(SORT_KEY, v);
+    setSortState(v);
+  };
+  const tree = useMemo(() => folders(list, sort), [list, sort]);
   const [shown, setShown] = useState(readOpen);
   const toggle = (key: string, now: boolean) =>
     setShown((m) => {
@@ -319,8 +316,6 @@ export function SessionSidebar() {
     });
   // The agent's mark only tells rows apart when more than one kind of agent is in the list.
   const agents = useMemo(() => new Set(sessions.map((s) => s.agent).filter(Boolean)).size > 1, [sessions]);
-  // Where each ran, only when the list holds more than one folder.
-  const places = useMemo(() => new Set(sessions.map(placeOf)).size > 1, [sessions]);
   const hidden = !sidebarOpen;
 
   return (
@@ -328,8 +323,8 @@ export function SessionSidebar() {
       <div className="flex h-full">
         <SidebarSegmentedNav hiddenFromTabOrder={hidden} />
         <div inert={hidden} aria-hidden={hidden} className="sidebar-segmented flex h-full w-full flex-col group-data-[collapsible=icon]:hidden">
-          <SidebarHeader className="flex w-full flex-col gap-2 border-b group-data-[collapsible=icon]:hidden">
-            <div className="relative w-full flex-1">
+          <SidebarHeader className="flex w-full flex-row items-center gap-1.5 border-b group-data-[collapsible=icon]:hidden">
+            <div className="relative min-w-0 flex-1">
               <Input
                 ref={searchRef}
                 type="search"
@@ -354,11 +349,27 @@ export function SessionSidebar() {
                 </div>
               )}
             </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="iconMd" className="shrink-0" aria-label={L("정렬", "Sort")} data-testid="session-sort">
+                  <ForwardedIconComponent name="ArrowUpDown" className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[8rem]">
+                <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as SessionSort)}>
+                  <DropdownMenuRadioItem value="blocked" data-testid="session-sort-blocked">
+                    {L("차단 먼저", "Blocked first")}
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="recent" data-testid="session-sort-recent">
+                    {L("최근 순", "Newest first")}
+                  </DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </SidebarHeader>
           <SidebarContent segmentedSidebar className="gutter-stable flex-1 group-data-[collapsible=icon]:hidden">
             {list.length > 0 ? (
               <>
-                {stopped.length > 0 && <Group label={L("차단", "Blocked")} list={stopped} active={active} open={open} here={active} agents={agents} places={places} />}
                 <SidebarGroup className="p-3 pr-2 pb-3">
                   <SidebarGroupLabel className="flex w-full cursor-default items-center justify-between">
                     <span>{L("폴더", "Folders")}</span>
