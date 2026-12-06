@@ -28,7 +28,7 @@ import { type Hop, ONLY, type Only, TIE, TONE, type Way, clock, flagged, judgeLa
 import { DEFAULT_W, type Tab, useRecordPanel } from "./store";
 import { Output } from "./text";
 import { isBig, loudCalls, subagentOf } from "../flow/turns";
-import { shellTitle, titleOf } from "./plain";
+import { titleOf } from "./plain";
 import { usePathOnly } from "../flow/pathOnly";
 
 /** The open session's record, while its canvas is the one shown. */
@@ -38,7 +38,10 @@ export function useOpenRecord() {
   return record && record.session.id === flowId ? record : null;
 }
 
-const nameOf = (s: Step) => shellTitle(s) ?? (s.quote ? `"${s.name}"` : term(s.name));
+/** A step's name in a row: a Call by the same title as its node and header (what it does to what),
+ *  else the record's own name. */
+const nameOf = (s: Step, steps?: Step[]) =>
+  (s.kind === "call" ? titleOf(s, steps ? steps.slice(0, Math.max(0, steps.indexOf(s))) : []) : null) ?? (s.quote ? `"${s.name}"` : term(s.name));
 /** A text's first lines as one reading line: markdown's marks off, spaces folded. */
 const plain = (text: string) =>
   text
@@ -121,14 +124,16 @@ function plainLine(text: string): string {
 }
 
 function StepRow({ s, on, onClick }: { s: Step; on?: boolean; onClick: () => void; indent?: boolean }) {
+  const steps = useOpenRecord()?.steps;
+  const name = nameOf(s, steps);
   const loud = flagged(s);
   const turn = s.kind === "prompt";
   // A Call's own value (its command, path, address) beside its name, when the name is not it.
   const value = s.kind === "call" ? rowsOf(s)[0]?.v : undefined;
-  const sub = value && value.trim() !== nameOf(s).trim() ? value.replace(/\s+/g, " ") : undefined;
-  const said = s.kind === "answer" ? plainLine(s.text?.body ?? nameOf(s)) || nameOf(s) : nameOf(s);
+  const sub = value && value.trim() !== name.trim() ? value.replace(/\s+/g, " ") : undefined;
+  const said = s.kind === "answer" ? plainLine(s.text?.body ?? name) || name : name;
   // The whole of it on hover: what was asked or said, else the name and the value.
-  const full = turn || s.kind === "answer" ? (s.text?.body ?? nameOf(s)) : [nameOf(s), value].filter(Boolean).join("\n");
+  const full = turn || s.kind === "answer" ? (s.text?.body ?? name) : [name, value].filter(Boolean).join("\n");
   return (
     <button
       type="button"
@@ -328,6 +333,7 @@ function HopLine({ h }: { h: Hop }) {
 function WayItem({ s, end, open, onClick, find, go }: { s: Step; end: boolean; open: boolean; onClick: () => void; find: (id: string) => Step | undefined; go: (id: string) => void }) {
   const said = s.kind === "prompt" || s.kind === "answer" ? plain(s.text?.body ?? "") : null;
   const mark = s.text?.mark;
+  const steps = useOpenRecord()?.steps;
   return (
     <div
       className={cn(
@@ -340,7 +346,7 @@ function WayItem({ s, end, open, onClick, find, go }: { s: Step; end: boolean; o
         <KindTile s={s} size="md" />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">{nameOf(s)}</span>
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">{nameOf(s, steps)}</span>
             <VerdictBadge s={s} quiet />
           </span>
           <span className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
