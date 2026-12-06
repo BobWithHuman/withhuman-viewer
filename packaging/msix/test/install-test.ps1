@@ -31,6 +31,13 @@ $virtual = $null
 $family = $null
 function Fail([string]$why) {
   Note 'failed' $why
+  try { Shot '99-failed' } catch { }
+  try { Note 'setup state at failure' (& node (Join-Path $here 'cdp.mjs') $port eval "JSON.stringify(window.__whLast && window.__whLast.onboard)") } catch { }
+  Note 'home at failure' @{
+    claude = @(Get-ChildItem (Join-Path $env:USERPROFILE '.claude') -Force -ErrorAction SilentlyContinue | ForEach-Object Name)
+    config = @(Get-ChildItem (Join-Path $env:USERPROFILE '.config\withhuman') -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object FullName)
+    python = @(Get-Process python* -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.Path)" })
+  }
   # What the engine left, to tell where it stopped.
   Note 'processes at failure' @(Get-Process withhuman-viewer, withhuman-local, postgres, initdb, pg_ctl -ErrorAction SilentlyContinue |
     ForEach-Object { "$($_.ProcessName) $($_.Id) $($_.Path)" })
@@ -219,6 +226,8 @@ Shot '01-setup'
 Note 'setup data' (Cdp "document.title")
 
 # --- The setup's 시작: the engine on this machine, no Jev, hooks for Claude Code ----------------
+# What the app hands the setup page, kept as it comes, for the report.
+Cdp "(() => { const f = window.__whRecordView; window.__whLast = {}; window.__whRecordView = (p, d) => { window.__whLast[p] = d; return f && f(p, d); }; return true; })()" | Out-Null
 Cdp "window.__whConsoleSend('onboard', {do: 'start', jev: false, key: '', model: 'jev-1.14.0', mode: 'shadow', agents: ['claude']}); true" | Out-Null
 Wait-Until { Answers "$collector/healthz" } 300 'the engine (Collector) to answer'
 Wait-Until { (Answers 'http://127.0.0.1:47381/healthz') -and (Answers 'http://127.0.0.1:47382/healthz') } 120 'the Generator and Decision'
