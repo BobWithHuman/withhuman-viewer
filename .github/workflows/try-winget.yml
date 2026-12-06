@@ -87,6 +87,7 @@ jobs:
           $code = Invoke-Winget @('install','--manifest','winget','--silent','--accept-package-agreements','--accept-source-agreements') 240 'first'
           "result $code" | Out-File "$env:RUNNER_TEMP\first.txt"
           Show-Install
+          exit 0
       - name: If it waited, turn SmartScreen off and install again
         timeout-minutes: 8
         run: |
