@@ -11,6 +11,7 @@ import { getLang, setLang } from "./i18n/lang";
 import { DEMO_EN } from "./demo-en";
 import type { OnboardData } from "./onboard/data";
 import { argsOf, bareCommand, firstCommand } from "./detail/plain";
+import { maskRecord } from "./detail/mask";
 
 export * from "./types";
 
@@ -107,7 +108,9 @@ export function commandNames(rec: RecordData): RecordData {
   if (!rec.steps.some((s) => s.kind === "call" && /^[({]/.test(s.name.trim()))) return rec;
   return { ...rec, steps: rec.steps.map(named) };
 }
-const toldShown = (s: State): State => (s.record?.steps ? { ...s, record: commandNames(toldOnlyWhenStopped(s.record)) } : s);
+// Secret-looking values are masked once, here, so every place that shows a step's text (the
+// canvas, the card, the command, the quotes, the path) shows them masked alike.
+const toldShown = (s: State): State => (s.record?.steps ? { ...s, record: commandNames(toldOnlyWhenStopped(maskRecord(s.record))) } : s);
 let raw: State = inApp ? { record: null, views: {} } : { record: demoRecord(), views: DEMO_VIEWS as Views };
 let state: State = shown(toldShown(raw));
 /** Opened on its own, what is asked goes here (the onboarding's demo answers it). */
