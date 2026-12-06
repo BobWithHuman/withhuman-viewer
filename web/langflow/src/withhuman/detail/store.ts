@@ -36,6 +36,8 @@ type State = {
   width: number;
   /** Steps to bring into view, numbered so the same steps can be asked for again. */
   want: { steps: string[]; seq: number } | null;
+  /** The Calls jumped from (a related Call pressed in the detail), the latest last: ← goes back to them. */
+  trail: string[];
 
   /** A new session (or the first): opened on its focus or latest refused Call with its way drawn
    * (not framed). */
@@ -45,6 +47,8 @@ type State = {
   openInner: (id: string | null, from?: "panel" | "canvas") => void;
   setTab: (tab: Tab) => void;
   back: () => void;
+  /** To a related step from the one open, which ← comes back to. */
+  jump: (id: string) => void;
   setOnly: (only: Only | null) => void;
   setOpen: (open: boolean) => void;
   setWidth: (w: number, save?: boolean) => void;
@@ -65,6 +69,7 @@ export const useRecordPanel = create<State>((set, get) => ({
   open: !embedded && read(OPEN_KEY) !== "0",
   width: Math.min(MAX_W, Math.max(MIN_W, Number(read(WIDTH_KEY)) || DEFAULT_W)),
   want: null,
+  trail: [],
 
   start: (data) => {
     const first = isBig(data) ? openingOf(data) : opening(data);
@@ -78,12 +83,14 @@ export const useRecordPanel = create<State>((set, get) => ({
       only: null,
       // Framed by the caller once Langflow has fitted the canvas (flow/sync.ts).
       want: null,
+      trail: [],
     });
   },
   pickStep: (id, from = "panel") =>
     set({
       view: "step",
       picked: id,
+      trail: [],
       node: null,
       inner: null,
       open: true,
@@ -98,7 +105,20 @@ export const useRecordPanel = create<State>((set, get) => ({
     const { picked } = get();
     set({ tab, inner: null, want: picked ? { steps: [picked], seq: ++seq } : null });
   },
-  back: () => set({ view: "timeline", picked: null, node: null, inner: null }),
+  back: () => {
+    const trail = get().trail;
+    // Back to the Call a related one was opened from, else to the timeline.
+    if (trail.length) {
+      const id = trail[trail.length - 1];
+      return set({ view: "step", picked: id, node: null, inner: null, trail: trail.slice(0, -1), want: { steps: [id], seq: ++seq } });
+    }
+    set({ view: "timeline", picked: null, node: null, inner: null });
+  },
+  jump: (id) => {
+    const { picked: from, trail } = get();
+    get().pickStep(id);
+    if (from && from !== id) set({ trail: [...trail, from] });
+  },
   setOnly: (only) => set({ only }),
   setOpen: (open) => {
     write(OPEN_KEY, open ? "1" : "0");

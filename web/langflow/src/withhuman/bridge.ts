@@ -10,6 +10,7 @@ import { trialOpen, useTour } from "./tour/store";
 import { getLang, setLang } from "./i18n/lang";
 import { DEMO_EN } from "./demo-en";
 import type { OnboardData } from "./onboard/data";
+import { argsOf, bareCommand, firstCommand } from "./detail/plain";
 
 export * from "./types";
 
@@ -92,7 +93,21 @@ export function toldOnlyWhenStopped(rec: RecordData): RecordData {
     steps: rec.steps.map((s) => (s.catch && !(s.kind === "result" ? stops(s.id) : stopped.has(s.id)) ? { ...s, catch: undefined } : s)),
   };
 }
-const toldShown = (s: State): State => (s.record?.steps ? { ...s, record: toldOnlyWhenStopped(s.record) } : s);
+/** A shell Call named by its command's first words as the engine cut them ("(python3 -m
+ * http.server") is named by the command it ran instead: the group, the background `&` and the
+ * dropped output left out ("python3 -m http.server 8765"). */
+export function commandNames(rec: RecordData): RecordData {
+  const named = (s: RecordData["steps"][number]) => {
+    if (s.kind !== "call" || !/^[({]/.test(s.name.trim())) return s;
+    const c = argsOf(s).command;
+    if (typeof c !== "string" || !c.trim()) return { ...s, name: s.name.trim().replace(/^(?:[({]\s*)+/, "") };
+    const t = bareCommand(firstCommand(c.trim().replace(/^(?:[({]\s*)+/, ""))).replace(/\s+/g, " ");
+    return { ...s, name: t.length > 48 ? `${t.slice(0, 47)}…` : t };
+  };
+  if (!rec.steps.some((s) => s.kind === "call" && /^[({]/.test(s.name.trim()))) return rec;
+  return { ...rec, steps: rec.steps.map(named) };
+}
+const toldShown = (s: State): State => (s.record?.steps ? { ...s, record: commandNames(toldOnlyWhenStopped(s.record)) } : s);
 let raw: State = inApp ? { record: null, views: {} } : { record: demoRecord(), views: DEMO_VIEWS as Views };
 let state: State = shown(toldShown(raw));
 /** Opened on its own, what is asked goes here (the onboarding's demo answers it). */

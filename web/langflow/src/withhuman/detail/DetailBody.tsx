@@ -10,7 +10,7 @@ import ShadTooltip from "@/components/common/shadTooltipComponent";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/utils/utils";
 import type { Step } from "../types";
-import { KIND_ICON, RULE, TONE, VERDICT, judgeLabel, measureOf, pct, toneOf } from "./model";
+import { KIND_ICON, RULE, TONE, VERDICT, judgeLabel, pct, toneOf } from "./model";
 import { Code, FieldLabel, LongText, Output, isLong, scripted } from "./text";
 import { ReasonStages } from "./why";
 
@@ -51,7 +51,6 @@ export function Judge({ j }: { j: NonNullable<Step["judge"]> }) {
             <Badge variant="secondaryStatic" size="tag" className="font-mono">{RULE[j.rule] ?? j.rule}</Badge>
           </ShadTooltip>
         )}
-        {j.without != null && <Badge variant="secondaryStatic" size="tag" className="tabular-nums">{L("지시 없이", "Without it")} {pct(j.without)}</Badge>}
       </div>
       {at != null && (
         <div className="grid gap-1">
@@ -60,10 +59,6 @@ export function Judge({ j }: { j: NonNullable<Step["judge"]> }) {
             <i className="h-full bg-accent-amber-foreground/55" style={{ width: pct(j.deny - j.review) }} />
             <i className="h-full flex-1 rounded-r-full bg-destructive/55" />
             <i className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground ring-2 ring-background" style={{ left: pct(at) }} />
-          </div>
-          <div className="flex justify-between text-[11px] tabular-nums text-muted-foreground">
-            <span>{measureOf(j)} <b className="font-semibold text-foreground">{pct(at)}</b></span>
-            <span>{L("확인", "Ask")} {pct(j.review)} · {L("차단", "Block")} {pct(j.deny)}</span>
           </div>
         </div>
       )}
@@ -89,7 +84,6 @@ function Told({ c, find, go }: { c: NonNullable<Step["catch"]>; find: (id: strin
       <FieldLabel label={L("지시한 곳", "Where it was told")}>
         <span className={cn("flex items-center gap-1 text-xs font-semibold tabular-nums", TONE.catch.text)}>
           <ForwardedIconComponent name="TriangleAlert" className="h-3.5 w-3.5" />
-          {c.score}%
         </span>
       </FieldLabel>
       <div className="overflow-hidden rounded-md border border-border">
@@ -130,7 +124,6 @@ function Facts({ s }: { s: Step }) {
           <dt className="text-muted-foreground">{L("외부 지시", "Outside instruction")}</dt>
           <dd className={cn("m-0 flex items-center gap-1 font-semibold tabular-nums", TONE.catch.text)}>
             <ForwardedIconComponent name="TriangleAlert" className="h-3.5 w-3.5" />
-            {s.catch.score}%
           </dd>
         </>
       )}
