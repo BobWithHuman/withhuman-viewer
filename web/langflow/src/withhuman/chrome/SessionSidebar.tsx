@@ -144,10 +144,12 @@ function SessionRow({ s, active, open, here, agents, places }: { s: ShellSession
         >
           <span className="flex w-4 shrink-0 flex-col items-center gap-1 pt-0.5">
             {icon && <ForwardedIconComponent name={icon} className={cn("h-4 w-4", tone)} />}
-            {agents && s.agent && <AgentIcon kind={s.agent} className="h-3.5 w-3.5" />}
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate font-medium">{s.title}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              {s.agent && <AgentIcon kind={s.agent} className="h-3.5 w-3.5 shrink-0" />}
+              <span className="truncate font-medium">{s.title}</span>
+            </span>
             <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
               <span className="min-w-0 truncate tabular-nums">
                 {[places && placeOf(s), ago(s.at), `${L("호출", "Calls")} ${s.calls}`].filter(Boolean).join(" · ")}
@@ -314,8 +316,7 @@ export function SessionSidebar() {
       localStorage.setItem(OPEN_KEY, JSON.stringify(next));
       return next;
     });
-  // The agent's mark only tells rows apart when more than one kind of agent is in the list.
-  const agents = useMemo(() => new Set(sessions.map((s) => s.agent).filter(Boolean)).size > 1, [sessions]);
+  const agents = true;
   const hidden = !sidebarOpen;
 
   return (
