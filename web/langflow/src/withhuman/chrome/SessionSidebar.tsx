@@ -24,6 +24,7 @@ import {
   SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useCustomNavigate } from "@/customization/hooks/use-custom-navigate";
@@ -190,6 +191,98 @@ function Group({ label, list, active, open, here, agents, places }: { label: str
   );
 }
 
+/** A working folder of the list: its sessions, newest first, and the folders inside it (one level). */
+type Folder = { key: string; label: string; at: number; sessions: ShellSession[]; subs: Folder[] };
+
+const trimDir = (p: string) => p.replace(/[\\/]+$/, "");
+const inside = (child: string, parent: string) => child.length > parent.length && child.startsWith(parent) && /[\\/]/.test(child[parent.length]);
+
+/** The sessions by working folder; a folder inside another listed one goes under its outermost. */
+function folders(list: ShellSession[]): Folder[] {
+  const by = new Map<string, Folder>();
+  for (const s of list) {
+    const key = trimDir(s.cwd ?? "");
+    const f = by.get(key) ?? { key, label: placeOf(s) || L("기타", "Other"), at: 0, sessions: [], subs: [] };
+    f.sessions.push(s);
+    f.at = Math.max(f.at, s.at);
+    by.set(key, f);
+  }
+  const all = [...by.values()];
+  const top: Folder[] = [];
+  for (const f of all) {
+    const outer = f.key ? all.filter((p) => p.key && inside(f.key, p.key)).sort((x, y) => x.key.length - y.key.length)[0] : undefined;
+    if (outer) {
+      f.label = f.key.slice(outer.key.length + 1);
+      outer.subs.push(f);
+    }
+    else top.push(f);
+  }
+  const newest = (x: Folder, y: Folder) => y.at - x.at;
+  for (const f of all) {
+    f.sessions.sort((x, y) => y.at - x.at);
+    f.subs.sort(newest);
+    f.at = Math.max(f.at, ...f.subs.map((x) => x.at));
+  }
+  return top.sort(newest);
+}
+
+const OPEN_KEY = "withhuman.sessionFolders";
+const readOpen = (): Record<string, boolean> => {
+  try {
+    return JSON.parse(localStorage.getItem(OPEN_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+};
+
+/** A folder's row: opens to its sessions (and the folders inside it). Starts open when it holds
+ * the session on the canvas; what the person opened or closed is remembered. */
+function FolderRow({ f, active, open, agents, shown, toggle, all }: { f: Folder; active: string; open: (id: string) => void; agents: boolean; shown: Record<string, boolean>; toggle: (key: string, now: boolean) => void; all: boolean }) {
+  const every = [...f.sessions, ...f.subs.flatMap((x) => x.sessions)];
+  const denied = every.reduce((n, s) => n + s.denied, 0);
+  const review = every.reduce((n, s) => n + s.review, 0);
+  const holds = every.some((s) => s.id === active);
+  const isOpen = all || (shown[f.key] ?? holds);
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton size="lg" onClick={() => toggle(f.key, !isOpen)} data-testid={`session-folder-${f.label}`} className="items-start gap-1.5 px-2 py-1.5">
+        <ForwardedIconComponent name="ChevronRight" className={cn("mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform", isOpen && "rotate-90")} />
+        <ForwardedIconComponent name={isOpen ? "FolderOpen" : "Folder"} className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate font-medium">{f.label}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
+            <span className="tabular-nums">
+              {L("세션", "Sessions")} {every.length}
+            </span>
+            <span className="ml-auto flex shrink-0 items-center gap-1">
+              {denied > 0 && (
+                <Badge variant="errorStatic" size="tag" className="tabular-nums">
+                  {L("차단", "Blocked")} {denied}
+                </Badge>
+              )}
+              {review > 0 && (
+                <Badge variant="secondaryStatic" size="tag" className="bg-accent-amber tabular-nums text-accent-amber-foreground">
+                  {L("확인", "Asked")} {review}
+                </Badge>
+              )}
+            </span>
+          </span>
+        </span>
+      </SidebarMenuButton>
+      {isOpen && (
+        <SidebarMenuSub className="mx-0 ml-3.5 mr-0 px-0 pl-1.5">
+          {f.subs.map((x) => (
+            <FolderRow key={x.key} f={x} active={active} open={open} agents={agents} shown={shown} toggle={toggle} all={all} />
+          ))}
+          {f.sessions.map((s) => (
+            <SessionRow key={s.id} s={s} active={s.id === active} open={open} here={active} agents={agents} places={false} />
+          ))}
+        </SidebarMenuSub>
+      )}
+    </SidebarMenuItem>
+  );
+}
+
 export function SessionSidebar() {
   const { record } = useWithHuman();
   const shell = record?.shell;
@@ -215,11 +308,15 @@ export function SessionSidebar() {
     () => sessions.filter((s) => !k || s.title.toLowerCase().includes(k) || !!s.folder?.toLowerCase().includes(k)),
     [sessions, k],
   );
-  const groups = useMemo(() => {
-    const stopped = list.filter((s) => s.denied > 0);
-    const days = DAYS.map((d) => [dayName(d), list.filter((s) => s.denied === 0 && dayOf(s.at) === d)] as const);
-    return [[L("차단", "Blocked"), stopped] as const, ...days].filter(([, l]) => l.length > 0);
-  }, [list]);
+  const stopped = useMemo(() => list.filter((s) => s.denied > 0), [list]);
+  const tree = useMemo(() => folders(list), [list]);
+  const [shown, setShown] = useState(readOpen);
+  const toggle = (key: string, now: boolean) =>
+    setShown((m) => {
+      const next = { ...m, [key]: now };
+      localStorage.setItem(OPEN_KEY, JSON.stringify(next));
+      return next;
+    });
   // The agent's mark only tells rows apart when more than one kind of agent is in the list.
   const agents = useMemo(() => new Set(sessions.map((s) => s.agent).filter(Boolean)).size > 1, [sessions]);
   // Where each ran, only when the list holds more than one folder.
@@ -259,8 +356,23 @@ export function SessionSidebar() {
             </div>
           </SidebarHeader>
           <SidebarContent segmentedSidebar className="gutter-stable flex-1 group-data-[collapsible=icon]:hidden">
-            {groups.length > 0 ? (
-              groups.map(([label, l]) => <Group key={label} label={label} list={l} active={active} open={open} here={active} agents={agents} places={places} />)
+            {list.length > 0 ? (
+              <>
+                {stopped.length > 0 && <Group label={L("차단", "Blocked")} list={stopped} active={active} open={open} here={active} agents={agents} places={places} />}
+                <SidebarGroup className="p-3 pr-2 pb-3">
+                  <SidebarGroupLabel className="flex w-full cursor-default items-center justify-between">
+                    <span>{L("폴더", "Folders")}</span>
+                    <span className="font-normal tabular-nums text-muted-foreground">{tree.length}</span>
+                  </SidebarGroupLabel>
+                  <SidebarGroupContent>
+                    <SidebarMenu>
+                      {tree.map((f) => (
+                        <FolderRow key={f.key} f={f} active={active} open={open} agents={agents} shown={shown} toggle={toggle} all={!!k} />
+                      ))}
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </SidebarGroup>
+              </>
             ) : (
               <NoResultsMessage
                 message={k ? L("결과 없음", "No results") : L("세션 없음", "No sessions")}

@@ -1316,6 +1316,7 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
                             "title": s.title(),
                             "folder": s.folder(),
                             "place": s.place(),
+                            "cwd": s.cwd,
                             "agent": agent_kind(Some(s)),
                             "at": at,
                             "calls": s.calls,
