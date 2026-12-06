@@ -203,12 +203,6 @@ Get-ChildItem (Join-Path $quietHome 'postgresql') -Recurse -Filter pg_ctl.exe -E
 Start-Sleep -Seconds 3
 
 # --- Open it from its Start menu entry, its web view listening for this test ------------------
-# Python where python.org's installer puts it for the user, where the app looks for it (the
-# runner's own is in its tool cache, on no PATH a Start menu launch gets).
-$py = (Get-Command python).Source
-$pyDir = Join-Path $env:LOCALAPPDATA ("Programs\Python\Python3" + (& $py -c "import sys; print(sys.version_info[1])"))
-if (-not (Test-Path (Join-Path $pyDir 'python.exe'))) { Copy-Item (Split-Path $py) $pyDir -Recurse }
-Note 'python for the app' $pyDir
 # Claude Code is an agent the setup always offers; its settings folder, as an install leaves it.
 New-Item -ItemType Directory -Force -Path (Join-Path $env:USERPROFILE '.claude') | Out-Null
 $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
@@ -298,10 +292,11 @@ Shot '03-record'
 $log = Join-Path $virtual 'Roaming\WithHuman\engine\logs\engine.log'
 if (Test-Path $log) { Copy-Item $log (Join-Path $Out 'engine.log') }
 Remove-AppxPackage -Package $pkg.PackageFullName
-Start-Sleep -Seconds 5
+Start-Sleep -Seconds 30
 Note 'removed' @{
   package = [bool](Get-AppxPackage -Name $IdentityName)
-  processes = @(Get-Process withhuman-viewer, withhuman-local, postgres -ErrorAction SilentlyContinue | ForEach-Object ProcessName)
+  processes = @(Get-Process withhuman-viewer, withhuman-local, postgres -ErrorAction SilentlyContinue | ForEach-Object { "$($_.ProcessName) $($_.Path)" })
+  postgresql_port = (Test-NetConnection 127.0.0.1 -Port 47432 -WarningAction SilentlyContinue).TcpTestSucceeded
   collector_answers = Answers "$collector/healthz"
   package_store = Test-Path $virtual
   hooks_left = (Test-Path $settings) -and ((Get-Content $settings -Raw) -match '47380')
