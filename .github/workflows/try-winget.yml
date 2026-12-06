@@ -97,6 +97,9 @@ jobs:
           if ($first -eq 'result 0') { "first install passed, nothing to do"; exit 0 }
           reg add 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System' /v EnableSmartScreen /t REG_DWORD /d 0 /f
           reg add 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' /v SmartScreenEnabled /t REG_SZ /d Off /f
+          # The unsigned installer, marked as from the internet, also gets the "Open File - Security Warning".
+          reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Attachments' /v SaveZoneInformation /t REG_DWORD /d 1 /f
+          reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Associations' /v LowRiskFileTypes /t REG_SZ /d '.exe' /f
           $code = Invoke-Winget @('install','--manifest','winget','--silent','--force','--accept-package-agreements','--accept-source-agreements') 240 'second'
           if ($code -ne 0) { exit 1 }
       - name: Check the install
