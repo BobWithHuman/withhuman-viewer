@@ -63,13 +63,19 @@ const rowSel = (step: string) => `[data-withhuman-field=${q(fieldKey(step))}]`;
 /** The rules for what is picked and, on 경로, the way. */
 function rules(conv: Converted, byId: Map<string, Step>, node: string | null, row: string | null, way: Way | null) {
   const out: string[] = [];
+  const r = row ? byId.get(row) : undefined;
   if (node) {
+    // The ring hugs the node in its own verdict's colour (a stopped node's red border thickens
+    // instead of showing inside a second, black one); a quiet node's ring is the foreground.
+    const tone = r ? toneOf(r) : "quiet";
+    const ring = tone === "quiet" ? "hsl(var(--foreground))" : `hsl(${TONE[tone].hsl})`;
     out.push(
-      `${nodeSel(node)} .generic-node-div { box-shadow: 0 0 0 3px hsl(var(--background)), 0 0 0 6px hsl(var(--foreground)), 0 16px 32px -12px hsl(var(--foreground) / 0.45) !important; }`,
+      `${nodeSel(node)} .generic-node-div { box-shadow: 0 0 0 3px ${ring}, 0 16px 32px -12px hsl(var(--foreground) / 0.45) !important; }`,
     );
   }
-  const r = row ? byId.get(row) : undefined;
-  if (r && conv.nodeOf.get(r.id)) {
+  // The picked step's row is marked only in a node that holds more than one step.
+  const shared = (n: string) => [...conv.nodeOf.values()].filter((v) => v === n).length > 1;
+  if (r && conv.nodeOf.get(r.id) && shared(conv.nodeOf.get(r.id)!)) {
     const tone = toneOf(r);
     const bar = tone === "quiet" ? "hsl(var(--foreground))" : `hsl(${TONE[tone].hsl})`;
     out.push(`${nodeSel(conv.nodeOf.get(r.id)!)} ${rowSel(r.id)} { background-color: hsl(var(--muted)); box-shadow: inset 3px 0 0 ${bar}; }`);
