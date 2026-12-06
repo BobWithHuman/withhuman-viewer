@@ -14,7 +14,7 @@ import { actionOf, cautionOf, lineOf, reasonOf, rowsOf } from "../flow/convert";
 import type { Step } from "../types";
 import { Changes, Folded } from "./Changes";
 import { type Way, clock } from "./model";
-import { argsOf, eul, namedBefore, objectOf, pathsOf, shellAct, shellHeadOf, shellTitle, str, tailOf, titleOf, verbOf } from "./plain";
+import { argsOf, eul, eulOf, namedBefore, objectOf, pathsOf, shellAct, shellHeadOf, shellTitle, str, tailOf, titleOf, verbOf } from "./plain";
 import { isNotice } from "../flow/turns";
 import { TINT } from "../flow/tint";
 import { longPaths, stepsOf, tokens, type ShellStep, type Tok } from "./shellTint";
