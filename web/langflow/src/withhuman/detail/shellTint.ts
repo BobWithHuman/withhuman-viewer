@@ -219,8 +219,21 @@ function stepView(t: string, sep: string): ShellStep {
     if (at >= 0) {
       const script = unquote(args[at].w);
       const flags = args.filter((a, i) => i !== at && /^-/.test(a.w)).map((a) => a.w);
-      const files = args.filter((a, i) => i !== at && !/^-/.test(a.w) && unquote(a.w) !== "").map((a) => a.w);
-      const head = [[prog, ...flags].join(" "), ...files].join(" · ");
+      // The files it reads, and where its output goes as `→ file` (`2>/dev/null` and the like dropped).
+      const files: string[] = [];
+      let to: string | null = null;
+      for (let i = 0; i < args.length; i++) {
+        const w = args[i].w;
+        if (i === at || /^-/.test(w) || unquote(w) === "") continue;
+        const r = w.match(/^(\d?)(>>?)(.*)$/);
+        if (r) {
+          const dest = r[3] || args[++i]?.w || "";
+          if (!r[1] || r[1] === "1") if (dest && !/^&/.test(dest) && unquote(dest) !== "/dev/null") to = dest;
+          continue;
+        }
+        files.push(w);
+      }
+      const head = [[prog, ...flags].join(" "), ...files].join(" · ") + (to ? ` → ${to}` : "");
       const sub = subOf(script);
       return sub ? { text: t, head, sep, sub } : { text: t, head, sep, raw: script };
     }
