@@ -116,7 +116,15 @@ export function objectOf(s: Step, before: Step[]): string | null {
     const named = str(a.title) ?? str(a.name) ?? (() => { const e = namedBefore(s, before); return e ? str(argsOf(e).title) : null; })();
     return named ? quoted(named) : null;
   }
-  const q = str(a.query) ?? str(a.pattern);
+  const pat = str(a.pattern);
+  if (!str(a.query) && pat) {
+    // A search pattern by its words, not its regex (`\.tName|function done` → ‘.tName’ 외 1개).
+    const alts = pat.split(/(?<!\\)\|/);
+    const lit = (t: string) => t.replace(/\[[^\]]*\][*+?]?|\.[*+?]|\(\?[:=!]|[()^$]|\\[bBdDwWsS][*+?]?/g, "").replace(/\\(.)/g, "$1").replace(/[*+?{}]+$/g, "").trim();
+    const first = lit(alts[0]) || pat;
+    return `${quoted(first.length > 40 ? `${first.slice(0, 39)}…` : first)}${alts.length > 1 ? ` 외 ${alts.length - 1}개` : ""}`;
+  }
+  const q = str(a.query) ?? pat;
   if (q) return quoted(q.length > 60 ? `${q.slice(0, 59)}…` : q);
   const p = str(a.file_path) ?? str(a.path) ?? str(a.notebook_path);
   if (p) return tailOf(p);

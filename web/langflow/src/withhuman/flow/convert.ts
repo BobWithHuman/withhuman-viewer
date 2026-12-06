@@ -668,7 +668,8 @@ function toMap(data: RecordData, meta: Json, made?: Converted, layout?: Layout):
         // Folded: how many, and the first few by what they did.
         node.display_name = L(`호출 ${folded.length}`, `${folded.length} calls`);
         node.icon = "Layers";
-        const names = folded.map(actionOf);
+        // Each by the same title its own node would have (what it does to what), not the record's name.
+        const names = folded.map((x) => titleOf(x, data.steps.slice(0, data.steps.indexOf(x))) ?? actionOf(x));
         const rows = names.slice(0, FOLD_SHOWN).map((v) => ({ k: "", v }));
         if (names.length > FOLD_SHOWN) rows.push({ k: "", v: `+${names.length - FOLD_SHOWN}` });
         n.data.withhuman = { small: true, body: { rows } };
