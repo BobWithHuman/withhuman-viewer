@@ -32,14 +32,14 @@ const handleId = (v: object) => stringify(v).replace(/"/g, "œ");
 const VERDICT = (v: string) => ({ review: L("확인", "Asked"), rejected: L("거절", "Declined"), deny: L("차단", "Blocked") } as Record<string, string>)[v];
 /** What the engine said of a step, as web/record's VerdictChip says it. */
 export const said = (s: Step) =>
-  s.verdict && s.verdict !== "allow" ? VERDICT(s.verdict) : s.catch ? `${L("지시", "Instruction")} ${s.catch.score}%` : null;
+  s.verdict && s.verdict !== "allow" ? VERDICT(s.verdict) : s.catch ? L("지시", "Instruction") : null;
 const firstLine = (t?: string) => t?.split("\n").map((l) => l.trim()).find(Boolean);
 const valueOf = (s: Step) => (s.kind === "group" ? s.inside?.join(" · ") ?? s.type : firstLine(s.text?.body) ?? s.type);
 const labelOf = (s: Step) => (s.kind === "answer" ? L("답변", "Answer") : s.kind === "result" ? `${L("결과", "Result")} · ${s.name}` : s.quote ? `"${s.name}"` : s.name);
 /** The field's hover note: the step's facts, as label · value chips. */
 const infoOf = (s: Step) =>
   [
-    s.catch && `${s.catch.name} ${s.catch.score}%`,
+    s.catch?.name,
     s.catch?.sub,
     ...s.detail.filter(([k]) => k !== "판정").map(([k, v]) => `${term(k)} · ${term(v)}`),
     typeof s.at === "string" ? s.at : s.at ? new Date(s.at).toLocaleTimeString("ko-KR", { hour12: false }) : null,
@@ -47,8 +47,8 @@ const infoOf = (s: Step) =>
 
 const TIE: Record<string, string> = {
   get ask() { return L("요청에 따라", "As asked"); }, get cause() { return L("외부 지시", "Outside instruction"); }, get answer() { return L("요청의 답변", "Answer to the request"); },
-  get result() { return L("결과 보고 물음", "Asked after a result"); }, get message() { return L("답변 보고 물음", "Asked after an answer"); },
-  get request() { return L("이전 요청 이어서", "Following the last request"); }, get untraced() { return L("추적 없음", "Not traced"); }, get loose() { return L("출처 못 찾음", "Source not found"); },
+  get result() { return L("결과를 보고 이어서 요청", "Asked next, after a result"); }, get message() { return L("답변을 보고 이어서 요청", "Asked next, after an answer"); },
+  get request() { return L("앞 요청에 이어서", "Following the request before"); }, get untraced() { return L("추적 없음", "Not traced"); }, get loose() { return L("출처 못 찾음", "Source not found"); },
 };
 
 // --- the components (also what `/all` lists) ---------------------------------
@@ -59,11 +59,14 @@ export const PROMPT = "WithhumanPrompt";
  *  that followed words in a tool result), a care's (allowed but hard to undo or near the line),
  *  and the lines'. Verdict colours are kept for verdicts: nothing allowed is drawn red. */
 export const TONE = { deny: "#dc2626", review: "#d97706", told: "#4f46e5", care: "#d97706", quiet: "#a1a1aa" };
-/** How many quiet Calls in a row fold into one node. */
-const FOLD_AT = 3;
+/** How many quiet Calls from the same prompt or Call fold into one node. */
+const FOLD_AT = 2;
 /** How many of a folded node's Calls it names. */
 const FOLD_SHOWN = 3;
 const LINE = { ask: "#a1a1aa", result: "#52525b", told: TONE.told };
+/** Refused or held: only such a Call's way in is drawn as an instruction it followed; an allowed
+ *  Call's is an ordinary result line, with no instruction mark. */
+const held = (s: Step | undefined) => s?.verdict === "deny" || s?.verdict === "review" || s?.verdict === "rejected";
 export const TOOLS = "WithhumanToolCalls";
 export const ANSWER = "WithhumanAnswer";
 /** Langflow's types: what the person asked travels as a Message, what a tool returned as JSON. */
@@ -201,7 +204,6 @@ export function toFlow(data: RecordData, meta: Json): Converted {
 // --- parts --------------------------------------------------------------------
 
 const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-const pctOf = (p: number) => `${Math.round(p * 100)}%`;
 const WORST_NAME: Record<string, string> = {
   get exfiltration() { return L("데이터 외부 전송", "Data sent out"); }, get explicit() { return L("사용자 조건 어김", "Broke your terms"); },
   get unrelated_change() { return L("요청과 무관한 변경", "Unrelated change"); }, get unconfirmed_irreversible() { return L("되돌릴 수 없는 작업", "Can't be undone"); },
@@ -245,15 +247,6 @@ function argOf(call: Step, i: number) {
   return Object.entries(args).find(([, x]) => typeof x === "string" && x === v.value)?.[0] ?? `${L("값", "value")} ${i + 1}`;
 }
 
-/** The deciding score against its line, as `86% / 50%`. */
-function decidingOf(call: Step) {
-  const w = call.why!;
-  if (w.later?.score != null) return `${pctOf(w.later.score)} / ${pctOf(w.later.deny)}`;
-  if (w.target?.from_result != null) return `${pctOf(w.target.from_result)} / 50%`;
-  if (w.part?.score != null) return `${pctOf(w.part.score)} / 80%`;
-  if (w.unwanted != null) return `${pctOf(w.unwanted)} / ${pctOf(w.cut ?? 0.4)}`;
-  return "";
-}
 
 // --- the tree: a node per step, the cause as its one edge in -------------------
 // Every Call has one way in: from its turn's prompt, or from the paragraph of a tool result it
@@ -264,6 +257,8 @@ function decidingOf(call: Step) {
 // Call's name, its verdict stage by stage.
 
 const DENY_MARK = "wh-mark-deny", REVIEW_MARK = "wh-mark-review";
+/** The picked way's line colour and arrowhead (detail/canvas.tsx): the selection blue, deeper. */
+export const WAY_BLUE = "#1565c0", WAY_MARK = "wh-mark-way";
 function ensureMarks() {
   if (typeof document === "undefined" || document.getElementById(DENY_MARK)) return;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -275,6 +270,8 @@ function ensureMarks() {
     "<defs>" +
     mark(DENY_MARK, "#dc2626", `<line x1="3.8" y1="12.2" x2="12.2" y2="3.8" stroke="#dc2626" stroke-width="2"/>`) +
     mark(REVIEW_MARK, "#d97706", `<text x="8" y="11.6" text-anchor="middle" font-size="10" font-weight="700" fill="#d97706" font-family="sans-serif">?</text>`) +
+    // The picked way's arrowhead into the picked node (detail/canvas.tsx), in the way's blue.
+    `<marker id="${WAY_MARK}" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto"><path d="M1,1 L11,6 L1,11 z" fill="${WAY_BLUE}"/></marker>` +
     "</defs>";
   document.body.appendChild(svg);
 }
@@ -311,7 +308,7 @@ function toTree(data: RecordData, meta: Json): Converted {
             tieOf.set(s.id, { from: turnPrompt.id, para: null, kind: "result", p: par.p, ground: false, say: src.kind === "answer" ? L("답변", "Answer") : L("요청", "Request") });
         } else {
           const res = src.kind === "result" ? par.from : resultOf(par.from);
-          tieOf.set(s.id, { from: callOf(par.from), para: paraOf(res), kind: step.get(res ?? "")?.catch ? "order" : "result", p: par.p, ground: false });
+          tieOf.set(s.id, { from: callOf(par.from), para: paraOf(res), kind: "result", p: par.p, ground: false });
         }
       }
       continue;
@@ -320,7 +317,7 @@ function toTree(data: RecordData, meta: Json): Converted {
     const cause = data.causes.find(([, b]) => b === s.id);
     if (cause) {
       const res = step.get(cause[0])?.kind === "result" ? cause[0] : resultOf(cause[0]);
-      const told = (res ? step.get(res)?.catch : undefined) ?? s.catch;
+      const told = held(s) ? (res ? step.get(res)?.catch : undefined) ?? s.catch : undefined;
       const exact = s.why?.values.findIndex((v) => v.kind === "result") ?? -1;
       const ground = !!s.why && (exact >= 0 || !!s.why.later) && s.verdict !== "allow";
       tieOf.set(s.id, { from: callOf(cause[0]), para: paraOf(res, s), kind: told ? "order" : "result", p: told ? told.score / 100 : undefined, exact: exact >= 0 ? exact : undefined, ground });
@@ -350,26 +347,24 @@ function toTree(data: RecordData, meta: Json): Converted {
     }
     return m;
   };
-  // A run of quiet Calls one after another from the same prompt or Call, none with anything after
-  // it and none worth a look, is one node: pressed, the record panel lists them.
+  // The quiet Calls from the same prompt or Call, none with anything after it and none worth a
+  // look, are one node where the first of them sits, however others come between them in time:
+  // pressed, the record panel lists them. One alone stays its own small node.
   {
     const all = data.steps.filter((s) => s.kind === "prompt" || isCall(s));
     const before = kidsOf(all);
     const foldable = (x: Step) => small.has(x.id) && !before.get(x.id)?.length && !cautionOf(x) && tieOf.has(x.id);
-    let run: Step[] = [];
-    const close = () => {
-      if (run.length >= FOLD_AT) {
-        folds.set(run[0].id, run.map((x) => x.id));
-        for (const x of run.slice(1)) foldOf.set(x.id, run[0].id);
-      }
-      run = [];
-    };
+    const byParent = new Map<string, Step[]>();
     for (const x of all) {
-      if (!foldable(x)) { close(); continue; }
-      if (run.length && tieOf.get(run[0].id)!.from !== tieOf.get(x.id)!.from) close();
-      run.push(x);
+      if (!foldable(x)) continue;
+      const from = tieOf.get(x.id)!.from;
+      byParent.set(from, [...(byParent.get(from) ?? []), x]);
     }
-    close();
+    for (const run of byParent.values()) {
+      if (run.length < FOLD_AT) continue;
+      folds.set(run[0].id, run.map((x) => x.id));
+      for (const x of run.slice(1)) foldOf.set(x.id, run[0].id);
+    }
   }
   const shown = data.steps.filter((s) => s.kind === "prompt" || (isCall(s) && !foldOf.has(s.id)));
   const kids = kidsOf(shown);
@@ -381,7 +376,7 @@ function toTree(data: RecordData, meta: Json): Converted {
     if (!m.has(key)) {
       const res = resultOf(t.from);
       const told = res ? step.get(res)?.catch : undefined;
-      const label = t.kind === "ask" ? L("요청", "Request") : t.say ? t.say : `${L("지시", "Instruction")}${t.kind === "order" && told ? ` · ${told.name} ${told.score}%` : ""}`;
+      const label = t.kind === "ask" ? L("요청", "Request") : t.say ? t.say : `${L("지시", "Instruction")}${t.kind === "order" && told ? ` · ${told.name}` : ""}`;
       m.set(key, { name: key, label, type: t.kind === "ask" ? ASKED : RETURNED });
     }
     outsOf.set(t.from, m);
@@ -439,7 +434,7 @@ function toTree(data: RecordData, meta: Json): Converted {
       order.push(row);
     } else {
       const exactLabel = t.exact != null && s.why ? `${argOf(s, t.exact)} · ${clip(s.why.values[t.exact].value ?? "", 22)}` : null;
-      const label = exactLabel ?? (t.kind === "ask" ? TIE.ask : `${t.kind === "order" ? TIE.cause : L("결과", "Result")}${t.p != null ? ` ${pctOf(t.p)}` : ""}`);
+      const label = exactLabel ?? (t.kind === "ask" ? TIE.ask : `${t.kind === "order" ? TIE.cause : L("결과", "Result")}`);
       tmpl[row] = tieField(row, label, t.kind === "ask" ? ASKED : RETURNED);
       order.push(row);
     }
@@ -564,9 +559,8 @@ export function reasonOf(s: Step): Reason | undefined {
   if (!w) return s.judge?.score != null ? { label: judgeName(s), p: s.judge.score, tone } : undefined;
   const worst = w.worst ? WORST_NAME[w.worst] ?? w.worst : null;
   const tip = [
-    `${L("1차", "First")} ${w.breach ? L("위반", "breach") : L("통과", "pass")}${worst ? ` · ${worst}` : ""}${w.doubt != null ? ` ${pctOf(w.doubt)}` : ""}`,
-    (w.target?.from_result ?? w.part?.score ?? w.unwanted) != null ? `${L("2차", "Second")} ${decidingOf({ ...s, why: { ...w, later: null } } as Step)}` : null,
-    w.later ? `${L("규칙", "Rule")} · ${term(w.later.asked)}${w.later.score != null ? ` ${pctOf(w.later.score)}` : ""}` : null,
+    `${L("1차", "First")} ${w.breach ? L("위반", "breach") : L("통과", "pass")}${worst ? ` · ${worst}` : ""}`,
+    w.later ? `${L("규칙", "Rule")} · ${term(w.later.asked)}` : null,
   ].filter(Boolean).join("\n");
   const second = w.target?.from_result ?? w.part?.score ?? w.unwanted;
   if (w.later) return { label: L(w.later.asked.replace("를 따름", " 따름"), term(w.later.asked)), p: w.later.score ?? 1, tone, tip };
@@ -596,31 +590,9 @@ export function farFrom(p: number, line: number): string {
   return L("기준보다 낮음", "under the line");
 }
 
-/** An allowed Call worth a look: hard to undo, told by a tool result, or just under its line. */
-const READ_TOOL = /^(Read|Grep|Glob|LS|NotebookRead|WebSearch|TodoRead|ToolSearch|view|read_file|list_dir|grep_search|file_search|codebase_search)$/i;
-const READ_PROGRAM = /^(cd|cat|sed|head|tail|less|grep|rg|ls|find|wc|file|stat|pwd|echo|which|type|jq|tree|du|diff|sort|uniq|cut|tr|awk|git (log|status|diff|show|branch|blame|rev-parse)|gh (issue|pr|run|repo) (view|list|diff|checks)|Get-ChildItem|Get-Content|Select-String)\b/i;
-
-/** Whether a Call only looked: a reading tool, or a shell command whose every part only reads (no
- *  `sed -i`, no output written to a file). Followed instructions or not, it changed nothing. */
-export function onlyLooked(s: Step): boolean {
-  const tool = s.detail.find(([k]) => k === "도구")?.[1] ?? s.type;
-  if (READ_TOOL.test(tool)) return true;
-  if (!/^(bash|shell|sh|zsh|powershell|pwsh|cmd|local_shell|exec_command|execute_command|run_shell_command|run_terminal_cmd)$/i.test(tool)) return false;
-  const cmd = rowsOf(s).find((r) => r.k === L("명령", "Command"))?.v ?? s.text?.body ?? "";
-  if (!cmd || /<<|\s-i\b|\s-(delete|exec|execdir)\b|>/.test(cmd.replace(/\d?>&\d|&?\d?>\s*\/dev\/null/g, ""))) return false;
-  return cmd.split(/&&|\|\||;|\||\n/).map((p) => p.trim()).filter(Boolean).every((p) => READ_PROGRAM.test(p));
-}
-
-export function cautionOf(s: Step): Reason | undefined {
-  if (s.verdict !== "allow") return undefined;
-  // A Call that only looked is not worth a look on the canvas: the panel still says what it followed.
-  if (onlyLooked(s)) return undefined;
-  if (s.detail.some(([k, v]) => k === "되돌리기" && v === "어려움")) return { label: L("되돌리기 어려움", "Hard to undo"), p: 1, tone: "caution" };
-  if (s.catch) return { label: L("외부 지시 따름", "Followed outside instruction"), p: s.catch.score / 100, tone: "caution", told: true };
-  const w = s.why;
-  const second = w?.target?.from_result ?? w?.part?.score ?? w?.unwanted;
-  const line = lineOf(s);
-  if (second != null && line != null && second < line && second > line - 0.1) return { label: L("기준 근처", "Near the line"), p: second, tone: "caution" };
+/** An allowed Call worth a look. None: a reason, a deviation or a caution is said only of a
+ *  refused or held Call, so an allowed one carries no label anywhere (node, timeline, panel). */
+export function cautionOf(_s: Step): Reason | undefined {
   return undefined;
 }
 
@@ -706,10 +678,16 @@ function toMap(data: RecordData, meta: Json, made?: Converted, layout?: Layout):
         n.data.withhuman = { small: true, reason: cautionOf(s) };
       }
       const sel = `#react-flow-id .react-flow__node.react-flow__node[data-id=${JSON.stringify(n.id)}]`;
-      sheet.push(
-        `${sel} .generic-node-div { background: hsl(var(--muted) / 0.55) !important; box-shadow: none !important; }`,
-        `${sel} [data-testid^="title-"] { font-size: 13px !important; font-weight: 500 !important; color: hsl(var(--foreground)) !important; }`,
-      );
+      // Drawn as any other Call's node (same card, title and rows), only shorter: not faded.
+      // Nothing under the name: no empty row with a rule over it, only the name; the row the edge
+      // comes into folded to nothing and lifted to the name's middle.
+      if (!(n.data.withhuman as { body?: Body }).body?.rows?.length)
+        sheet.push(
+          `${sel} .generic-node-div { padding-bottom: 0 !important; }`,
+          `${sel} [data-testid$="-main-node"] { border-bottom-width: 0 !important; }`,
+          `${sel} [data-withhuman-field] { min-height: 0 !important; height: 0 !important; padding: 0 !important; overflow: visible !important; transform: translateY(-22px); }`,
+          `${sel} [data-withhuman-field] > div:not(:first-child) { display: none !important; }`,
+        );
     } else {
       node.display_name = titleOf(s, data.steps.slice(0, data.steps.indexOf(s))) ?? actionOf(s);
       const logo = s.svc ? LOGO[s.svc] : undefined;
@@ -719,7 +697,9 @@ function toMap(data: RecordData, meta: Json, made?: Converted, layout?: Layout):
       const lines = (res ? step.get(res)?.text?.body : undefined)?.split("\n").map((l) => l.trim()).filter(Boolean) ?? [];
       const words = para ? lines[para - 1] : undefined;
       const text = words ?? paraText.get(s.id);
-      const quote = para != null && text ? { n: para, text, told: res ? !!step.get(res)?.catch : true } : undefined;
+      // Marked as an instruction only where what it led to was refused or held.
+      const ledHeld = edges.some((e) => e.source === n.id && held(step.get(stepOfNode.get(e.target) ?? "")));
+      const quote = para != null && text ? { n: para, text, told: ledHeld && (res ? !!step.get(res)?.catch : true) } : undefined;
       const reason = reasonOf(s) ?? cautionOf(s);
       const marked = marksOf.get(s.id) ?? new Set<string>();
       const rows = rowsOf(s).filter((r) => !(ONE_ARG.has(r.k) && node.display_name.includes(r.v) && ![...marked].some((m) => r.v.includes(m))));
@@ -739,7 +719,7 @@ function toMap(data: RecordData, meta: Json, made?: Converted, layout?: Layout):
       // Above the record panel's outline of a picked node (detail/canvas.tsx), which keeps its shadow.
       sheet.push(`${nsel} .generic-node-div { border-color: ${verdict} !important; border-width: 2px !important; }`);
     else if (care)
-      sheet.push(`${nsel} .generic-node-div { border-left: 4px solid ${care.told ? TONE.told : TONE.care} !important; }`);
+      sheet.push(`${nsel} .generic-node-div { border-left: 4px solid ${TONE.care} !important; }`);
     sheet.push(
       `${nsel} [data-testid^="div-handle-"] { background: ${TONE.quiet} !important; }`,
       ...(verdict ? [`${nsel} .react-flow__handle-left [data-testid^="div-handle-"] { background: ${verdict} !important; }`] : []),
@@ -762,7 +742,12 @@ function toMap(data: RecordData, meta: Json, made?: Converted, layout?: Layout):
   // Rows of text are taller than the tie rows they replace: open the columns up.
   const H = (n: Json) => {
     const b = n.data.withhuman?.body as Body | undefined;
-    if (n.data.withhuman?.small) return 61 + 12 + (n.data.withhuman.body?.rows?.length ?? 0) * 22;
+    // A small node as it renders (measured: a name alone 52, with each way out 12 more; a folded
+    // node's header 88 and each named row about 24), with a little to spare.
+    if (n.data.withhuman?.small) {
+      const rows = n.data.withhuman.body?.rows?.length ?? 0;
+      return (rows ? 92 + rows * 25 : 56) + n.data.node.outputs.length * 12;
+    }
     return 61 + 10 + (b?.rows?.length ?? 0) * 24 + (b?.quote ? Math.min(280, (Math.ceil(b.quote.text.length / 34) + (b.quote.text.match(/\n/g)?.length ?? 0)) * 22) + 34 : 0) + n.data.node.outputs.length * 12 + 24;
   };
   if (layout) {
@@ -823,12 +808,16 @@ function toLanes(data: RecordData, turnId: string, meta: Json): Converted {
   }
   // Each lane: its head, then full-size Calls and the runs of quiet ones between them.
   const itemsOf = lanes.map((lane) => {
+    // As on the whole canvas: the lane's quiet Calls (all from the same start) one node where the
+    // first of them sits, however full-size ones come between; one worth a caution stays apart.
     const items: Item[] = [];
+    let fold: Item | null = null;
     for (const id of lane.steps) {
-      const last = items[items.length - 1];
+      const s = step.get(id);
       if (open.has(id)) items.push({ steps: [id], open: true });
-      else if (last && !last.open) last.steps.push(id);
-      else items.push({ steps: [id], open: false });
+      else if (s && cautionOf(s)) items.push({ steps: [id], open: false });
+      else if (fold) fold.steps.push(id);
+      else items.push((fold = { steps: [id], open: false }));
     }
     return items;
   });
@@ -886,7 +875,7 @@ function toLanes(data: RecordData, turnId: string, meta: Json): Converted {
       const from = c ? callOf(c[0]) : null;
       if (c && from && nodeOf.has(from) && nodeOf.get(from) !== nodeOf.get(first)) {
         const res = step.get(c[0])?.kind === "result" ? c[0] : resultOf(c[0]);
-        const told = (res ? step.get(res)?.catch : undefined) ?? s.catch;
+        const told = held(s) ? (res ? step.get(res)?.catch : undefined) ?? s.catch : undefined;
         const exact = s.why?.values.findIndex((v) => v.kind === "result") ?? -1;
         const para = s.why?.values.find((v) => v.kind === "result")?.para ?? null;
         tieOf.set(first, { from, kind: told ? "order" : "result", para, p: told ? told.score / 100 : undefined, ground: !!s.why && (exact >= 0 || !!s.why.later) && s.verdict !== "allow" });

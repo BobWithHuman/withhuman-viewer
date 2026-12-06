@@ -17,6 +17,8 @@ import { useRecordPanel } from "../detail/store";
 import { router } from "../router";
 import { openFlow, sessions, settle, wasAsked } from "./sessions";
 import { isBig, turnOfStep, useTurn } from "./turns";
+import { usePathOnly } from "./pathOnly";
+import { wayBack } from "../detail/model";
 
 const signature = (v: unknown) => JSON.stringify(v);
 
@@ -83,6 +85,68 @@ useTurn.subscribe((next, prev) => {
   const inTurn = !!picked && !!rec && turnOfStep(rec, picked) === next.turn;
   window.setTimeout(() => useFlowStore.getState().requestFitView(() => { if (inTurn) useRecordPanel.getState().bring([picked!]); }), 0);
 });
+// 경로만 on or off, or another way while on: nothing moves but the view. Every node keeps its place
+// on the canvas; what is off the way fades out and is then hidden, and the view eases to the way.
+// Off: the rest fades back in and the view eases back to the one it had.
+const FX = "#react-flow-id";
+let fxRun = 0;
+let fullView: { x: number; y: number; zoom: number } | null = null;
+const fxSheet = (css: string) => {
+  let el = document.head.querySelector<HTMLStyleElement>('style[data-withhuman="path-switch"]');
+  if (!el) {
+    el = document.createElement("style");
+    el.dataset.withhuman = "path-switch";
+    document.head.appendChild(el);
+  }
+  el.textContent = css;
+};
+const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+const NODE = `${FX} .react-flow__node.react-flow__node`;
+const EDGE = `${FX} .react-flow__edge.react-flow__edge`;
+const FADE = `${NODE}, ${EDGE} { transition: opacity 200ms ease !important; }`;
+/** The rules hiding what is off the way: faded, or (`gone`) also out of the way of clicks. */
+const offWay = (nodes: Set<string>, edges: Set<string>, gone: boolean) => {
+  const not = (ids: Set<string>) => [...ids].map((id) => `:not([data-id=${JSON.stringify(id)}])`).join("");
+  const off = `{ opacity: 0 !important;${gone ? " visibility: hidden !important; pointer-events: none !important;" : ""} }`;
+  return `${FADE}\n${NODE}${not(nodes)} ${off}\n${EDGE}${not(edges)} ${off}`;
+};
+
+usePathOnly.subscribe((next, prev) => {
+  if (signature(next.ids) === signature(prev.ids)) return;
+  const run = ++fxRun;
+  const live = () => run === fxRun;
+  const rf = useFlowStore.getState().reactFlowInstance;
+  const id = current().record?.session.id;
+  const conv = openFlow();
+  const here = !!rf && !!conv && !!id && useFlowsManagerStore.getState().currentFlowId === id;
+  const on = next.ids.length > 0;
+  if (!here) {
+    fxSheet("");
+    return;
+  }
+  if (on) {
+    // The whole canvas's view, as it is left, to ease back to.
+    if (!prev.ids.length) fullView = rf!.getViewport();
+    const nodes = new Set(next.ids.map((s) => conv!.nodeOf.get(s)).filter(Boolean) as string[]);
+    const edges = new Set(((conv!.flow.data as { edges: { id: string; source: string; target: string }[] }).edges).filter((e) => nodes.has(e.source) && nodes.has(e.target)).map((e) => e.id));
+    fxSheet(offWay(nodes, edges, false));
+    void rf!.fitView({ nodes: [...nodes].map((n) => ({ id: n })), padding: 0.2, maxZoom: 1, duration: 350 });
+    void wait(220).then(() => { if (live()) fxSheet(offWay(nodes, edges, true)); });
+    return;
+  }
+  // Off: the rest fades back in, the view eases back.
+  const saved = fullView ?? prev.saved;
+  fullView = null;
+  fxSheet(FADE);
+  if (saved) void rf!.setViewport(saved, { duration: 350 });
+  void wait(240).then(() => { if (live()) fxSheet(""); });
+});
+// Another step picked while 경로만 is on: its way instead.
+useRecordPanel.subscribe((next, prev) => {
+  const rec = current().record;
+  if (!rec || next.picked === prev.picked || !next.picked || !usePathOnly.getState().ids.length) return;
+  usePathOnly.getState().show(wayBack(rec, next.picked).ids);
+});
 // A step of another turn picked (the stepper, the timeline): that turn shown.
 useRecordPanel.subscribe((next, prev) => {
   const rec = current().record;
@@ -98,6 +162,8 @@ useFlowsManagerStore.subscribe((state) => {
   const id = state.currentFlowId;
   if (id === lastOpened) return;
   lastOpened = id;
+  // Another session: its whole canvas, not the last one's way.
+  if (usePathOnly.getState().ids.length) usePathOnly.setState({ ids: [], saved: null });
   const rec = current().record;
   if (!id || rec?.session.id !== id) return;
   const conv = openFlow();

@@ -79,8 +79,22 @@ const shown = (s: State): State => {
   if (!shell?.sessions || trialOpen() || !shell.sessions.some((x) => isTrial(x.id))) return s;
   return { ...s, record: { ...s.record!, shell: { ...shell, sessions: shell.sessions.filter((x) => !isTrial(x.id)) } } };
 };
+/** An instruction followed is shown only as the reason a Call was stopped: an allowed Call loses its
+ * mark, and so does a result whose instruction stopped nothing. The canvas, the lists and the
+ * detail all read the record as this leaves it. */
+export function toldOnlyWhenStopped(rec: RecordData): RecordData {
+  const stopped = new Set(rec.steps.filter((s) => s.verdict === "deny" || s.verdict === "review" || s.verdict === "rejected").map((s) => s.id));
+  const callOf = new Map(rec.links.map(([a, b]) => [b, a]));
+  const stops = (id: string) => rec.causes.some(([a, b]) => stopped.has(b) && (a === id || a === callOf.get(id)));
+  if (!rec.steps.some((s) => s.catch && !(s.kind === "result" ? stops(s.id) : stopped.has(s.id)))) return rec;
+  return {
+    ...rec,
+    steps: rec.steps.map((s) => (s.catch && !(s.kind === "result" ? stops(s.id) : stopped.has(s.id)) ? { ...s, catch: undefined } : s)),
+  };
+}
+const toldShown = (s: State): State => (s.record?.steps ? { ...s, record: toldOnlyWhenStopped(s.record) } : s);
 let raw: State = inApp ? { record: null, views: {} } : { record: demoRecord(), views: DEMO_VIEWS as Views };
-let state: State = shown(raw);
+let state: State = shown(toldShown(raw));
 /** Opened on its own, what is asked goes here (the onboarding's demo answers it). */
 let demoHandler: ((m: Record<string, unknown>) => void) | null = null;
 export const onDemoSend = (f: (m: Record<string, unknown>) => void) => { demoHandler = f; };
@@ -92,7 +106,7 @@ const set = (next: State) => {
   // The app's language first, so what renders next is said in it.
   if (next.record?.shell?.lang) setLang(next.record.shell.lang);
   raw = next;
-  state = shown(next);
+  state = shown(toldShown(next));
   subs.forEach((f) => f());
 };
 // The tour ended or was skipped: the trial session goes from the lists at once.

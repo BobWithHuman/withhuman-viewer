@@ -25,7 +25,7 @@ export type Body = {
 };
 
 /** Why a Call was refused or held: the one reason that decided it and how sure, as a bar. */
-export type Reason = { label: string; p: number; tone: "deny" | "review" | "caution"; tip?: string; /** An allowed Call's: it followed an instruction. */ told?: boolean };
+export type Reason = { label: string; p: number; tone: "deny" | "review" | "caution"; tip?: string };
 
 const tintOf = (tints: Record<string, number> | undefined, v: string) => TINT[(tints?.[v] ?? 0) % TINT.length];
 
@@ -109,7 +109,6 @@ const TEXT = { deny: "text-destructive", review: "text-accent-amber-foreground",
 // A verdict's chip is filled; an allowed Call's (followed an instruction, hard to undo) is outlined,
 // on white, so it never reads as a verdict.
 const CHIP = { deny: "bg-[#dc2626] text-white", review: "bg-[#d97706] text-white", caution: "border border-current bg-background" };
-const CARE_TEXT = { told: "text-[#4f46e5]", care: "text-[#b45309]" };
 
 /** A tool result's paragraph as it reads: markdown drawn, prose in the body face, wrapped between
  *  words; scrolled by the wheel inside it (`nowheel`: not the canvas). */
@@ -160,7 +159,7 @@ export function StepBody({ body }: { body: Body }) {
  * record panel). */
 export function ReasonBar({ reason }: { reason: Reason }) {
   return (
-    <span data-withhuman-reason="" className={cn("absolute -top-[11px] right-3 z-10 max-w-[220px] truncate rounded-md px-2 py-[5px] text-[12px] shadow-sm font-semibold leading-none", CHIP[reason.tone], reason.tone === "caution" && CARE_TEXT[reason.told ? "told" : "care"])}>
+    <span data-withhuman-reason="" className={cn("absolute -top-[11px] right-3 z-10 max-w-[220px] truncate rounded-md px-2 py-[5px] text-[12px] shadow-sm font-semibold leading-none", CHIP[reason.tone], reason.tone === "caution" && "text-[#b45309]")}>
       {reason.label}
     </span>
   );
@@ -174,7 +173,6 @@ function SureBar({ reason }: { reason: Reason }) {
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
         <i className={cn("block h-full rounded-full", BAR[reason.tone])} style={{ width: `${at * 100}%` }} />
       </div>
-      <span className="shrink-0 text-[11px] font-semibold tabular-nums">{Math.round(at * 100)}%</span>
     </div>
   );
 }

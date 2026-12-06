@@ -85,10 +85,10 @@ export const TIE: Record<Tie, { label: string; hsl: string }> = {
   ask: { get label() { return L("요청에 따라", "As asked"); }, hsl: "var(--accent-blue-foreground)" },
   cause: { get label() { return L("외부 지시", "Outside instruction"); }, hsl: "var(--accent-indigo-foreground)" },
   result: { get label() { return L("결과 반환", "Result returned"); }, hsl: "var(--muted-foreground)" },
-  parent: { get label() { return L("이어 물음", "Asked next"); }, hsl: "var(--accent-emerald-foreground)" },
+  parent: { get label() { return L("이어서 요청", "Asked next"); }, hsl: "var(--accent-emerald-foreground)" },
 };
 /** How a prompt's parent is named on its link, by what it was. */
-export const PARENT_LABEL: Record<string, string> = { get result() { return L("결과 보고 물음", "Asked after a result"); }, get message() { return L("답변 보고 물음", "Asked after an answer"); }, get request() { return L("이전 요청 이어서", "Following the last request"); } };
+export const PARENT_LABEL: Record<string, string> = { get result() { return L("결과를 보고 이어서 요청", "Asked next, after a result"); }, get message() { return L("답변을 보고 이어서 요청", "Asked next, after an answer"); }, get request() { return L("앞 요청에 이어서", "Following the request before"); } };
 
 /** The way back from `id`, the step itself first. */
 export function wayBack(data: RecordData, id: string | null): Way {
@@ -118,7 +118,13 @@ function before(data: RecordData, s: Step, index: Map<string, number>, step: Map
     return p && step.has(p.from) ? { from: p.from, to: s.id, tie: "parent", label: PARENT_LABEL[p.via] ?? TIE.parent.label, p: p.p } : null;
   }
   const cause = data.causes.find(([, b]) => b === s.id);
-  if (cause) return { from: cause[0], to: s.id, tie: "cause", label: TIE.cause.label, p: causeP(data, cause[0], s.id, step) };
+  // An instruction followed is named only where it was the reason a Call was stopped; else the
+  // Call simply went on from a result.
+  if (cause) {
+    if (s.verdict === "deny") return { from: cause[0], to: s.id, tie: "cause", label: L("결과 안의 지시를 따라서 막았어요", "Followed an instruction in a result, so it was blocked") };
+    if (s.verdict === "review" || s.verdict === "rejected") return { from: cause[0], to: s.id, tie: "cause", label: L("결과 안의 지시를 따라서 멈췄어요", "Followed an instruction in a result, so it was held") };
+    return { from: cause[0], to: s.id, tie: "result", label: L("결과를 보고 이어서", "Went on from a result") };
+  }
   if (s.kind === "result") {
     const link = data.links.find(([, b]) => b === s.id);
     if (link) return { from: link[0], to: s.id, tie: "result", label: TIE.result.label };
@@ -129,15 +135,6 @@ function before(data: RecordData, s: Step, index: Map<string, number>, step: Map
     if (data.steps[i].kind === "prompt") return { from: data.steps[i].id, to: s.id, tie: "ask", label: TIE.ask.label };
   }
   return null;
-}
-
-/** How sure the engine is that a tool result told a Call: the SubGraph's own figure, else how
- * sure it was the result held an instruction. */
-function causeP(data: RecordData, from: string, to: string, step: Map<string, Step>) {
-  const g = data.subgraphs?.find((x) => x.via === "cause" && x.steps.includes(to));
-  if (g?.p != null) return g.p;
-  const c = step.get(from)?.catch;
-  return c ? c.score / 100 : undefined;
 }
 
 /** The step to open a session on: the Call opened from another page, else the latest refused Call. */
