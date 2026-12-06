@@ -28,6 +28,7 @@ import { getProjectDisplayName } from "@/utils/project-display-name";
 import { swatchColors } from "@/utils/styleUtils";
 import { cn, getNumberFromString } from "@/utils/utils";
 import { LiveChip } from "@/withhuman/live/LiveChip";
+import { CrumbLead, CrumbTail, useCrumbSession } from "@/withhuman/chrome/SessionCrumb";
 
 // withhuman: a recorded session is only looked at: the name opens no details
 // editor (Langflow's name / description / lock form). The project crumb keeps
@@ -72,6 +73,8 @@ export const MenuBar = memo((): JSX.Element => {
   const isReadOnly = useIsFlowReadOnly(currentFlowId);
 
   const { data: folders, isFetched: isFoldersFetched } = useGetFoldersQuery();
+  // withhuman: the open session, for its folder, agent and stopped calls in the path.
+  const crumb = useCrumbSession(currentFlowId);
 
   useGetRefreshFlowsQuery(
     {
@@ -121,6 +124,10 @@ export const MenuBar = memo((): JSX.Element => {
           className="relative flex min-w-0 max-w-full items-center justify-center gap-2"
           data-testid="menu_bar_wrapper"
         >
+          {crumb ? (
+            <CrumbLead s={crumb} />
+          ) : (
+            <>
           <div
             className="header-menu-bar hidden max-w-40 shrink-0 justify-end whitespace-nowrap md:flex xl:max-w-60"
             data-testid="menu_flow_bar"
@@ -161,6 +168,8 @@ export const MenuBar = memo((): JSX.Element => {
               className="h-3.5 w-3.5"
             />
           </div>
+            </>
+          )}
           <PopoverTrigger asChild>
             <Button
               unstyled
@@ -202,6 +211,7 @@ export const MenuBar = memo((): JSX.Element => {
               />
             </Button>
           </PopoverTrigger>
+          {crumb && <CrumbTail s={crumb} />}
           <div className={"ml-5 hidden shrink-0 items-center sm:flex"}>
             {/* withhuman: the 실시간 chip while the open session is still running. */}
             <LiveChip />
