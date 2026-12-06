@@ -17,10 +17,12 @@ jobs:
         timeout-minutes: 10
         run: |
           $ProgressPreference = 'SilentlyContinue'
-          Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
-          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
-          Install-Module -Name Microsoft.WinGet.Client -Force -Scope CurrentUser -AllowClobber
-          Repair-WinGetPackageManager -AllUsers -Latest -Force
+          if (Get-Command winget -ErrorAction SilentlyContinue) { "had: $(winget --version)" }
+          try {
+            Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+            Install-Module -Name Microsoft.WinGet.Client -Force -Scope CurrentUser -AllowClobber
+            Repair-WinGetPackageManager -AllUsers -Latest -Force
+          } catch { "could not update winget: $_"; if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { exit 1 } }
           winget --version
           winget settings --enable LocalManifestFiles
       - name: Nothing installed yet
