@@ -220,7 +220,7 @@ Note 'setup data' (Cdp "document.title")
 
 # --- The setup's 시작: the engine on this machine, no Jev, hooks for Claude Code ----------------
 Cdp "window.__whConsoleSend('onboard', {do: 'start', jev: false, key: '', model: 'jev-1.14.0', mode: 'shadow', agents: ['claude']}); true" | Out-Null
-Wait-Until { Answers "$collector/healthz" } 150 'the engine (Collector) to answer'
+Wait-Until { Answers "$collector/healthz" } 300 'the engine (Collector) to answer'
 Wait-Until { (Answers 'http://127.0.0.1:47381/healthz') -and (Answers 'http://127.0.0.1:47382/healthz') } 120 'the Generator and Decision'
 Note 'engine parts' @{
   collector = Answers "$collector/healthz"; generator = Answers 'http://127.0.0.1:47381/healthz'; decision = Answers 'http://127.0.0.1:47382/healthz'

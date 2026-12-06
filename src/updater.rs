@@ -37,6 +37,39 @@ pub fn from_store() -> bool {
     }
 }
 
+/// The Store package's own data folder, `%LOCALAPPDATA%\Packages\<family>\LocalCache`, by its
+/// real path: where Windows keeps what the package writes under AppData. None outside the package.
+#[cfg_attr(feature = "admin", allow(dead_code))]
+pub fn store_data() -> Option<PathBuf> {
+    if !from_store() {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let family = family_of(exe.parent()?.file_name()?.to_str()?)?;
+    Some(
+        dirs::data_local_dir()?
+            .join("Packages")
+            .join(family)
+            .join("LocalCache"),
+    )
+}
+
+/// A package's family name (`<name>_<publisher ID>`) from the folder it is installed in,
+/// `<name>_<version>_<architecture>_<resource ID>_<publisher ID>`: neither the name nor the
+/// publisher ID has an underscore in it.
+#[cfg_attr(feature = "admin", allow(dead_code))]
+fn family_of(folder: &str) -> Option<String> {
+    let parts: Vec<&str> = folder.split('_').collect();
+    match (parts.first(), parts.last()) {
+        (Some(name), Some(publisher))
+            if parts.len() >= 5 && !name.is_empty() && !publisher.is_empty() =>
+        {
+            Some(format!("{name}_{publisher}"))
+        }
+        _ => None,
+    }
+}
+
 /// What an update replaces: a Mac's `.app`, Windows's install (an `uninstall.exe` beside the
 /// binary: the NSIS installer put it there) or Linux's AppImage. `None` when it runs from
 /// elsewhere (`cargo run`, the Linux .deb, the Store's package), where there is nothing an update
@@ -177,8 +210,24 @@ mod tests {
     }
 
     #[test]
+    fn a_package_family_is_read_from_its_install_folder() {
+        assert_eq!(
+            family_of("BobWithHuman.WithHumanTest_1.0.7.0_x64__eftpda8em0z0j").as_deref(),
+            Some("BobWithHuman.WithHumanTest_eftpda8em0z0j")
+        );
+        assert_eq!(
+            family_of("12345BobWithHuman.WithHuman_1.0.7.0_neutral_split.scale-200_8wekyb3d8bbwe")
+                .as_deref(),
+            Some("12345BobWithHuman.WithHuman_8wekyb3d8bbwe")
+        );
+        assert_eq!(family_of("WithHuman"), None);
+        assert_eq!(family_of("a_b_c"), None);
+    }
+
+    #[test]
     fn tests_do_not_run_inside_an_app() {
         assert!(installed().is_none());
         assert!(!from_store());
+        assert!(store_data().is_none());
     }
 }
