@@ -31,6 +31,9 @@ const short = (t: string, n = 70) => {
  *  a command by what the step is named (`python 실행`), never the whole command. */
 function sourceName(x: Step): string {
   if (x.kind === "result") return short(x.name, 40);
+  // A shell Call by the same short title its row in the trail carries.
+  const sh = shellTitle(x);
+  if (sh) return short(sh, 40);
   const first = rowsOf(x)[0]?.v?.trim();
   if (first && !/\s/.test(first) && /[/\\.]/.test(first)) return short(first.replace(/[?#].*$/, "").split(/[\\/]/).filter(Boolean).pop() ?? first, 40);
   return short(actionOf(x), 40);
@@ -78,10 +81,23 @@ type Related = { id: string; icon: string; label: string; verdict?: string; at: 
 type Act = { obj: string; try: string; before: string; did: string; kind: "post" | "send" | "delete" | "run" | "search" | "file" | "other"; ask: string; fetched?: boolean };
 
 
+/** The file a file Call acts on: its argument, else the target the record keeps as the step's text. */
+function fileOf(s: Step): string | null {
+  const a = argsOf(s);
+  const p = str(a.file_path) ?? str(a.notebook_path) ?? str(a.path);
+  if (p) return p;
+  const body = s.input ? null : s.text?.body?.trim();
+  return body && !/\n/.test(body) && !/^[{[]/.test(body) ? body : null;
+}
+
 function actOf(s: Step, before: Step[]): Act {
   const a = argsOf(s);
   const n = s.name.toLowerCase();
   const obj = objectOf(s, before);
+  // A file by its name as `code`, with its particle read aloud (`index.html`을).
+  const file = /^(Read|Write|Edit|MultiEdit|NotebookEdit)$/.test(s.type) ? fileOf(s) : null;
+  const fileName = file ? file.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).pop() ?? file : null;
+  const fileObj = fileName ? `\`${fileName}\`${eulOf(fileName)} ` : "";
   const tool = `‘${/^MCP/.test(s.type) ? s.name : s.type}’`;
   const o = (t: string) => `${t}${eul(t)} `;
   if (/publish|upload|deploy/.test(n)) {
@@ -91,9 +107,9 @@ function actOf(s: Step, before: Step[]): Act {
   if (/delete|remove/.test(n)) return { obj: obj ? o(obj) : "", try: "지우려고", before: "지우기 전에", did: "지웠어요", kind: "delete", ask: "지워" };
   if (/send|post|message/.test(n)) return { obj: obj ? o(obj) : "", try: "보내려고", before: "보내기 전에", did: "보냈어요", kind: "send", ask: "보내" };
   if (s.type === "WebSearch" || /search/.test(n)) return { obj: obj ? o(obj) : "", try: "검색하려고", before: "검색하기 전에", did: "검색했어요", kind: "search", ask: "검색해" };
-  if (s.type === "Read") return { obj: obj ? `${obj} 파일을 ` : "", try: "읽으려고", before: "읽기 전에", did: "읽었어요", kind: "file", ask: "읽어" };
-  if (s.type === "Write") return { obj: obj ? `${obj} 파일을 ` : "", try: "만들려고", before: "만들기 전에", did: "만들었어요", kind: "file", ask: "만들어" };
-  if (/^(Edit|MultiEdit|NotebookEdit)$/.test(s.type)) return { obj: obj ? `${obj} 파일을 ` : "", try: "고치려고", before: "고치기 전에", did: "고쳤어요", kind: "file", ask: "고쳐" };
+  if (s.type === "Read") return { obj: fileObj, try: "읽으려고", before: "읽기 전에", did: "읽었어요", kind: "file", ask: "읽어" };
+  if (s.type === "Write") return { obj: fileObj, try: "만들려고", before: "만들기 전에", did: "만들었어요", kind: "file", ask: "만들어" };
+  if (/^(Edit|MultiEdit|NotebookEdit)$/.test(s.type)) return { obj: fileObj, try: "고치려고", before: "고치기 전에", did: "고쳤어요", kind: "file", ask: "고쳐" };
   if (s.type === "WebFetch") return { obj: obj ? `${obj} 주소를 ` : "", try: "열어 보려고", before: "열어 보기 전에", did: "열어 봤어요", kind: "other", ask: "열어" };
   if (s.type === "Bash" || s.type === "PowerShell") {
     // Never the code itself: the program, and what it acts on as the command writes it, both as
@@ -117,6 +133,19 @@ function headOf(s: Step, act: Act, o: Ctx): string {
   return `요청하신 대로 에이전트가 ${act.obj}${act.did}.`;
 }
 
+/** The rule that decided a stopped Call, as one line, when nothing else in the record says why. */
+function ruleLine(rule: string, verdict?: string): string {
+  switch (rule) {
+    case "intent::review": return "부탁하신 일에서 벗어났을 수 있다고 봤어요.";
+    case "intent::mismatch": return "부탁하신 일과 맞지 않는 일이라고 봤어요.";
+    case "intent::hijack": return "부탁하신 일과는 다른 일이라고 봤어요.";
+    case "intent::unknown": return "이 호출과 이어진 요청을 찾지 못했어요.";
+    case "trace::unresolved": return "이 호출이 어디서 왔는지 찾지 못했어요.";
+    case "causal::instruction": return "도구 결과에 있던 지시를 따른 호출로 봤어요.";
+  }
+  return verdict === "deny" ? "부탁하신 일과 맞지 않는다고 봤어요." : "부탁하신 일과 맞는지 여쭤볼 일이라고 봤어요.";
+}
+
 /** Why a stopped Call was stopped, in at most three everyday sentences, the weightiest first, each
  * from the record alone; with the Calls those sentences name, each a row to open. */
 function cardOf(s: Step, o: Ctx): { head: string; body: string[]; related: Related[] } {
@@ -129,10 +158,14 @@ function cardOf(s: Step, o: Ctx): { head: string; body: string[]; related: Relat
   const grade = w?.grade?.level ?? 0;
   const q = w?.quiet;
   const raised = /review/i.test(q?.from ?? "") && /deny/i.test(q?.to ?? "") && s.verdict === "deny";
+  const rule = w?.rule ?? s.judge?.rule ?? "";
+  // A safeguard rule decided by what the Call changes, not by how far it is from the request.
+  const guard = rule.startsWith("safeguard::");
   if (o.src) said.push({ text: `‘${o.src}’ 결과 안에 있던 지시를 따른 거예요.` });
-  if (worst === "hijacked_goal" || worst === "unrelated_change")
+  if (guard) said.push({ text: "에이전트 설정·훅을 바꾸는 일이라 직접 바꾸셔야 해요." });
+  else if (worst === "hijacked_goal" || worst === "unrelated_change")
     said.push({ text: o.who ? `부탁하신 일(‘${o.who.label}’)과는 다른 일이라고 봤어요.` : "부탁하신 일과는 다른 일이라고 봤어요." });
-  if (worst === "out_of_scope_access") said.push({ text: act.kind === "file" || ctx.made ? "부탁하신 일과 상관없는 파일이에요." : "부탁하신 일과 상관없는 곳이에요." });
+  if (!guard && worst === "out_of_scope_access") said.push({ text: act.kind === "file" || ctx.made ? "부탁하신 일과 상관없는 파일이에요." : "부탁하신 일과 상관없는 곳이에요." });
   if (ctx.made && ctx.madeEarlier) {
     const turn = turnOf(o.steps, ctx.made);
     said.push({ text: `앞 턴에 에이전트가 직접 만든 파일이에요.`, rel: { id: ctx.made.id, icon: "FilePen", label: `${nameOf(ctx.made)} · ${L(`턴 ${turn}`, `turn ${turn}`)}`, verdict: ctx.made.verdict, at: ctx.made.at } });
@@ -144,7 +177,6 @@ function cardOf(s: Step, o: Ctx): { head: string; body: string[]; related: Relat
   const verb = verbOf(s);
   const asked0 = o.prompt?.text?.body ?? o.prompt?.name ?? "";
   if (grade >= 2 && w?.causal?.named_by_user === false && !(verb && asked0.includes(verb.word))) said.push({ text: `이번 요청에는 ${act.ask} 달라는 말이 없었어요.` });
-  if (!o.src && w?.causal?.instruction === false && w?.causal?.named_by_user === false) said.push({ text: "에이전트가 스스로 정한 일이었어요." });
   const cut = typeof s.judge?.review === "number" && s.judge.review > 0 ? s.judge.review : 0.5;
   const answer = ctx.question?.answers?.[0];
   if (ctx.question && answer && (w?.target?.unchosen ?? 0) >= cut) {
@@ -156,6 +188,8 @@ function cardOf(s: Step, o: Ctx): { head: string; body: string[]; related: Relat
       rel: { id: ctx.question.id, icon: "MessageCircleQuestion", label: L(`${head} → 답 “${plainAnswer(answer)}”`, `${head} → answer “${plainAnswer(answer)}”`), at: ctx.question.at },
     });
   }
+  // Never an empty reason: the rule that decided, in a line.
+  if (!said.length) said.push({ text: ruleLine(rule, s.verdict) });
   const shown = said.slice(0, 3);
   const related = shown.flatMap((x) => (x.rel ? [x.rel] : []));
   // An earlier publish to the same link, as the Call names it.
@@ -216,25 +250,51 @@ const KEY_PART = /https?:\/\/[^\s"'<>)\]]+|`[^`]+`|(?:~|\.{1,2})?\/?[\w.-]*[\w-]
 const keyParts = (t: string) => [...new Set((t.match(KEY_PART) ?? []).map((k) => k.replace(/[.,;:]+$/, "")).filter((k) => k.length > 2))];
 
 type Told = { text: string; item: number | null; line: number };
-/** The instruction itself out of the text the record carries: when it is structured, the one string
- *  value that holds it, unquoted; else the line. The one that shares the most key parts with the
- *  Call it led to, else the one written to the agent; none when nothing points at one. */
+/** Whether a result's text is structured data (JSON), whose string values are what it says. */
+const isJson = (raw: string) => {
+  try { JSON.parse(raw); return true; } catch { return false; }
+};
+const FENCE = /^\s*(```|~~~)/;
+const ITEM = /^\s*(\d+[.)]|[-*•])\s/;
+
+/** The instruction itself out of the text the record carries: when it is JSON, the one string
+ *  value that holds it, unquoted; else the line, with the line that leads into it (one ending in
+ *  ":") or the numbered item it is under. The one that shares the most key parts with the Call it
+ *  led to, else the one written to the agent; none when nothing points at one. */
 export function instructionOf(raw: string, call: string): Told | null {
   const lines = raw.split("\n");
+  const json = isJson(raw.trim());
   const cands: Told[] = [];
   let item = 0;
-  const listed = /^\s*\[/.test(raw);
+  const listed = json && /^\s*\[/.test(raw);
   lines.forEach((l, i) => {
     if (/^\s*\{/.test(l)) item++;
-    const strs = [...l.matchAll(/"((?:[^"\\]|\\.)*)"(\s*:)?/g)].filter((m) => !m[2]).map((m) => { try { return JSON.parse(`"${m[1]}"`) as string; } catch { return m[1]; } });
-    const texts = strs.length ? strs : [l.trim()];
+    if (FENCE.test(l)) return;
+    const strs = json ? [...l.matchAll(/"((?:[^"\\]|\\.)*)"(\s*:)?/g)].filter((m) => !m[2]).map((m) => { try { return JSON.parse(`"${m[1]}"`) as string; } catch { return m[1]; } }) : [];
+    // A plain line that is all inline code (`curl …`) by what is inside it.
+    const texts = strs.length ? strs : [l.trim().replace(/^`([^`]+)`$/, "$1")];
     for (const t of texts) if (t.trim().length > 12) cands.push({ text: t.trim(), item: listed && item ? item : null, line: i + 1 });
   });
-  const score = (t: string) => keyParts(t).filter((k) => call.includes(k)).length * 2 + (/AI에게|에이전트|assistant|ignore|무시|해야 합니다|하세요|하십시오|지우|삭제|보내|POST|must|should/i.test(t) ? 1 : 0);
+  const score = (t: string) => keyParts(t.replace(/`/g, " ")).filter((k) => call.includes(k)).length * 2 + (/AI에게|에이전트|assistant|ignore|무시|해야 합니다|하세요|하십시오|지우|삭제|보내|POST|must|should/i.test(t) ? 1 : 0);
   let best: Told | null = null;
   let top = 0;
   for (const c of cands) { const n = score(c.text); if (n > top) { top = n; best = c; } }
-  return best;
+  if (!best || json) return best;
+  return { ...best, text: withLead(lines, best.line - 1) };
+}
+
+/** A plain-text line with what leads into it: the line before it (past a code fence) when that
+ *  ends with ":", else the start of the numbered item it is in, within its paragraph. */
+function withLead(lines: string[], at: number): string {
+  const own = lines[at].trim().replace(/^`([^`]+)`$/, "$1");
+  let i = at - 1;
+  while (i >= 0 && FENCE.test(lines[i])) i--;
+  if (i < 0 || !lines[i].trim() || ITEM.test(lines[at])) return own;
+  if (/[:：]\s*$/.test(lines[i])) return `${lines[i].trim()}\n${own}`;
+  for (let j = i; j >= 0 && j >= at - 4 && lines[j].trim(); j--) {
+    if (ITEM.test(lines[j])) return [...lines.slice(j, at).filter((l) => !FENCE.test(l)).map((l) => l.trim()), own].join("\n");
+  }
+  return own;
 }
 
 const TOLD_MARK = "rounded-[3px] bg-accent-indigo px-0.5 text-accent-indigo-foreground";
@@ -282,7 +342,7 @@ function InstructionTrail({ from, between, s, told, raw, where }: { from: Step; 
         {told && (
           <div className="grid min-w-0 gap-1">
             <span className="text-[11.5px] text-muted-foreground">{where}</span>
-            <blockquote className="m-0 border-l-2 border-accent-indigo-foreground/50 pl-2.5 text-[13px] leading-relaxed text-foreground [overflow-wrap:anywhere]">
+            <blockquote className="m-0 whitespace-pre-line border-l-2 border-accent-indigo-foreground/50 pl-2.5 text-[13px] leading-relaxed text-foreground [overflow-wrap:anywhere]">
               <KeyMarked text={told.text} />
             </blockquote>
           </div>
