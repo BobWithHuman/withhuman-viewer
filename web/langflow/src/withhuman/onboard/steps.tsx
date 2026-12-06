@@ -4,7 +4,7 @@
 // provider phase), and the last step as StepReview's summary (`SummaryItem` rows under a header).
 
 import { L } from "../i18n/lang";
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -159,8 +159,21 @@ export function StepAgents({ d, picked, onToggle, needPython, busy }: { d: Onboa
 
 /** 3. What the engine does with its verdicts: 막기 / 지켜보기 / 기록만. */
 export function StepMode({ mode, onMode }: { mode: Mode; onMode: (m: Mode) => void }) {
+  // The step's box scrolls where the window is short (Linux, with the system's menu bar): focus on
+  // the checked choice scrolls it into view and cuts the first one off (#178). Open at the top.
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const top = () => {
+      let el = box.current?.parentElement ?? null;
+      while (el && el.scrollHeight <= el.clientHeight) el = el.parentElement;
+      if (el) el.scrollTop = 0;
+    };
+    top();
+    const id = requestAnimationFrame(() => requestAnimationFrame(top));
+    return () => cancelAnimationFrame(id);
+  }, []);
   return (
-    <RadioGroup value={mode} onValueChange={(v) => onMode(v as Mode)}>
+    <RadioGroup ref={box} value={mode} onValueChange={(v) => onMode(v as Mode)} className="gap-2">
       {MODES.map((m) => (
         <Option
           key={m.value}
