@@ -115,10 +115,9 @@ function RowMenu({ s, here }: { s: ShellSession; here: string }) {
   );
 }
 
-/** A row: the title on its own line; under it, small, where (unless the folder's header says it),
- * when and how many Calls, then what the engine refused or asked and whether it runs. The leading
- * mark only when something happened. */
-function SessionRow({ s, active, open, here, agents, folder }: { s: ShellSession; active: boolean; open: (id: string) => void; here: string; agents: boolean; folder: boolean }) {
+/** A row: the title on its own line; under it, small, where, when and how many Calls, then what the engine refused or asked and whether it runs. The leading
+ * mark only when something happened; its slot is kept so the titles line up. */
+function SessionRow({ s, active, open, here, agents }: { s: ShellSession; active: boolean; open: (id: string) => void; here: string; agents: boolean }) {
   const icon = s.denied > 0 ? "OctagonX" : s.review > 0 ? "CircleAlert" : null;
   const tone = s.denied > 0 ? "text-destructive" : "text-accent-amber-foreground";
   const tip = (
@@ -138,17 +137,15 @@ function SessionRow({ s, active, open, here, agents, folder }: { s: ShellSession
           data-testid={`session-${s.id}`}
           className="items-start gap-2 px-2 py-1.5 group-focus-within/menu-item:pr-7 group-hover/menu-item:pr-7"
         >
-          {(icon || agents) && (
-            <span className="flex shrink-0 flex-col items-center gap-1 pt-0.5">
-              {icon && <ForwardedIconComponent name={icon} className={cn("h-4 w-4", tone)} />}
-              {agents && s.agent && <AgentIcon kind={s.agent} className="h-3.5 w-3.5" />}
-            </span>
-          )}
+          <span className="flex w-4 shrink-0 flex-col items-center gap-1 pt-0.5">
+            {icon && <ForwardedIconComponent name={icon} className={cn("h-4 w-4", tone)} />}
+            {agents && s.agent && <AgentIcon kind={s.agent} className="h-3.5 w-3.5" />}
+          </span>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="truncate font-medium">{s.title}</span>
             <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
               <span className="min-w-0 truncate tabular-nums">
-                {[folder && s.folder, ago(s.at), `${L("호출", "Calls")} ${s.calls}`].filter(Boolean).join(" · ")}
+                {[s.folder, ago(s.at), `${L("호출", "Calls")} ${s.calls}`].filter(Boolean).join(" · ")}
               </span>
               <span className="ml-auto flex shrink-0 items-center gap-1">
                 {s.denied > 0 && (
@@ -172,19 +169,6 @@ function SessionRow({ s, active, open, here, agents, folder }: { s: ShellSession
   );
 }
 
-/** Rows from the same folder one after another: under one small header (a folder seen once keeps it
- * on its row). */
-function runs(list: ShellSession[]) {
-  const out: { folder: string; rows: ShellSession[] }[] = [];
-  for (const s of list) {
-    const f = s.folder ?? "";
-    const last = out[out.length - 1];
-    if (last && f && last.folder === f) last.rows.push(s);
-    else out.push({ folder: f, rows: [s] });
-  }
-  return out;
-}
-
 function Group({ label, list, active, open, here, agents }: { label: string; list: ShellSession[]; active: string; open: (id: string) => void; here: string; agents: boolean }) {
   return (
     <SidebarGroup className="p-3 pr-2 pb-0 last:pb-3">
@@ -194,24 +178,9 @@ function Group({ label, list, active, open, here, agents }: { label: string; lis
       </SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu>
-          {runs(list).map(({ folder, rows }) =>
-            rows.length > 1 ? (
-              <li key={`${folder}-${rows[0].id}`} className="flex flex-col gap-1">
-                <div className="flex items-center gap-1.5 px-2 pt-1 text-xs text-muted-foreground">
-                  <ForwardedIconComponent name="Folder" className="h-3 w-3 shrink-0" />
-                  <span className="min-w-0 truncate">{folder}</span>
-                  <span className="tabular-nums">{rows.length}</span>
-                </div>
-                <ul className="flex flex-col gap-1">
-                  {rows.map((s) => (
-                    <SessionRow key={s.id} s={s} active={s.id === active} open={open} here={here} agents={agents} folder={false} />
-                  ))}
-                </ul>
-              </li>
-            ) : (
-              <SessionRow key={rows[0].id} s={rows[0]} active={rows[0].id === active} open={open} here={here} agents={agents} folder />
-            ),
-          )}
+          {list.map((s) => (
+            <SessionRow key={s.id} s={s} active={s.id === active} open={open} here={here} agents={agents} />
+          ))}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
