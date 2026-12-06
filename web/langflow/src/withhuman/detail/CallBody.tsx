@@ -120,6 +120,9 @@ function actOf(s: Step, before: Step[]): Act {
   }
   if (/create/.test(n)) return { obj: obj ? o(obj) : "", try: "만들려고", before: "만들기 전에", did: "만들었어요", kind: "other", ask: "만들어" };
   if (/update|edit/.test(n)) return { obj: obj ? o(obj) : "", try: "고치려고", before: "고치기 전에", did: "고쳤어요", kind: "other", ask: "고쳐" };
+  // An MCP Call by its server too: `guide` alone says nothing, `claude-artifacts`의 `guide` does.
+  const server = /^MCP · /.test(s.type) ? s.type.replace(/^MCP · /, "") : null;
+  if (server) return { obj: `\`${server}\`의 \`${s.name}\` 도구를 `, try: "쓰려고", before: "쓰기 전에", did: "썼어요", kind: "other", ask: "이 일을 해" };
   return { obj: `${tool} 도구를 `, try: "쓰려고", before: "쓰기 전에", did: "썼어요", kind: "other", ask: "이 일을 해" };
 }
 
@@ -451,7 +454,12 @@ export function CallBody({ s, way, find, go, mode, led = [], steps = [], who }: 
   const server = /^MCP · /.test(s.type) ? s.type.replace(/^MCP · /, "") : null;
   const a = argsOf(s);
   const linked = namedBefore(s, before);
-  const mcpOn = server ? [str(a.title) ?? (linked ? str(argsOf(linked).title) : null), str(a.label)].filter(Boolean).map((x, i) => (i ? x : `‘${x}’`)).join(" · ") : "";
+  const named = server ? [str(a.title) ?? (linked ? str(argsOf(linked).title) : null), str(a.label)].filter(Boolean).map((x, i) => (i ? x : `‘${x}’`)).join(" · ") : "";
+  // With no title to go by, what it asked for: its first short values as written (`intent: design`).
+  const asks = server && !named
+    ? Object.entries(a).filter(([, v]) => (typeof v === "string" && v.length <= 40 && !/\n/.test(v)) || typeof v === "number" || typeof v === "boolean").slice(0, 2).map(([k, v]) => `${k}: ${v}`).join(", ")
+    : "";
+  const mcpOn = named;
   const arg = server ? null : (str(a.command) ?? str(a.file_path) ?? str(a.notebook_path) ?? str(a.path) ?? str(a.query) ?? str(a.url) ?? str(a.pattern) ?? rows[0]?.v ?? null)?.split("\n").find((l) => l.trim()) ?? null;
   const facts: [string, React.ReactNode][] = [
     [L("요청", "Request"), prompt ? `“${asked(prompt.text?.body ?? prompt.name, 60)}”` : "–"],
@@ -460,6 +468,7 @@ export function CallBody({ s, way, find, go, mode, led = [], steps = [], who }: 
       <span key="c" className="flex min-w-0 items-center gap-x-1.5 whitespace-nowrap">
         <code className="shrink-0 rounded bg-foreground/[0.07] px-1 py-px font-mono text-[11.5px] text-foreground/80">{server ? s.name : s.type}</code>
         {arg && <code className="min-w-0 truncate rounded bg-foreground/[0.07] px-1 py-px font-mono text-[11.5px] text-foreground/80" title={arg}>{arg}</code>}
+        {asks && <code className="min-w-0 truncate rounded bg-foreground/[0.07] px-1 py-px font-mono text-[11.5px] text-foreground/80" title={asks}>{asks}</code>}
         {server && <span className="shrink-0">· {server}</span>}
         {mcpOn && <span className="min-w-0 truncate" title={mcpOn}>· {mcpOn}</span>}
         {s.at != null && <span className="shrink-0 tabular-nums">· {clock(s.at)}</span>}
