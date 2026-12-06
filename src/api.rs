@@ -787,7 +787,7 @@ impl Backend {
 
     /// Takes the personal app off this machine, all but the app itself: every WithHuman hook
     /// setup it finds (`folders`, the ones it installed in, besides the user's and the device's),
-    /// the engine with its record, the app's secrets and its settings folder. The app quits
+    /// the engine with its record, the app's secrets and its settings folder. The app opens again
     /// after.
     #[cfg(not(feature = "admin"))]
     pub fn remove_everything(&self, folders: &[String]) -> Result<(), String> {

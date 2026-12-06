@@ -84,6 +84,43 @@ pub async fn install(update: Update) -> Result<(), String> {
     .map_err(|e| format!("업데이트를 설치하지 못했습니다: {e}"))
 }
 
+/// Opens this app again and ends this one: a Mac's `.app`, Linux's AppImage, Windows's program,
+/// or the binary itself when it runs from elsewhere (`cargo run`). After everything is removed,
+/// the new launch finds no settings and opens on the first launch's setup.
+#[cfg(not(feature = "admin"))]
+pub fn start_over() {
+    #[cfg(unix)]
+    crate::single::release();
+    #[cfg(target_os = "macos")]
+    let spawned = installed().map(|bundle| {
+        std::process::Command::new("open")
+            .arg("-n")
+            .arg(&bundle)
+            .spawn()
+    });
+    #[cfg(not(target_os = "macos"))]
+    let spawned: Option<std::io::Result<std::process::Child>> = None;
+    if !spawned.is_some_and(|r| r.is_ok()) {
+        let program = {
+            #[cfg(target_os = "linux")]
+            {
+                installed().or_else(|| std::env::current_exe().ok())
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                std::env::current_exe().ok()
+            }
+        };
+        if let Some(program) = program {
+            let mut command = std::process::Command::new(program);
+            #[cfg(target_os = "linux")]
+            crate::hooks::outside_appimage(&mut command);
+            let _ = command.spawn();
+        }
+    }
+    std::process::exit(0);
+}
+
 /// Opens the freshly installed app and ends this one: a Mac's `.app` again, Linux's AppImage (the
 /// file was replaced in place). Windows's installer opens it itself.
 pub fn relaunch() {
