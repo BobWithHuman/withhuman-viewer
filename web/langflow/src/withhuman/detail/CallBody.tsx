@@ -674,7 +674,7 @@ function litIn(line: string, marks: string[]): boolean[] {
 function CodeLine({ text, marks, script, indent = 0 }: { text: string; marks: string[]; script?: boolean; indent?: number }) {
   const offs = Array.from(text, (_, i) => i);
   return (
-    <div className="whitespace-pre-wrap [overflow-wrap:break-word]" style={{ paddingLeft: `${indent * 2 + 2}ch`, textIndent: "-2ch" }}>
+    <div className="whitespace-pre-wrap [overflow-wrap:anywhere]" style={{ paddingLeft: `${indent * 2 + 2}ch`, textIndent: "-2ch" }}>
       {segsOf(text, offs, litIn(text, marks)).map((g, i) => {
         const k = script && g.k !== "str" && g.k !== "com" && g.k !== "path" ? null : g.k;
         const tint = k === "path" ? PATH : k ? TOK[k] : undefined;
