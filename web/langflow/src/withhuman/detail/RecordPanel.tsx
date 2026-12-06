@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import useFlowStore from "@/stores/flowStore";
 import useFlowsManagerStore from "@/stores/flowsManagerStore";
 import { cn } from "@/utils/utils";
 import { useWithHuman } from "../bridge";
@@ -28,6 +29,7 @@ import { DEFAULT_W, type Tab, useRecordPanel } from "./store";
 import { Output } from "./text";
 import { isBig, loudCalls, subagentOf } from "../flow/turns";
 import { titleOf } from "./plain";
+import { usePathOnly } from "../flow/pathOnly";
 
 /** The open session's record, while its canvas is the one shown. */
 export function useOpenRecord() {
@@ -513,6 +515,8 @@ export function RecordPanel() {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (e.key !== "Escape" || document.querySelector("[role=dialog]") || (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA"))) return;
+      // 경로만 first: the whole canvas back; then the panel to its timeline.
+      if (usePathOnly.getState().ids.length) return usePathOnly.getState().off();
       if (useRecordPanel.getState().view !== "timeline") useRecordPanel.getState().back();
     };
     window.addEventListener("keydown", key);
@@ -553,14 +557,17 @@ export function RecordPanel() {
 export function RecordToolbar() {
   const data = useOpenRecord();
   const st = useRecordPanel();
+  // 경로만: the canvas holding the picked step's way alone, laid out tight; again, the whole back.
+  const onPath = usePathOnly((x) => x.ids.length > 0);
   if (!data) return null;
-  const onPath = st.open && st.view === "step" && !!st.picked && st.tab === "path";
   const togglePath = () => {
-    if (onPath) return st.setTab("detail");
-    const id = st.view === "step" ? st.picked : st.view === "node" ? st.inner : opening(data);
-    if (!id) return st.setOpen(true);
-    st.pickStep(id);
-    st.setTab("path");
+    if (onPath) return usePathOnly.getState().off();
+    const id = (st.view === "step" ? st.picked : st.view === "node" ? st.inner : null) ?? opening(data);
+    if (!id) return;
+    // Picked without framing it: the switch keeps the view on it (flow/sync.ts).
+    if (st.picked !== id) st.pickStep(id, "canvas");
+    const rf = useFlowStore.getState().reactFlowInstance;
+    usePathOnly.getState().show(wayBack(data, id).ids, rf ? rf.getViewport() : null);
   };
   return (
     <div className="flex items-center gap-1">

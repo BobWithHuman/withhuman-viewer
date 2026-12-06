@@ -1,9 +1,8 @@
 // The record panel's hold on Langflow's canvas, without touching its flow store (setting nodes
 // there would count as an unsaved change):
 // - `CanvasLight`: one <style> element. The node holding the picked step is outlined as Langflow
-//   outlines a selected node, the step's field row is marked; on 경로 the nodes and edges on the way
-//   are lit (edges in their tie's colour) and the rest dimmed, and in a lit node the rows off the
-//   way are dimmed. Removing the element restores the canvas.
+//   outlines a selected node, the step's field row is marked; the way back to it stands out (its
+//   edges solid, wide and deep blue on a halo, its nodes outlined) while the rest stays as drawn. Removing the element restores the canvas.
 // - `useCanvasPicking`: a click on a step's field row (`data-withhuman-field`, set by Langflow's
 //   NodeInputField) picks that step; a click elsewhere on a node shows that node's steps.
 // - `frame`: brings nodes into view once React Flow has measured them.
@@ -11,9 +10,9 @@
 import { useEffect, useMemo } from "react";
 import useFlowStore from "@/stores/flowStore";
 import useFlowsManagerStore from "@/stores/flowsManagerStore";
-import { fieldKey, toFlow } from "../flow/convert";
+import { WAY_BLUE, WAY_MARK, fieldKey, toFlow } from "../flow/convert";
 import type { RecordData, Step } from "../types";
-import { TIE, TONE, type Way, flagged, refused, toneOf } from "./model";
+import { TONE, type Way, flagged, refused, toneOf } from "./model";
 import { useRecordPanel } from "./store";
 import { useTurn } from "../flow/turns";
 
@@ -57,7 +56,8 @@ export function nodeOpening(steps: Step[]) {
 
 const P = "#react-flow-id";
 const q = (v: string) => JSON.stringify(v);
-const nodeSel = (id: string) => `${P} .react-flow__node[data-id=${q(id)}]`;
+// Above the canvas sheet's own node rules (a small node's doubled class), so the ring and outline show.
+const nodeSel = (id: string) => `${P} .react-flow__node.react-flow__node.react-flow__node[data-id=${q(id)}]`;
 const rowSel = (step: string) => `[data-withhuman-field=${q(fieldKey(step))}]`;
 
 /** The rules for what is picked and, on 경로, the way. */
@@ -67,14 +67,6 @@ function rules(conv: Converted, byId: Map<string, Step>, node: string | null, ro
     out.push(
       `${nodeSel(node)} .generic-node-div { box-shadow: 0 0 0 3px hsl(var(--background)), 0 0 0 6px hsl(var(--foreground)), 0 16px 32px -12px hsl(var(--foreground) / 0.45) !important; }`,
     );
-    // Off 경로, the rest steps back so the picked node is the one that reads first; the edges
-    // into and out of it stay (on 경로 the way does this instead).
-    if (!way?.ids.length) {
-      const touching = conv.edges.filter((e) => e.source === node || e.target === node).map((e) => e.id);
-      const not = (attr: string, ids: Iterable<string>) => [...ids].map((id) => `:not([${attr}=${q(id)}])`).join("");
-      out.push(`${P} .react-flow__node${not("data-id", [node])} { opacity: 0.5; transition: opacity 120ms; }`);
-      out.push(`${P} .react-flow__edge${not("data-id", touching)} { opacity: 0.3; }`);
-    }
   }
   const r = row ? byId.get(row) : undefined;
   if (r && conv.nodeOf.get(r.id)) {
@@ -82,26 +74,35 @@ function rules(conv: Converted, byId: Map<string, Step>, node: string | null, ro
     const bar = tone === "quiet" ? "hsl(var(--foreground))" : `hsl(${TONE[tone].hsl})`;
     out.push(`${nodeSel(conv.nodeOf.get(r.id)!)} ${rowSel(r.id)} { background-color: hsl(var(--muted)); box-shadow: inset 3px 0 0 ${bar}; }`);
   }
+  // The way stands out; the rest stays as it is: its edges as below, its nodes outlined in the
+  // same blue (the picked one keeps its ring).
   if (way && way.ids.length) {
     const lit = new Set(way.ids.map((id) => conv.nodeOf.get(id)).filter(Boolean) as string[]);
-    // A node the engine flagged stays readable off the way: what it did is the record's point.
-    const kept = new Set(lit);
-    for (const s of byId.values()) if (flagged(s) && conv.nodeOf.get(s.id)) kept.add(conv.nodeOf.get(s.id)!);
-    const edgeTie = new Map<string, string>();
-    for (const h of way.hops) {
-      const a = conv.nodeOf.get(h.from), b = conv.nodeOf.get(h.to);
-      if (!a || !b || a === b) continue;
+    // The way's nodes in turn (a step with no node of its own, an answer, is passed over), each
+    // pair's edge lit.
+    const chain = way.ids.map((id) => conv.nodeOf.get(id)).filter((n, i, all): n is string => !!n && n !== all[i - 1]);
+    const edges = new Set<string>();
+    let into: string | null = null;
+    for (let i = 1; i < chain.length; i++) {
+      const a = chain[i], b = chain[i - 1];
       const e = conv.edges.find((x) => x.source === a && x.target === b);
-      if (e) edgeTie.set(e.id, TIE[h.tie].hsl);
+      if (e) edges.add(e.id);
+      if (e && i === 1) into = e.id;
     }
-    const not = (attr: string, ids: Iterable<string>) => [...ids].map((id) => `:not([${attr}=${q(id)}])`).join("");
-    // Off the way a node fades but its name still reads.
-    out.push(`${P} .react-flow__node${not("data-id", kept)} { opacity: 0.55; }`);
-    out.push(`${P} .react-flow__edge${not("data-id", edgeTie.keys())} { opacity: 0.35; }`);
-    for (const [id, hsl] of edgeTie)
-      out.push(`${P} .react-flow__edge[data-id=${q(id)}] .react-flow__edge-path { stroke: hsl(${hsl}) !important; stroke-width: 2.5px !important; }`);
-    const onWay = new Set(way.ids.map((id) => fieldKey(id)));
-    for (const n of lit) out.push(`${nodeSel(n)} [data-withhuman-field^="step_"]${not("data-withhuman-field", onWay)} { opacity: 0.35; }`);
+    // Solid, deep blue and wide whatever the zoom (a non-scaling stroke: about 4 screen px), on a
+    // soft halo (React Flow's own wide hit path under it, made visible), raised above the other
+    // edges (each edge is its own <svg>); the line into the picked node ends in an arrowhead
+    // unless it already ends in a verdict's mark.
+    for (const id of edges) {
+      const e = `${P} .react-flow__edge.react-flow__edge.react-flow__edge[data-id=${q(id)}]`;
+      out.push(
+        `${e} .react-flow__edge-path { stroke: ${WAY_BLUE} !important; stroke-width: 4px !important; stroke-dasharray: none !important; animation: none !important; vector-effect: non-scaling-stroke; }`,
+        `${e} .react-flow__edge-path + .react-flow__edge-interaction { stroke: ${WAY_BLUE} !important; stroke-opacity: 0.2 !important; stroke-width: 11px !important; vector-effect: non-scaling-stroke; }`,
+        `${P} svg:has(> .react-flow__edge[data-id=${q(id)}]) { z-index: 1001 !important; }`,
+      );
+    }
+    if (into) out.push(`${P} .react-flow__edge[data-id=${q(into)}] .react-flow__edge-path:not([marker-end]) { marker-end: url(#${WAY_MARK}); }`);
+    for (const n of lit) if (n !== node) out.push(`${nodeSel(n)} .generic-node-div { box-shadow: 0 0 0 2px ${WAY_BLUE} !important; }`);
   }
   return out.join("\n");
 }
@@ -129,8 +130,7 @@ export function CanvasLight({ conv, data, node, row, way }: { conv: Converted; d
  * and nodes show they can be pressed. */
 const BASE = [
   `${P} .react-flow__node-genericNode { pointer-events: all !important; cursor: pointer; }`,
-  `${P} .react-flow__node, ${P} .react-flow__edge { transition: opacity 180ms ease; }`,
-  `${P} [data-withhuman-field^="step_"] { cursor: pointer; transition: background-color 120ms ease, opacity 180ms ease; }`,
+  `${P} [data-withhuman-field^="step_"] { cursor: pointer; transition: background-color 120ms ease; }`,
   `${P} [data-withhuman-field^="step_"]:hover { background-color: hsl(var(--muted) / 0.6); }`,
 ].join("\n");
 
