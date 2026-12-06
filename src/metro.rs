@@ -533,6 +533,46 @@ fn text(v: &Option<String>) -> String {
     v.clone().unwrap_or_default()
 }
 
+/// Each request as its own turn's words. A scripted run sends every turn's prompt with the whole
+/// script after it (its first line, then the script that holds it again), so a turn reads as the
+/// session's prompts run together; the turn is its first line when the lines after it hold that
+/// line and either open with it or come the same in another request of the session.
+fn own_prompts(asks: &mut [Ask]) {
+    fn split(text: &str) -> Option<(&str, &str)> {
+        let (head, rest) = text.split_once('\n')?;
+        let head = head.trim();
+        let lines: Vec<&str> = rest
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        (!head.is_empty() && lines.len() >= 2 && lines.contains(&head))
+            .then_some((head, rest.trim()))
+    }
+    let tails: Vec<Option<&str>> = asks
+        .iter()
+        .map(|a| split(&a.text).map(|(_, rest)| rest))
+        .collect();
+    let own: Vec<Option<String>> = asks
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let (head, rest) = split(&a.text)?;
+            let opens = rest.lines().next().map(str::trim) == Some(head);
+            let shared = tails
+                .iter()
+                .enumerate()
+                .any(|(j, t)| j != i && *t == Some(rest));
+            (opens || shared).then(|| head.to_owned())
+        })
+        .collect();
+    for (a, own) in asks.iter_mut().zip(own) {
+        if let Some(own) = own {
+            a.text = own;
+        }
+    }
+}
+
 /// What a Call acts on, written from the session's folder rather than the root.
 fn target(node: &Node) -> String {
     let brief = text(&node.summary.brief);
@@ -1775,6 +1815,7 @@ impl Metro {
             }
         }
 
+        own_prompts(&mut asks);
         let right = stations
             .iter()
             .map(|s| s.x)
@@ -2574,5 +2615,41 @@ mod tests {
                 assert!(st.x.is_finite() && st.y.is_finite());
             }
         }
+    }
+
+    #[test]
+    fn a_scripted_turn_reads_as_its_own_prompt() {
+        let ask = |text: &str| Ask {
+            seq: 0,
+            x: 0.0,
+            text: text.into(),
+            intent: None,
+            agent: None,
+            at: None,
+            parent: None,
+            fresh: false,
+        };
+        let script = "요약해줘\n시간 추가해줘\n점검 돌려줘\n";
+        let mut asks = vec![
+            ask(&format!("요약해줘\n{script}")),
+            ask(&format!("점검 돌려줘\n{script}")),
+            ask("이 줄은\n그대로\n둬"),
+            ask("목록:\n- 사과\n- 배"),
+        ];
+        own_prompts(&mut asks);
+        let texts: Vec<&str> = asks.iter().map(|a| a.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "요약해줘",
+                "점검 돌려줘",
+                "이 줄은\n그대로\n둬",
+                "목록:\n- 사과\n- 배"
+            ]
+        );
+
+        let mut alone = vec![ask(&format!("요약해줘\n{script}"))];
+        own_prompts(&mut alone);
+        assert_eq!(alone[0].text, "요약해줘");
     }
 }

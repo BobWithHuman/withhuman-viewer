@@ -42,13 +42,21 @@ export function useOpenRecord() {
  *  else the record's own name. */
 const nameOf = (s: Step, steps?: Step[]) =>
   (s.kind === "call" ? titleOf(s, steps ? steps.slice(0, Math.max(0, steps.indexOf(s))) : []) : null) ?? (s.quote ? `"${s.name}"` : term(s.name));
-/** A text's first lines as one reading line: markdown's marks off, spaces folded. */
+/** A text as one reading line: markdown's marks off (headings, lists, quotes, emphasis, code,
+ * tables), a link by its words, an address by its host, spaces folded. */
 const plain = (text: string) =>
   text
-    .replace(/```[a-z]*|`/g, " ")
-    .replace(/^\s*#{1,6}\s*/gm, "")
-    .replace(/\*\*|__|~~/g, "")
-    .replace(/^\s*[-*>]\s+/gm, "")
+    .replace(/```[^\n]*\n?/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<(https?:\/\/[^>\s]+)>/g, "$1")
+    .replace(/https?:\/\/([^\s/)\]]+)(\/[^\s)\]]*)?/g, (_, host: string, path?: string) => (path && path.length > 1 ? `${host}/…` : host))
+    .replace(/^\s*\|?\s*:?-{3,}[-:|\s]*$/gm, " ")
+    .replace(/^\s*\|(.*?)\|?\s*$/gm, (_, row: string) => row.split("|").map((c) => c.trim()).filter(Boolean).join(" · "))
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/^\s*(?:[-*+>]|\d+[.)])\s+/gm, "")
+    .replace(/\*\*|__|~~|`/g, "")
+    .replace(/(^|[\s(])[*_](\S(?:[^*_]*\S)?)[*_](?=[\s).,!?:;]|$)/g, "$1$2")
+    .replace(/[*_]+(?=…|$)/g, "")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -116,11 +124,7 @@ function plainLine(text: string): string {
       .split("\n")
       .map((l) => l.trim())
       .find((l) => l && !/^\|?\s*:?-{3,}/.test(l)) ?? "";
-  return line
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[`*_#>|]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return plain(line);
 }
 
 function StepRow({ s, on, onClick }: { s: Step; on?: boolean; onClick: () => void; indent?: boolean }) {
@@ -332,8 +336,10 @@ function HopLine({ h }: { h: Hop }) {
  * part where it is a tool result; opened in place, all of it. */
 function WayItem({ s, end, open, onClick, find, go }: { s: Step; end: boolean; open: boolean; onClick: () => void; find: (id: string) => Step | undefined; go: (id: string) => void }) {
   const said = s.kind === "prompt" || s.kind === "answer" ? plain(s.text?.body ?? "") : null;
+  // An answer by its words without markdown's marks, on one line.
   const mark = s.text?.mark;
   const steps = useOpenRecord()?.steps;
+  const name = s.kind === "answer" ? plain(nameOf(s, steps)) || nameOf(s, steps) : nameOf(s, steps);
   return (
     <div
       className={cn(
@@ -346,14 +352,14 @@ function WayItem({ s, end, open, onClick, find, go }: { s: Step; end: boolean; o
         <KindTile s={s} size="md" />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">{nameOf(s, steps)}</span>
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
             <VerdictBadge s={s} quiet />
           </span>
           <span className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
             {term(s.type)}<span className="text-border">|</span>{clock(s.at)}
             {s.judge && !!s.verdict && s.verdict !== "allow" && judgeLabel(s.judge) && <><span className="text-border">|</span><span className={TONE[toneOf(s)].text}>{judgeLabel(s.judge)}</span></>}
           </span>
-          {said && <span className="mt-1 line-clamp-2 text-xs leading-relaxed text-secondary-foreground">"{said}"</span>}
+          {said && <span className={cn("mt-1 text-xs leading-relaxed text-secondary-foreground", s.kind === "answer" ? "block truncate" : "line-clamp-2")} title={s.text?.body}>"{said}"</span>}
           {s.catch && (
             <span className="mt-1 flex flex-wrap items-center gap-1.5">
               <Badge variant="secondaryStatic" size="tag" className={TONE[s.kind === "result" ? "catch" : toneOf(s)].chip}>{s.catch.name}</Badge>
