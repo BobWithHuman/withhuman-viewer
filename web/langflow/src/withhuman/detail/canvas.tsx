@@ -70,7 +70,7 @@ function rules(conv: Converted, byId: Map<string, Step>, node: string | null, ro
     const tone = r ? toneOf(r) : "quiet";
     const ring = tone === "quiet" ? "hsl(var(--foreground))" : `hsl(${TONE[tone].hsl})`;
     out.push(
-      `${nodeSel(node)} .generic-node-div { box-shadow: 0 0 0 3px ${ring}, 0 16px 32px -12px hsl(var(--foreground) / 0.45) !important; }`,
+      `${nodeSel(node)} .generic-node-div { border-color: ${ring} !important; box-shadow: 0 0 0 3px ${ring}, 0 16px 32px -12px hsl(var(--foreground) / 0.45) !important; }`,
     );
   }
   // The picked step's row is marked only in a node that holds more than one step.
