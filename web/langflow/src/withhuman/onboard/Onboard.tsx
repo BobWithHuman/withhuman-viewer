@@ -141,7 +141,7 @@ export function Onboard({ data }: { data: OnboardData | null | undefined }) {
   };
   let footer: React.ReactNode;
   if (step === "ready" && d.done)
-    footer = <StepperModalFooter {...common} submitLabel={L("체험", "Try it")} onSubmit={() => open(true)} helpLabel={L("기록", "Record")} onHelp={() => open(false)} submitTestId="onboard-try" />;
+    footer = <StepperModalFooter {...common} submitLabel={L("기록 열기", "Open the record")} onSubmit={() => open(false)} helpLabel={L("체험 실행", "Try it")} onHelp={() => open(true)} submitTestId="onboard-open" />;
   else if (step === "ready")
     footer = <StepperModalFooter {...common} submitLabel={failed ? L("다시 시작", "Start again") : L("시작", "Start")} onSubmit={start} submitDisabled={busy || needPython || chosen.length === 0} isSubmitting={started && !failed} submitTestId="onboard-run" />;
   else footer = <StepperModalFooter {...common} />;
