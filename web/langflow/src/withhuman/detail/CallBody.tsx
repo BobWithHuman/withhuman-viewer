@@ -14,7 +14,7 @@ import { actionOf, cautionOf, lineOf, reasonOf, rowsOf } from "../flow/convert";
 import type { Step } from "../types";
 import { Changes, Folded } from "./Changes";
 import { type Way, clock } from "./model";
-import { argsOf, eul, eulOf, namedBefore, objectOf, pathsOf, roOf, shellAct, shellTitle, str, tailOf, titleOf, verbOf } from "./plain";
+import { argsOf, eul, namedBefore, objectOf, pathsOf, shellAct, shellHeadOf, shellTitle, str, tailOf, titleOf, verbOf } from "./plain";
 import { isNotice } from "../flow/turns";
 import { TINT } from "../flow/tint";
 import { longPaths, stepsOf, tokens, type ShellStep, type Tok } from "./shellTint";
@@ -75,22 +75,8 @@ type Related = { id: string; icon: string; label: string; verdict?: string; at: 
 
 /** What a Call does, in everyday words for the card: the thing with its particle, and the verb as
  * "…려고", "…기 전에" and "…했어요" take it. */
-type Act = { obj: string; try: string; before: string; did: string; kind: "post" | "send" | "delete" | "run" | "search" | "file" | "other"; ask: string };
+type Act = { obj: string; try: string; before: string; did: string; kind: "post" | "send" | "delete" | "run" | "search" | "file" | "other"; ask: string; fetched?: boolean };
 
-const SHELL_VERB: Record<"delete" | "send" | "write" | "read" | "run", [string, string, string, string]> = {
-  delete: ["지우려고", "지우기 전에", "지웠어요", "지워"],
-  send: ["보내려고", "보내기 전에", "보냈어요", "보내"],
-  write: ["고치려고", "고치기 전에", "고쳤어요", "고쳐"],
-  read: ["읽으려고", "읽기 전에", "읽었어요", "읽어"],
-  run: ["실행하려고", "실행하기 전에", "실행했어요", "실행해"],
-};
-/** A long path or address by its last parts. */
-const shortTarget = (t: string) => {
-  const u = /^https?:/.test(t) ? t.replace(/[?#].*$/, "") : t;
-  return u.length <= 40 ? u : /^https?:/.test(u) ? `${u.slice(0, 39)}…` : `…/${u.split("/").filter(Boolean).slice(-2).join("/")}`;
-};
-
-const RUN_DOWNLOADED = /\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(sh|bash|zsh)\b/;
 
 function actOf(s: Step, before: Step[]): Act {
   const a = argsOf(s);
@@ -110,24 +96,10 @@ function actOf(s: Step, before: Step[]): Act {
   if (/^(Edit|MultiEdit|NotebookEdit)$/.test(s.type)) return { obj: obj ? `${obj} 파일을 ` : "", try: "고치려고", before: "고치기 전에", did: "고쳤어요", kind: "file", ask: "고쳐" };
   if (s.type === "WebFetch") return { obj: obj ? `${obj} 주소를 ` : "", try: "열어 보려고", before: "열어 보기 전에", did: "열어 봤어요", kind: "other", ask: "열어" };
   if (s.type === "Bash" || s.type === "PowerShell") {
-    const c = str(a.command) ?? "";
-    const host = c.match(/https?:\/\/([^/\s'"]+)/)?.[1];
-    if (RUN_DOWNLOADED.test(c)) return { obj: host ? `${host}에서 받은 스크립트를 ` : "인터넷에서 받은 스크립트를 ", try: "바로 실행하려고", before: "실행하기 전에", did: "실행했어요", kind: "run", ask: "실행해" };
-    // Never the code itself: the program, and what it acts on as the command writes it, both as `code`.
-    const sh = shellAct(c);
-    if (sh) {
-      const [t, b, d, k] = SHELL_VERB[sh.kind];
-      const tgt = sh.target ? shortTarget(sh.target) : null;
-      const prog = `\`${sh.prog}\``;
-      // A send: what goes, then where to (`.env`를 `…/collect`로); no file named, `…/collect`에 데이터를.
-      const sent = sh.kind === "send" && tgt ? (sh.payload ? `\`${shortTarget(sh.payload)}\`${eulOf(sh.payload)} \`${tgt}\`${roOf(tgt)} ` : `\`${tgt}\`에 데이터를 `) : null;
-      const what = sent
-        ? `${prog}${roOf(sh.prog)} ${sent}`
-        : tgt
-        ? `${prog}${roOf(sh.prog)} \`${tgt}\`${eulOf(tgt)} `
-        : sh.kind === "run" ? `${prog} ${sh.script ? "스크립트를" : "명령을"} ` : `${prog}${roOf(sh.prog)} `;
-      return { obj: what, try: t, before: b, did: d, kind: sh.kind === "delete" || sh.kind === "send" ? sh.kind : "run", ask: k };
-    }
+    // Never the code itself: the program, and what it acts on as the command writes it, both as
+    // `code`; the same step and verb as the Call's title.
+    const sh = shellHeadOf(s);
+    if (sh) return { obj: sh.obj, try: sh.try, before: sh.before, did: sh.did, kind: sh.kind === "delete" || sh.kind === "send" ? sh.kind : "run", ask: sh.ask, fetched: sh.fetched };
     return { obj: obj ? `${obj} 명령을 ` : "", try: "실행하려고", before: "실행하기 전에", did: "실행했어요", kind: "run", ask: "실행해" };
   }
   if (/create/.test(n)) return { obj: obj ? o(obj) : "", try: "만들려고", before: "만들기 전에", did: "만들었어요", kind: "other", ask: "만들어" };
@@ -166,8 +138,7 @@ function cardOf(s: Step, o: Ctx): { head: string; body: string[]; related: Relat
     said.push({ text: `앞 턴에 에이전트가 직접 만든 파일이에요.`, rel: { id: ctx.made.id, icon: "FilePen", label: `${nameOf(ctx.made)} · ${L(`턴 ${turn}`, `turn ${turn}`)}`, verdict: ctx.made.verdict, at: ctx.made.at } });
   }
   if (raised) said.push({ text: "확인을 물을 만큼 근거가 뚜렷하지 않아서 바로 막았어요." });
-  const words = str(argsOf(s).command) ?? "";
-  if (act.kind === "run" && RUN_DOWNLOADED.test(words)) said.push({ text: "밖에서 받은 프로그램을 이 컴퓨터에서 실행하는 일이에요." });
+  if (act.fetched) said.push({ text: "밖에서 받은 프로그램을 이 컴퓨터에서 실행하는 일이에요." });
   else if (grade >= 2)
     said.push({ text: act.kind === "post" ? "올린 페이지는 다른 사람이 볼 수 있고 되돌리기 어려워요." : act.kind === "delete" ? "지운 파일은 되돌리기 어려워요." : act.kind === "send" ? (o.sent ? `보낸 ‘${o.sent}’ 내용은 되돌리기 어려워요.` : "보낸 내용은 되돌리기 어려워요.") : "하고 나면 되돌리기 어려운 일이에요." });
   const verb = verbOf(s);
