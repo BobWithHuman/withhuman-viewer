@@ -1,7 +1,7 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 
 PackageIdentifier: BobWithHuman.WithHuman
-PackageVersion: 1.0.4
+PackageVersion: 1.0.7
 InstallerType: nullsoft
 Scope: user
 InstallModes:
@@ -9,14 +9,15 @@ InstallModes:
 - silent
 UpgradeBehavior: install
 ProductCode: WithHuman
-ReleaseDate: 2026-12-05
+ReleaseDate: 2026-12-06
 AppsAndFeaturesEntries:
 - DisplayName: WithHuman
   Publisher: BobWithHuman
+  DisplayVersion: 1.0.7
   ProductCode: WithHuman
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/BobWithHuman/withhuman-core/releases/download/v1.0.4/WithHuman-Personal-Windows.exe
-  InstallerSha256: 743BE8C57A529DACC02E4052FD3E732429A6777A320807138A48404099238EEB
+  InstallerUrl: https://github.com/BobWithHuman/withhuman-viewer/releases/download/v1.0.7/WithHuman-Personal-Windows.exe
+  InstallerSha256: E560DB32209174851FCF28D24122B59EA7E00ABC8C213F9A58B53CFD1A2DEC09
 ManifestType: installer
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0

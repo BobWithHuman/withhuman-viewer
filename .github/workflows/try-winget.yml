@@ -5,67 +5,140 @@ on:
 jobs:
   winget:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
+    env:
+      ARP: HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHuman
     steps:
       - uses: actions/checkout@v4
       - name: Get winget
         timeout-minutes: 10
         run: |
           $ProgressPreference = 'SilentlyContinue'
-          if (Get-Command winget -ErrorAction SilentlyContinue) { winget --version; exit 0 }
           Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
           Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
           Install-Module -Name Microsoft.WinGet.Client -Force -Scope CurrentUser -AllowClobber
           Repair-WinGetPackageManager -AllUsers -Latest -Force
           winget --version
+          winget settings --enable LocalManifestFiles
+      - name: Nothing installed yet
+        run: |
+          if (Test-Path $env:ARP) { "already installed"; exit 1 }
+          if (Test-Path "$env:LOCALAPPDATA\WithHuman") { "folder already there"; exit 1 }
+          "clean"
       - name: Validate
         timeout-minutes: 5
+        run: winget validate --manifest winget
+      - name: Write the helpers
         run: |
-          winget settings --enable LocalManifestFiles
-          winget validate --manifest winget
-      - name: Run the installer silently, and see what it waits on
+          @'
+          function Invoke-Winget([string[]]$wargs, [int]$seconds, [string]$name) {
+            & {
+            $log = "$env:RUNNER_TEMP\$name.log"
+            $p = Start-Process winget -ArgumentList ($wargs + @('--disable-interactivity','--verbose-logs','--log',$log)) -PassThru -NoNewWindow
+            $h = $p.Handle
+            if ($p.WaitForExit($seconds * 1000)) {
+              "winget $name exited $($p.ExitCode) (0x{0:X8})" -f $p.ExitCode
+              Get-Content $log -Tail 25 -ErrorAction SilentlyContinue
+              $script:wingetCode = $p.ExitCode
+              return
+            }
+            "winget $name still running after $seconds s"
+            $all = Get-CimInstance Win32_Process
+            function Tree($id, $depth) { foreach ($c in $all | Where-Object ParentProcessId -eq $id) { (' ' * $depth) + "$($c.ProcessId) $($c.Name) $($c.CommandLine)"; Tree $c.ProcessId ($depth + 2) } }
+            "--- winget's process tree"; Tree $p.Id 0
+            "--- everything that may be waiting"
+            $all | Where-Object { $_.Name -match 'smartscreen|withhuman|setup|nsis|^ns|Au_|un_|uninstall|pg_ctl|postgres|WerFault|consent|msedgewebview' } |
+              Select-Object ProcessId,ParentProcessId,Name,CommandLine | Format-Table -AutoSize -Wrap | Out-String -Width 400
+            "--- windows with a title"
+            Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Id,ProcessName,MainWindowTitle | Format-Table -AutoSize | Out-String -Width 400
+            Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width,$b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+            New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\shots" | Out-Null
+            $bmp.Save("$env:RUNNER_TEMP\shots\$name.png")
+            Get-Content $log -Tail 25 -ErrorAction SilentlyContinue
+            $all | Where-Object ParentProcessId -eq $p.Id | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Get-Process smartscreen,CHXSmartScreen -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            $script:wingetCode = -1
+            } | Out-Host
+            return $script:wingetCode
+          }
+          function Show-Install {
+            & {
+            $e = Get-ItemProperty $env:ARP -ErrorAction SilentlyContinue
+            if ($e) { $e | Select-Object DisplayName,DisplayVersion,Publisher,UninstallString,InstallLocation | Format-List | Out-String }
+            else { "no Apps entry" }
+            Get-ChildItem "$env:LOCALAPPDATA\WithHuman" -ErrorAction SilentlyContinue | Select-Object Name,Length | Out-String
+            winget list --id BobWithHuman.WithHuman --disable-interactivity --accept-source-agreements
+            } | Out-Host
+          }
+          '@ | Set-Content "$env:RUNNER_TEMP\helpers.ps1"
+      - name: Install on a clean machine, as it comes
+        timeout-minutes: 8
+        run: |
+          . "$env:RUNNER_TEMP\helpers.ps1"
+          $code = Invoke-Winget @('install','--manifest','winget','--silent','--accept-package-agreements','--accept-source-agreements') 240 'first'
+          "result $code" | Out-File "$env:RUNNER_TEMP\first.txt"
+          Show-Install
+      - name: If it waited, turn SmartScreen off and install again
+        timeout-minutes: 8
+        run: |
+          . "$env:RUNNER_TEMP\helpers.ps1"
+          $first = Get-Content "$env:RUNNER_TEMP\first.txt"
+          $first
+          if ($first -eq 'result 0') { "first install passed, nothing to do"; exit 0 }
+          reg add 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System' /v EnableSmartScreen /t REG_DWORD /d 0 /f
+          reg add 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' /v SmartScreenEnabled /t REG_SZ /d Off /f
+          $code = Invoke-Winget @('install','--manifest','winget','--silent','--force','--accept-package-agreements','--accept-source-agreements') 240 'second'
+          if ($code -ne 0) { exit 1 }
+      - name: Check the install
+        run: |
+          . "$env:RUNNER_TEMP\helpers.ps1"
+          Show-Install
+          $e = Get-ItemProperty $env:ARP -ErrorAction SilentlyContinue
+          if (-not $e) { "no Apps entry"; exit 1 }
+          if ($e.DisplayName -ne 'WithHuman' -or $e.Publisher -ne 'BobWithHuman' -or $e.DisplayVersion -ne '1.0.7') { "Apps entry does not match the manifest"; exit 1 }
+          foreach ($f in 'withhuman-viewer.exe','withhuman-local.exe','uninstall.exe') { if (-not (Test-Path "$env:LOCALAPPDATA\WithHuman\$f")) { "missing $f"; exit 1 } }
+          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Filter 'WithHuman*' -ErrorAction SilentlyContinue | Select-Object Name | Out-String
+          Get-Process | Where-Object { $_.ProcessName -match 'withhuman' } | Select-Object Id,ProcessName | Out-String
+          $out = winget list --id BobWithHuman.WithHuman --disable-interactivity --accept-source-agreements | Out-String
+          $out
+      - name: Uninstall with winget
         timeout-minutes: 6
         run: |
-          $ProgressPreference = 'SilentlyContinue'
-          $url = (Select-String -Path winget\*.installer.yaml -Pattern 'InstallerUrl:\s*(\S+)').Matches[0].Groups[1].Value
-          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\setup.exe"
-          $p = Start-Process "$env:RUNNER_TEMP\setup.exe" -ArgumentList '/S' -PassThru
-          if ($p.WaitForExit(120000)) {
-            "exited $($p.ExitCode)"
-            Get-ChildItem "$env:LOCALAPPDATA\WithHuman" -ErrorAction SilentlyContinue | Select-Object Name,Length | Out-String
-            Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WithHuman' -ErrorAction SilentlyContinue | Select-Object DisplayName,DisplayVersion,UninstallString | Out-String
-            Get-Process | Where-Object { $_.ProcessName -match 'withhuman|setup|msedgewebview' } | Select-Object Id,ProcessName | Out-String
-            exit 0
-          }
-          "still running after 2 minutes"
-          Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | Format-Table -AutoSize -Wrap | Out-String -Width 400
-          Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Id,ProcessName,MainWindowTitle | Format-Table -AutoSize | Out-String -Width 400
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width,$b.Height
-          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
-          $bmp.Save("$env:RUNNER_TEMP\screen.png")
-          Stop-Process -Id $p.Id -Force
-          exit 1
-      - name: Keep the screen
+          . "$env:RUNNER_TEMP\helpers.ps1"
+          $code = Invoke-Winget @('uninstall','--manifest','winget','--silent','--accept-source-agreements') 240 'uninstall'
+          Start-Sleep -Seconds 5
+          Show-Install
+          if ($code -ne 0) { exit 1 }
+          if (Test-Path $env:ARP) { "Apps entry still there"; exit 1 }
+          if (Test-Path "$env:LOCALAPPDATA\WithHuman\withhuman-viewer.exe") { "app still there"; exit 1 }
+      - name: Install again after the uninstall
+        timeout-minutes: 6
+        run: |
+          . "$env:RUNNER_TEMP\helpers.ps1"
+          $code = Invoke-Winget @('install','--manifest','winget','--silent','--accept-package-agreements','--accept-source-agreements') 240 'again'
+          Show-Install
+          if ($code -ne 0) { exit 1 }
+          if (-not (Test-Path $env:ARP)) { "no Apps entry"; exit 1 }
+      - name: Install over the installed one
+        timeout-minutes: 6
+        run: |
+          . "$env:RUNNER_TEMP\helpers.ps1"
+          $code = Invoke-Winget @('install','--manifest','winget','--silent','--force','--accept-package-agreements','--accept-source-agreements') 240 'over'
+          Show-Install
+          if ($code -ne 0) { exit 1 }
+      - name: Keep the screens and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screen
-          path: ${{ runner.temp }}/screen.png
+          name: winget-try
+          path: |
+            ${{ runner.temp }}/shots
+            ${{ runner.temp }}/*.log
           if-no-files-found: ignore
-      - name: Install from the manifest, and see what it waits on
-        timeout-minutes: 8
-        run: |
-          $log = "$env:RUNNER_TEMP\winget.log"
-          $p = Start-Process winget -ArgumentList 'install','--manifest','winget','--accept-package-agreements','--accept-source-agreements','--silent','--disable-interactivity','--verbose-logs','--log',$log -PassThru -NoNewWindow
-          if ($p.WaitForExit(180000)) { "winget exited $($p.ExitCode)" } else {
-            "winget still running after 3 minutes"
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -notmatch '^(svchost|conhost|RuntimeBroker|csrss|wininit|services|lsass|smss|dwm|fontdrvhost|winlogon|System|Idle|Registry|Memory Compression)' } | Select-Object ProcessId,ParentProcessId,Name,CommandLine | Format-Table -AutoSize -Wrap | Out-String -Width 400
-          }
-          Get-Content $log -Tail 60 -ErrorAction SilentlyContinue
-          Get-ChildItem "$env:LOCALAPPDATA\WithHuman" -ErrorAction SilentlyContinue | Select-Object Name | Out-String
-          Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 60
