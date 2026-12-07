@@ -358,9 +358,21 @@ fn environment(
         {
             env.push(("JEV_URL", jev));
         }
+        // A local Jev loads its model on the first question after a start (seconds on a CPU):
+        // the engine waits for it rather than leaving that Call undecided.
+        if config.jev_url.is_some() {
+            env.push((
+                "JEV_TIMEOUT_MS",
+                std::env::var("JEV_TIMEOUT_MS").unwrap_or_else(|_| LOCAL_JEV_TIMEOUT_MS.to_owned()),
+            ));
+        }
     }
     env
 }
+
+/// How long the engine waits for a local Jev (`JEV_TIMEOUT_MS`), its model load included: the
+/// most the engine takes (1–10000).
+const LOCAL_JEV_TIMEOUT_MS: &str = "10000";
 
 /// The Jev key Calls are sent with: `JEV_API_KEY` (a run from a terminal), else the keychain's,
 /// and none while sending is off. A local Jev is never sent the keychain's key (it is Jev's own
@@ -1329,6 +1341,7 @@ mod tests {
         assert_eq!(get("JEV_URL"), Some("http://127.0.0.1:8000"));
         assert_eq!(get("JEV_API_KEY"), Some("local"));
         assert_eq!(get("JEV_MODEL"), Some("jev-local-1"));
+        assert!(get("JEV_TIMEOUT_MS").is_some());
         // Sending off: no key, so nothing of Jev's, the address included.
         let off = environment(None, &config, "pg", "v");
         assert!(!off.iter().any(|(k, _)| k.starts_with("JEV_")));

@@ -796,6 +796,12 @@ impl Backend {
             .collect()
     }
 
+    /// The models a Jev the person runs at `url` serves, by name.
+    #[cfg(not(feature = "admin"))]
+    pub async fn local_jev_models(&self, url: &str) -> Result<Vec<String>, String> {
+        crate::engine::local_jev_models(&self.client, url).await
+    }
+
     /// Takes the personal app off this machine, all but the app itself: every WithHuman hook
     /// setup it finds (`folders`, the ones it installed in, besides the user's and the device's),
     /// the engine with its record, the app's secrets and its settings folder. The app opens again
