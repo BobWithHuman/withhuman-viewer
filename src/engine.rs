@@ -153,6 +153,43 @@ async fn check_local_jev(client: &reqwest::Client, address: &str) -> Result<(), 
     local_answer(response.status().as_u16())
 }
 
+/// The models a Jev the person runs serves (`GET /v1/models`), by name, asked with the key the
+/// engine sends it: its own, rather than Jev's, so a local server (Ollaya's `laya`, say) can be
+/// picked.
+#[cfg_attr(feature = "admin", allow(dead_code))]
+pub async fn local_jev_models(
+    client: &reqwest::Client,
+    address: &str,
+) -> Result<Vec<String>, String> {
+    let base = local_jev_url(address)?;
+    let url = format!("{base}/v1/models");
+    let response = client
+        .get(&url)
+        .bearer_auth(LOCAL_KEY)
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .map_err(|e| format!("로컬 Jev({base})에 닿지 못했습니다. ({e})"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "로컬 Jev 모델 목록 HTTP {}",
+            response.status().as_u16()
+        ));
+    }
+    let body: serde_json::Value = response.json().await.map_err(|e| e.to_string())?;
+    Ok(model_names(&body))
+}
+
+/// The names in a `/v1/models` answer (`{"models": [{"name": …}]}`).
+fn model_names(body: &serde_json::Value) -> Vec<String> {
+    body["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
 /// What a local Jev's answer to the empty request says.
 fn local_answer(status: u16) -> Result<(), String> {
     match status {
@@ -185,12 +222,7 @@ pub async fn jev_models(client: &reqwest::Client, key: &str) -> Result<Vec<Strin
         return Err(format!("Jev 모델 목록 HTTP {}", response.status().as_u16()));
     }
     let body: serde_json::Value = response.json().await.map_err(|e| e.to_string())?;
-    Ok(body["models"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|m| m["name"].as_str().map(str::to_owned))
-        .collect())
+    Ok(model_names(&body))
 }
 
 /// The engine's folder on this Mac: `WITHHUMAN_CORE`, else `~/withhuman-core`, if it holds the

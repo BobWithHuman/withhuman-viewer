@@ -227,6 +227,12 @@ function JevPanel({ g }: { g: EngineData }) {
   const changed = jev !== g.jev || key.trim() !== "" || model !== g.model || (local ? url.trim() : "") !== (g.jev_url ?? "");
   const blocked = jev && (local ? !localJevOk(url) : !(g.has_key && !g.jev_url) && !key.trim());
   const models = g.models.includes(model) ? g.models : [...g.models, model];
+  // A local Jev's own models, for the address typed.
+  useEffect(() => {
+    if (!local || !localJevOk(url)) return;
+    const t = setTimeout(() => engine({ do: "local_models", url: url.trim() }), 400);
+    return () => clearTimeout(t);
+  }, [local, url]);
   return (
     <>
       <Head icon="Sparkles" name="Jev" chip={<Switch checked={jev} onCheckedChange={setJev} disabled={busy} aria-label="Jev" />} />
@@ -244,6 +250,13 @@ function JevPanel({ g }: { g: EngineData }) {
         <>
           <Part label={L("주소", "Address")}>
             <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://127.0.0.1:8000" disabled={busy || !jev} aria-invalid={urlBad} className={urlBad ? "border-destructive font-mono" : "font-mono"} data-testid="settings-jev-url" />
+          </Part>
+          <Separator />
+          <Part label={L("모델", "Model")}>
+            <Select value={model} onValueChange={setModel} disabled={busy || !jev}>
+              <SelectTrigger aria-label={L("모델", "Model")} data-testid="settings-jev-local-model"><SelectValue /></SelectTrigger>
+              <SelectContent>{models.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+            </Select>
           </Part>
           <Separator />
         </>

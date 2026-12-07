@@ -357,10 +357,24 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                         jev.set(Status::Busy);
                         spawn(async move {
                             if let Some(url) = url {
-                                jev.set(match backend.check_jev("", Some(&url)).await {
-                                    Ok(_) => Status::Ok("연결됨".into()),
-                                    Err(e) => Status::Err(e),
-                                });
+                                if let Err(e) = backend.check_jev("", Some(&url)).await {
+                                    jev.set(Status::Err(e));
+                                    return;
+                                }
+                                // Its own models, so one it serves is asked (none listed: the
+                                // model stays).
+                                let found =
+                                    backend.local_jev_models(&url).await.unwrap_or_default();
+                                if !found.is_empty() && !found.contains(&model.peek()) {
+                                    model.set(found[0].clone());
+                                }
+                                jev.set(Status::Ok(if found.is_empty() {
+                                    "연결됨".into()
+                                } else {
+                                    format!("모델 {}", found.len())
+                                }));
+                                service.set(Some(crate::own::Service::Jev));
+                                models.set(found);
                                 return;
                             }
                             match backend.check_jev(&key, None).await {

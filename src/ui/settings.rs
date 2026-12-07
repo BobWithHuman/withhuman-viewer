@@ -59,8 +59,15 @@ pub(super) fn OwnSheet(#[props(default)] inline: bool) -> Element {
         move || {
             let backend = backend.clone();
             async move {
-                if crate::settings::jev_key().is_some() {
-                    let config = crate::own::Config::load();
+                let config = crate::own::Config::load();
+                // A local Jev's own models, the one asked among them.
+                if let Some(url) = config.jev_url.as_deref() {
+                    let mut found = backend.local_jev_models(url).await.unwrap_or_default();
+                    if !found.contains(&config.model) {
+                        found.push(config.model);
+                    }
+                    models.set(found);
+                } else if crate::settings::jev_key().is_some() {
                     let mut found = backend.jev_models(crate::own::Service::Jev).await;
                     let model = config.model;
                     if !found.contains(&model) {
@@ -116,6 +123,17 @@ pub(super) fn OwnSheet(#[props(default)] inline: bool) -> Element {
                         std::process::Command::new(if cfg!(windows) { "explorer" } else { "open" })
                             .arg(crate::own::logs())
                             .spawn();
+                }
+                // The models of the local Jev address typed (not yet applied).
+                Some("local_models") => {
+                    let url = m["url"].as_str().unwrap_or_default().trim().to_owned();
+                    spawn(async move {
+                        if let Ok(found) = backend.local_jev_models(&url).await
+                            && !found.is_empty()
+                        {
+                            models.set(found);
+                        }
+                    });
                 }
                 Some("apply") => {
                     let on = m["jev"].as_bool().unwrap_or(false);

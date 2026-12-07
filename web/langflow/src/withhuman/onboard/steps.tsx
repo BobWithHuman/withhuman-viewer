@@ -103,6 +103,20 @@ export function StepJev({
             </Button>
           </div>
           <JevBadges d={d} shown={shown} kept={false} />
+          {d.jev.models.length > 0 && (
+            <Select value={d.model} onValueChange={(m) => send({ do: "model", model: m })}>
+              <SelectTrigger className="font-mono" aria-label={L("모델", "Model")} data-testid="onboard-jev-local-model">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {d.jev.models.map((m) => (
+                  <SelectItem key={m} value={m} className="font-mono">
+                    {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
       ) : (
         <>
