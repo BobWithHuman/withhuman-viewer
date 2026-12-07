@@ -554,7 +554,7 @@ pub fn App() -> Element {
                 div { class: "app-body",
                 if (state.mode)() == Mode::Compare { Sidebar {} }
                 div { class: "app-main",
-                update::UpdateBanner {}
+                update::UpdateBanner { top: (state.mode)() != Mode::Compare && !cfg!(feature = "admin") }
                 if (state.mode)() == Mode::Compare {
                     compare::Compare {}
                 }
