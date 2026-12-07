@@ -162,6 +162,7 @@ table.props td:first-child { color: var(--muted); width: 34%; }
                  border-bottom: 1px solid var(--line); }
 .update-banner .notes { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .update-banner > span:first-child { flex: none; }
+.update-banner.under-lights { padding-left: 84px; }
 .sessions:focus { outline: none; }
 
 /* The trace beyond the verdict: gauges, the second check, Jev exchanges. */

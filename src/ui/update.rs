@@ -21,7 +21,7 @@ enum Status {
 }
 
 #[component]
-pub fn UpdateBanner() -> Element {
+pub fn UpdateBanner(#[props(default)] top: bool) -> Element {
     let state = use_context::<AppState>();
     let mut status = use_signal(|| Status::Idle);
     // The update found, kept apart: it is what gets installed, not something to show.
@@ -111,5 +111,11 @@ pub fn UpdateBanner() -> Element {
             button { onclick: dismiss, "닫기" }
         },
     };
-    rsx! { div { class: "update-banner", {body} } }
+    // At the window's top on a Mac the traffic lights sit over its left end.
+    let class = if top && cfg!(target_os = "macos") {
+        "update-banner under-lights"
+    } else {
+        "update-banner"
+    };
+    rsx! { div { class, {body} } }
 }
