@@ -150,13 +150,17 @@ struct JevStep: View {
                     Picker(T("모델", "Model"), selection: Binding(get: { s.model }, set: { s.pickModel($0) })) {
                         ForEach(s.models.isEmpty ? [s.model] : s.models, id: \.self) { Text($0).tag($0) }
                     }
-                    .disabled(s.models.isEmpty)
+                    .disabled(s.models.count < 2)
                 }
             } footer: {
                 if s.source == .api {
                     HStack(spacing: 4) {
                         Text(T("키 발급:", "Get a key:"))
-                        Link("api.typesafe.ai", destination: URL(string: "https://api.typesafe.ai")!)
+                        if s.service == "jevstyle" {
+                            Link("api.jevstyle.com", destination: URL(string: "https://api.jevstyle.com")!)
+                        } else {
+                            Link("api.typesafe.ai", destination: URL(string: "https://api.typesafe.ai")!)
+                        }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)

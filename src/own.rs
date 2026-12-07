@@ -29,6 +29,7 @@ const DATABASE: &str = "withhuman";
 pub const VIEWER_USER: &str = "withhuman_viewer";
 /// The engine's own default (withhuman-core's `TraceSettings`).
 pub const DEFAULT_MODEL: &str = "jev-1.14.0";
+pub use crate::engine::JEVSTYLE_MODEL;
 /// The Jev models the app lets the person pick.
 #[cfg(not(feature = "admin"))]
 pub const OFFERED_MODELS: &[&str] = &[DEFAULT_MODEL];
@@ -79,7 +80,11 @@ pub struct Config {
     /// asks Jev's own service with the keychain's key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jev_url: Option<String>,
+    /// Which service the key is for, found when it is checked (`engine::check_jev`).
+    pub service: Service,
 }
+
+pub use crate::engine::Service;
 
 /// What the engine does with its verdicts (withhuman-core's `EnforcementMode`): deny what it
 /// refuses at the hook, judge and record without stopping anything, or record without waiting
@@ -119,11 +124,26 @@ impl Default for Config {
             jev: true,
             mode: Mode::default(),
             jev_url: None,
+            service: Service::default(),
         }
     }
 }
 
 impl Config {
+    /// Whether the key is JevStyle's and it is asked (not a local Jev).
+    pub fn jevstyle(&self) -> bool {
+        self.service == Service::JevStyle && self.jev_url.is_none()
+    }
+
+    /// The model shown: JevStyle's own, or the Jev model asked.
+    pub fn shown_model(&self) -> String {
+        if self.jevstyle() {
+            JEVSTYLE_MODEL.to_owned()
+        } else {
+            self.model.clone()
+        }
+    }
+
     fn path() -> PathBuf {
         dir().join("engine.json")
     }
@@ -325,6 +345,11 @@ fn environment(
     ];
     if let Some(key) = jev_key {
         env.push(("JEV_API_KEY", key.to_owned()));
+        // JevStyle's address, model and limits are the engine's preset.
+        if config.jevstyle() {
+            env.push(("DECISION_PROVIDER", "jevstyle".to_owned()));
+            return env;
+        }
         env.push(("JEV_MODEL", config.model.clone()));
         if let Some(jev) = config
             .jev_url
@@ -1310,10 +1335,42 @@ mod tests {
     }
 
     #[test]
+    fn a_jevstyle_key_is_handed_the_engines_preset() {
+        let config = Config {
+            service: Service::JevStyle,
+            ..Config::default()
+        };
+        let env = environment(Some("js-key"), &config, "pg", "v");
+        let get = |name: &str| {
+            env.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("DECISION_PROVIDER"), Some("jevstyle"));
+        assert_eq!(get("JEV_API_KEY"), Some("js-key"));
+        assert_eq!(get("JEV_MODEL"), None);
+        assert_eq!(get("JEV_URL"), None);
+        assert_eq!(config.shown_model(), JEVSTYLE_MODEL);
+        let text = serde_json::to_string(&config).unwrap();
+        assert!(text.contains(r#""service":"jevstyle""#));
+        // A local Jev is asked as Jev, whatever the key was.
+        let local = Config {
+            jev_url: Some("http://127.0.0.1:8000".into()),
+            ..config.clone()
+        };
+        let env = environment(Some("local"), &local, "pg", "v");
+        assert!(!env.iter().any(|(k, _)| *k == "DECISION_PROVIDER"));
+        // Without a key nothing at all.
+        let off = environment(None, &config, "pg", "v");
+        assert!(!off.iter().any(|(k, _)| *k == "DECISION_PROVIDER"));
+    }
+
+    #[test]
     fn an_old_config_reads_as_jevs_own_service() {
         let config: Config =
             serde_json::from_str(r#"{"model":"jev-1.14.0","jev":true,"mode":"shadow"}"#).unwrap();
         assert_eq!(config.jev_url, None);
+        assert_eq!(config.service, Service::Jev);
         let text = serde_json::to_string(&config).unwrap();
         assert!(!text.contains("jev_url"));
     }

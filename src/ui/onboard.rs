@@ -153,7 +153,9 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
     let mut state = use_context::<AppState>();
     let mut jev = use_signal(|| Status::Idle);
     let mut models = use_signal(Vec::<String>::new);
-    let mut model = use_signal(|| crate::own::Config::load().model);
+    let mut model = use_signal(|| crate::own::Config::load().shown_model());
+    // The service the checked key is for; none checked: the one kept.
+    let mut service = use_signal(|| None::<crate::own::Service>);
     let mut parts = use_signal(Vec::<(Part, bool)>::new);
     let mut python = use_signal(|| None::<PathBuf>);
     let mut hook = use_signal(HashMap::<Agent, Status>::new);
@@ -227,6 +229,11 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
             .collect();
         let mut jev_json = jev().json();
         jev_json["models"] = json!(models());
+        jev_json["service"] = json!(
+            service()
+                .unwrap_or_else(|| crate::own::Config::load().service)
+                .as_str()
+        );
         let mut server_json = server().json();
         server_json["sessions"] = json!(sessions());
         json!({
@@ -351,18 +358,25 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                         spawn(async move {
                             if let Some(url) = url {
                                 jev.set(match backend.check_jev("", Some(&url)).await {
-                                    Ok(()) => Status::Ok("연결됨".into()),
+                                    Ok(_) => Status::Ok("연결됨".into()),
                                     Err(e) => Status::Err(e),
                                 });
                                 return;
                             }
                             match backend.check_jev(&key, None).await {
-                                Ok(()) => {
-                                    let found = backend.jev_models(&key).await;
+                                Ok(found_service) => {
+                                    let found = backend.jev_models(found_service).await;
                                     if !found.contains(&model.peek()) {
-                                        model.set(crate::own::DEFAULT_MODEL.into());
+                                        model.set(found[0].clone());
                                     }
-                                    jev.set(Status::Ok(format!("모델 {}", found.len())));
+                                    jev.set(Status::Ok(
+                                        if found_service == crate::own::Service::JevStyle {
+                                            "JevStyle".into()
+                                        } else {
+                                            format!("모델 {}", found.len())
+                                        },
+                                    ));
+                                    service.set(Some(found_service));
                                     models.set(found);
                                 }
                                 Err(e) => jev.set(Status::Err(e)),
@@ -406,7 +420,14 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                             // own, touches no agent's settings, and the record and the try need
                             // it. Only the hooks below are rehearsed (`hooks::rehearsal`).
                             let change = match backend
-                                .start_own(&key, &model.peek(), on, mode, Some(&url))
+                                .start_own(
+                                    &key,
+                                    &model.peek(),
+                                    on,
+                                    mode,
+                                    Some(&url),
+                                    service.peek().filter(|_| !key.trim().is_empty()),
+                                )
                                 .await
                             {
                                 Ok(c) => Some(c),
