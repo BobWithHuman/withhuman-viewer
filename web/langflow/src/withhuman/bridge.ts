@@ -49,6 +49,8 @@ export type EngineData = {
   has_key: boolean;
   /** Calls go to Jev now. */
   jev: boolean;
+  /** A local Jev's address; none: Jev's own service, with the key. */
+  jev_url?: string | null;
   models: string[];
   model: string;
   /** What the engine does with its verdicts: `enforce`, `shadow` or `record`. */

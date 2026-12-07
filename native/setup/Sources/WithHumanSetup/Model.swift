@@ -33,6 +33,26 @@ enum Mode: String, CaseIterable, Identifiable {
     var symbol: String { ["enforce": "hand.raised.fill", "shadow": "eye.fill", "record": "tray.full.fill"][rawValue]! }
 }
 
+/// Where Calls are judged: Jev's own service with a key, or a Jev the person runs, by its address.
+enum JevSource: String, CaseIterable, Identifiable {
+    case api, local
+    var id: String { rawValue }
+    var label: String { self == .api ? "Jev API" : T("로컬 Jev", "Local Jev") }
+}
+
+/// A local Jev's address as the engine takes it (src/engine.rs `local_jev_url`): https anywhere,
+/// http only to this machine.
+func localJevOk(_ text: String) -> Bool {
+    guard let u = URLComponents(string: text.trimmingCharacters(in: .whitespaces)), let host = u.host?.lowercased(), !host.isEmpty else { return false }
+    switch u.scheme {
+    case "https": return true
+    case "http":
+        let h = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        return h == "localhost" || h == "::1" || h.range(of: #"^127\.\d+\.\d+\.\d+$"#, options: .regularExpression) != nil
+    default: return false
+    }
+}
+
 enum Step: Int, CaseIterable, Comparable {
     case welcome, jev, agents, mode, install
     static func < (a: Step, b: Step) -> Bool { a.rawValue < b.rawValue }
@@ -43,7 +63,11 @@ final class Setup {
     var step: Step = .jev
     var forward = true
 
+    var source: JevSource = .api
     var key = ""
+    var url = ""
+    /// What the last 확인 asked: Jev's answer counts for it only.
+    var checked = ""
     var keptKey = false
     var jev: Phase = .idle
     var jevText: String?
@@ -77,7 +101,9 @@ final class Setup {
         }
     }
 
-    var jevReady: Bool { jev == .ok || (keptKey && key.isEmpty) }
+    var jevReady: Bool {
+        source == .local ? jev == .ok && checked == "local \(url)" : (jev == .ok && checked == "api") || (keptKey && key.isEmpty)
+    }
     var chosen: [Agent] { agents.filter { $0.usable && picked.contains($0.kind) } }
     var started: Bool { run != .idle || done }
     var failed: Bool { run == .err || agents.contains { $0.phase == .err } }
@@ -98,9 +124,18 @@ final class Setup {
     }
 
     func checkKey() {
-        guard !key.isEmpty, jev != .busy else { return }
-        jev = .busy
-        send(["do": "check_jev", "key": key])
+        guard jev != .busy else { return }
+        if source == .local {
+            guard localJevOk(url) else { return }
+            checked = "local \(url)"
+            jev = .busy
+            send(["do": "check_jev", "url": url.trimmingCharacters(in: .whitespaces)])
+        } else {
+            guard !key.isEmpty else { return }
+            checked = "api"
+            jev = .busy
+            send(["do": "check_jev", "key": key])
+        }
     }
 
     /// The folder an agent's hook goes in, picked here; the app is told the full path.
@@ -133,7 +168,9 @@ final class Setup {
 
     func start() {
         run = .busy
-        send(["do": "start", "jev": true, "key": key, "model": model, "mode": mode.rawValue, "agents": chosen.map(\.kind)])
+        let local = source == .local
+        send(["do": "start", "jev": true, "key": local ? "" : key, "url": local ? url.trimmingCharacters(in: .whitespaces) : "",
+              "model": model, "mode": mode.rawValue, "agents": chosen.map(\.kind)])
     }
 
     /// Into the app: it opens its window; this one is done.
@@ -212,6 +249,10 @@ final class Setup {
                 seeded = true
                 picked = Set(rows.filter(\.usable).map(\.kind))
                 if let m = v["mode"] as? String, let mode = Mode(rawValue: m) { self.mode = mode }
+                if let u = v["jev_url"] as? String, !u.isEmpty {
+                    source = .local
+                    url = u
+                }
             }
         }
     }
@@ -227,7 +268,11 @@ final class Setup {
             switch m["do"] as? String {
             case "check_jev":
                 try? await Task.sleep(for: .milliseconds(1100))
-                if key.hasPrefix("jev_") {
+                if let u = m["url"] as? String {
+                    // The demo's local Jev answers at port 8000, nothing elsewhere.
+                    jev = u.contains(":8000") ? .ok : .err
+                    jevText = u.contains(":8000") ? T("연결됨", "Connected") : T("로컬 Jev(\(u))에 닿지 못했습니다.", "Could not reach the local Jev (\(u)).")
+                } else if key.hasPrefix("jev_") {
                     models = ["jev-1.14.0"]
                     jev = .ok
                     jevText = T("모델 \(models.count)", "\(models.count) models")

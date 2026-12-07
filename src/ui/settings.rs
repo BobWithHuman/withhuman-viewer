@@ -74,6 +74,7 @@ pub(super) fn OwnSheet(#[props(default)] inline: bool) -> Element {
         let _ = looked();
         let config = crate::own::Config::load();
         let has_key = crate::settings::jev_key().is_some();
+        let local = config.jev_url.is_some();
         let (state_name, text) = match status() {
             Status::Idle => ("idle", String::new()),
             Status::Busy => ("busy", String::new()),
@@ -84,7 +85,9 @@ pub(super) fn OwnSheet(#[props(default)] inline: bool) -> Element {
             "parts": parts().iter().map(|(p, up)| json!({"name": p.name(), "up": up})).collect::<Vec<_>>(),
             "url": crate::own::collector_url(),
             "has_key": has_key,
-            "jev": config.jev && has_key,
+            "jev": config.jev && (has_key || local),
+            // A local Jev's address; none: Jev's own service, with the key.
+            "jev_url": config.jev_url,
             "models": models(),
             "model": config.model,
             "mode": config.mode.as_str(),
@@ -117,20 +120,32 @@ pub(super) fn OwnSheet(#[props(default)] inline: bool) -> Element {
                     let mode = m["mode"]
                         .as_str()
                         .map_or_else(|| crate::own::Config::load().mode, crate::own::Mode::named);
+                    // A local Jev's address; empty: Jev's own service, with the key. Not sent
+                    // (the mode alone applied): the one kept stays.
+                    let url = match m["url"].as_str() {
+                        Some(u) => u.trim().to_owned(),
+                        None => crate::own::Config::load().jev_url.unwrap_or_default(),
+                    };
                     status.set(Status::Busy);
                     spawn(async move {
-                        if on && k.is_empty() && crate::settings::jev_key().is_none() {
+                        if on && !url.is_empty() {
+                            if let Err(e) = backend.check_jev("", Some(&url)).await {
+                                status.set(Status::Err(e));
+                                return;
+                            }
+                        } else if on && k.is_empty() && crate::settings::jev_key().is_none() {
                             status.set(Status::Err("Jev API 키".into()));
                             return;
                         }
                         if on
                             && !k.is_empty()
-                            && let Err(e) = backend.check_jev(&k).await
+                            && url.is_empty()
+                            && let Err(e) = backend.check_jev(&k, None).await
                         {
                             status.set(Status::Err(e));
                             return;
                         }
-                        match backend.start_own(&k, &model, on, mode).await {
+                        match backend.start_own(&k, &model, on, mode, Some(&url)).await {
                             Ok(change) => match backend.finish_own(change) {
                                 Ok(next) => {
                                     state.public.set(next);

@@ -1363,7 +1363,9 @@ fn shell(state: AppState, agents: Vec<Value>, jev: bool) -> Value {
         "engine": {
             "label": label, "up": up, "jev": jev, "reason": reason,
             "jev_on": crate::own::Config::load().jev,
-            "has_key": crate::settings::jev_key().is_some(),
+            // A local Jev needs no key of its own.
+            "has_key": crate::settings::jev_key().is_some()
+                || crate::own::Config::load().jev_url.is_some(),
             // Turned off by the person: not running, and the hooks let calls through.
             "paused": crate::own::paused(),
             // What the engine does with its verdicts: `enforce`, `shadow` or `record`.

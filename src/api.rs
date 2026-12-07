@@ -773,9 +773,10 @@ impl Backend {
         !self.settings.lock().expect("settings lock").jev_saved
     }
 
-    /// Asks Jev whether it takes the key.
-    pub async fn check_jev(&self, key: &str) -> Result<(), String> {
-        crate::engine::check_jev(&self.client, key).await
+    /// Asks Jev whether it takes the key; or, given `local`, whether the Jev at that address
+    /// answers.
+    pub async fn check_jev(&self, key: &str, local: Option<&str>) -> Result<(), String> {
+        crate::engine::check_jev(&self.client, key, local).await
     }
 
     /// The Jev models the app offers: only the engine's own default for now (more are added
@@ -812,8 +813,9 @@ impl Backend {
     }
 
     /// Starts the personal app's own engine, with the Jev key (kept when given; none keeps the
-    /// one kept before, or none at all) and model, sending Calls to Jev or not (`jev`), then
-    /// waits for every part to answer. Gives the connection the record is read with: the
+    /// one kept before, or none at all) and model, sending Calls to Jev or not (`jev`), to a
+    /// Jev the person runs at `jev_url` (checked here) or Jev's own service, then waits for
+    /// every part to answer. Gives the connection the record is read with: the
     /// engine's store, with the viewer's read-only login.
     #[cfg(not(feature = "admin"))]
     pub async fn start_own(
@@ -822,14 +824,20 @@ impl Backend {
         model: &str,
         jev: bool,
         mode: crate::own::Mode,
+        jev_url: Option<&str>,
     ) -> Result<Change, String> {
-        if !key.trim().is_empty() {
+        let jev_url = jev_url
+            .filter(|u| !u.trim().is_empty())
+            .map(crate::engine::local_jev_url)
+            .transpose()?;
+        if jev_url.is_none() && !key.trim().is_empty() {
             crate::settings::save_jev_key(key)?;
         }
         crate::own::Config {
             model: model.to_owned(),
             jev,
             mode,
+            jev_url,
         }
         .save()?;
         let (_, viewer) = crate::own::passwords()?;
