@@ -161,7 +161,7 @@ pub fn Setup() -> Element {
             let k = key();
             key_status.set(Status::Busy);
             spawn(async move {
-                key_status.set(match backend.check_jev(&k).await {
+                key_status.set(match backend.check_jev(&k, None).await {
                     Ok(()) => Status::Ok("Jev가 이 키를 받았습니다.".into()),
                     Err(e) => Status::Err(e),
                 });

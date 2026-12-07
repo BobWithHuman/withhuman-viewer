@@ -1,6 +1,6 @@
 // WithHuman's first launch as a Mac window of its own. `--demo` plays the app's answers here.
 // For screenshots, from the environment: WH_STEP=jev|agents|mode|install opens on a step,
-// WH_KEY=jev_… fills a checked key, WH_THEME=light|dark sets the appearance.
+// WH_KEY=jev_… fills a checked key, WH_URL=http://… a checked local Jev, WH_THEME=light|dark sets the appearance.
 
 import AppKit
 import SwiftUI
@@ -16,7 +16,16 @@ struct WithHumanSetupApp: App {
             s.key = k
             s.jev = .ok
             s.jevText = "모델 3"
+            s.checked = "api"
             s.models = ["jev-1.14.0"]
+        }
+        // WH_URL=http://… opens on 로컬 Jev with that address, checked.
+        if let u = arg("WH_URL") {
+            s.source = .local
+            s.url = u
+            s.checked = "local \(u)"
+            s.jev = .ok
+            s.jevText = T("연결됨", "Connected")
         }
         s.listen()
         if let name = arg("WH_STEP"), let step = ["jev": Step.jev, "agents": .agents, "mode": .mode, "install": .install][name] {

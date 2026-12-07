@@ -237,6 +237,8 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
             "jev": jev_json,
             "model": model(),
             "mode": crate::own::Config::load().mode.as_str(),
+            // The local Jev's address kept before, if one is.
+            "jev_url": crate::own::Config::load().jev_url,
             "parts": parts().iter().map(|(p, up)| json!({"name": p.name(), "up": up})).collect::<Vec<_>>(),
             "agents": agents,
             "run": run().json(),
@@ -339,10 +341,22 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                     }
                     Some("check_jev") => {
                         let key = m["key"].as_str().unwrap_or_default().to_owned();
+                        // A local Jev's address: it answers is enough; the model stays.
+                        let url = m["url"]
+                            .as_str()
+                            .filter(|u| !u.trim().is_empty())
+                            .map(str::to_owned);
                         let backend = backend.clone();
                         jev.set(Status::Busy);
                         spawn(async move {
-                            match backend.check_jev(&key).await {
+                            if let Some(url) = url {
+                                jev.set(match backend.check_jev("", Some(&url)).await {
+                                    Ok(()) => Status::Ok("연결됨".into()),
+                                    Err(e) => Status::Err(e),
+                                });
+                                return;
+                            }
+                            match backend.check_jev(&key, None).await {
                                 Ok(()) => {
                                     let found = backend.jev_models(&key).await;
                                     if !found.contains(&model.peek()) {
@@ -374,6 +388,8 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                     Some("start") => {
                         let on = m["jev"].as_bool().unwrap_or(false);
                         let key = m["key"].as_str().unwrap_or_default().to_owned();
+                        // Empty: Jev's own service, with the key.
+                        let url = m["url"].as_str().unwrap_or_default().trim().to_owned();
                         let mode = crate::own::Mode::named(m["mode"].as_str().unwrap_or_default());
                         let chosen: Vec<Agent> = m["agents"]
                             .as_array()
@@ -389,14 +405,16 @@ pub fn OnboardPage(#[props(default)] inline: bool) -> Element {
                             // The engine starts for real even in a rehearsal: it is the app's
                             // own, touches no agent's settings, and the record and the try need
                             // it. Only the hooks below are rehearsed (`hooks::rehearsal`).
-                            let change =
-                                match backend.start_own(&key, &model.peek(), on, mode).await {
-                                    Ok(c) => Some(c),
-                                    Err(e) => {
-                                        run.set(Status::Err(e));
-                                        return;
-                                    }
-                                };
+                            let change = match backend
+                                .start_own(&key, &model.peek(), on, mode, Some(&url))
+                                .await
+                            {
+                                Ok(c) => Some(c),
+                                Err(e) => {
+                                    run.set(Status::Err(e));
+                                    return;
+                                }
+                            };
                             run.set(Status::Ok("실행 중".into()));
                             let server = crate::own::collector_url();
                             let mut installed = Vec::new();

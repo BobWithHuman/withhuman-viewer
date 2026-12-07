@@ -37,7 +37,7 @@ struct SetupView: View {
 extension Step {
     var title: String {
         switch self {
-        case .welcome, .jev: T("Jev 키", "Jev key")
+        case .welcome, .jev: "Jev"
         case .agents: T("에이전트", "Agents")
         case .mode: T("동작", "Mode")
         case .install: T("설치", "Install")
@@ -101,42 +101,69 @@ struct JevStep: View {
     @FocusState private var focused: Bool
     var body: some View {
         @Bindable var s = s
+        // The answer shown is the last check's, for what is in the field now.
+        let shown = s.jevReady || s.jev != .ok
         Form {
             Section {
-                LabeledContent(T("API 키", "API key")) {
-                    HStack(spacing: 8) {
-                        SecureField("", text: $s.key, prompt: Text(s.keptKey ? T("저장된 키", "Saved key") : "jev_…"))
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(.body, design: .monospaced))
-                            .focused($focused)
-                            .onSubmit { s.checkKey() }
-                            .onChange(of: s.key) { if s.jev != .busy { s.jev = .idle } }
-                            .frame(width: 250)
-                        Button(T("확인", "Check")) { s.checkKey() }
-                            .disabled(s.key.isEmpty || s.jev == .busy)
+                Picker(T("연결", "Connection"), selection: $s.source) {
+                    ForEach(JevSource.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .disabled(s.jev == .busy)
+                if s.source == .local {
+                    LabeledContent(T("주소", "Address")) {
+                        HStack(spacing: 8) {
+                            TextField("", text: $s.url, prompt: Text("http://127.0.0.1:8000"))
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(.body, design: .monospaced))
+                                .focused($focused)
+                                .onSubmit { s.checkKey() }
+                                .frame(width: 250)
+                            Button(T("확인", "Check")) { s.checkKey() }
+                                .disabled(!localJevOk(s.url) || s.jev == .busy)
+                        }
+                    }
+                } else {
+                    LabeledContent(T("API 키", "API key")) {
+                        HStack(spacing: 8) {
+                            SecureField("", text: $s.key, prompt: Text(s.keptKey ? T("저장된 키", "Saved key") : "jev_…"))
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(.body, design: .monospaced))
+                                .focused($focused)
+                                .onSubmit { s.checkKey() }
+                                .onChange(of: s.key) { if s.jev != .busy { s.jev = .idle } }
+                                .frame(width: 250)
+                            Button(T("확인", "Check")) { s.checkKey() }
+                                .disabled(s.key.isEmpty || s.jev == .busy)
+                        }
                     }
                 }
                 LabeledContent(T("상태", "Status")) {
                     switch s.jev {
-                    case .idle: Text(s.keptKey ? T("저장됨", "Saved") : "–").foregroundStyle(.secondary)
                     case .busy: ProgressView().controlSize(.small)
-                    case .ok: Label(s.jevText ?? T("확인됨", "Checked"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    case .err: Label(s.jevText ?? T("실패", "Failed"), systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                    case .ok where shown: Label(s.jevText ?? T("확인됨", "Checked"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    case .err: Label(s.jevText ?? T("실패", "Failed"), systemImage: "xmark.octagon.fill").foregroundStyle(.red).lineLimit(1)
+                    default: Text(s.keptKey && s.source == .api ? T("저장됨", "Saved") : "–").foregroundStyle(.secondary)
                     }
                 }
-                Picker(T("모델", "Model"), selection: Binding(get: { s.model }, set: { s.pickModel($0) })) {
-                    ForEach(s.models.isEmpty ? [s.model] : s.models, id: \.self) { Text($0).tag($0) }
+                if s.source == .api {
+                    Picker(T("모델", "Model"), selection: Binding(get: { s.model }, set: { s.pickModel($0) })) {
+                        ForEach(s.models.isEmpty ? [s.model] : s.models, id: \.self) { Text($0).tag($0) }
+                    }
+                    .disabled(s.models.isEmpty)
                 }
-                .disabled(s.models.isEmpty)
             } footer: {
-                HStack(spacing: 4) {
-                    Text(T("키 발급:", "Get a key:"))
-                    Link("api.typesafe.ai", destination: URL(string: "https://api.typesafe.ai")!)
+                if s.source == .api {
+                    HStack(spacing: 4) {
+                        Text(T("키 발급:", "Get a key:"))
+                        Link("api.typesafe.ai", destination: URL(string: "https://api.typesafe.ai")!)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
         }
+        .onChange(of: s.url) { if s.jev != .busy { s.jev = .idle } }
         .onAppear { focused = true }
     }
 }

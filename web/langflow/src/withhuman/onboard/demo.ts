@@ -2,7 +2,7 @@
 // session, and what it asks is answered here as the app would (a key checked, the engine's parts
 // coming up one by one, each hook installed in turn, the app opened). Query parameters set a state
 // to look at directly, for screenshots:
-//   #/onboard?step=judge&judge=jev&jev=busy|ok|err&kept=1
+//   #/onboard?step=judge&judge=jev&jev=busy|ok|err&kept=1&jev_url=http://127.0.0.1:8000
 //   #/onboard?step=agents&folder=1&python=0&agents=busy|done|err
 //   #/onboard?step=ready&run=busy|ok|err&up=2&agents=busy&done=1
 //   #/onboard?role=developer&step=store&server=busy|ok|err
@@ -59,6 +59,7 @@ function fromHash(q: URLSearchParams): OnboardData {
   if (q.get("kept") === "1") d.kept_key = true;
   if (q.get("python") === "0") d.python = null;
   const jev = q.get("jev");
+  if (q.get("jev_url")) d.jev_url = q.get("jev_url");
   if (jev === "busy") d.jev = { state: "busy", text: null, models: [] };
   if (jev === "ok") d.jev = { state: "ok", text: "모델 3", models: MODELS };
   if (jev === "err") d.jev = { state: "err", text: "401 Unauthorized", models: [] };
@@ -106,7 +107,9 @@ async function answer(m: Record<string, unknown>) {
       patch({ jev: { state: "busy", text: null, models: [] } });
       await later(1200);
       const key = String(m.key ?? "");
-      if (key.startsWith("jev_")) patch({ jev: { state: "ok", text: `모델 ${MODELS.length}`, models: MODELS } });
+      // A local Jev: the demo's answers at port 8000, nothing elsewhere.
+      if (m.url) patch({ jev: String(m.url).includes(":8000") ? { state: "ok", text: "연결됨", models: [] } : { state: "err", text: `로컬 Jev(${m.url})에 닿지 못했습니다.`, models: [] } });
+      else if (key.startsWith("jev_")) patch({ jev: { state: "ok", text: `모델 ${MODELS.length}`, models: MODELS } });
       else patch({ jev: { state: "err", text: "401 Unauthorized", models: [] } });
       break;
     }

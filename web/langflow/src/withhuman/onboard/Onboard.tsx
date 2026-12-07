@@ -18,7 +18,7 @@ import { StepperModal, StepperModalFooter, useStepperState } from "@/modals/step
 import { dragProps } from "../chrome/app";
 import { type Mode, modeOf } from "../chrome/mode";
 import { wantTour } from "../tour/store";
-import { type OnboardAgent, type OnboardData, send } from "./data";
+import { type JevSource, localJevOk, type OnboardAgent, type OnboardData, send } from "./data";
 import { demoStart } from "./demo";
 import { StatusPanel } from "./StatusPanel";
 import { StepAgents, StepJev, StepMode, StepReady } from "./steps";
@@ -34,7 +34,7 @@ const HEIGHT = String(MODAL_HEIGHT_DEFAULT);
 type Step = "jev" | "agents" | "mode" | "ready";
 const FLOW: Step[] = ["jev", "agents", "mode", "ready"];
 const HEAD: Record<Step, { title: string; icon: string }> = {
-  jev: { get title() { return L("Jev 키", "Jev key"); }, icon: "KeyRound" },
+  jev: { get title() { return "Jev"; }, icon: "KeyRound" },
   agents: { get title() { return L("에이전트", "Agents"); }, icon: "Bot" },
   mode: { get title() { return L("동작", "Mode"); }, icon: "ShieldCheck" },
   ready: { get title() { return L("준비", "Ready"); }, icon: "Rocket" },
@@ -55,6 +55,10 @@ const usable = (a: OnboardAgent) => a.found;
 export function Onboard({ data }: { data: OnboardData | null | undefined }) {
   const d = data ?? EMPTY;
   const [key, setKey] = useState("");
+  const [source, setSource] = useState<JevSource>(d.jev_url ? "local" : "api");
+  const [url, setUrl] = useState(d.jev_url ?? "");
+  // What the last 확인 asked: Jev's answer counts for it only.
+  const [checked, setChecked] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [started, setStarted] = useState((d.run.state !== "idle" && d.run.state !== "err") || d.done);
   const [mode, setMode] = useState<Mode>(modeOf(d.mode));
@@ -66,6 +70,10 @@ export function Onboard({ data }: { data: OnboardData | null | undefined }) {
     seeded.current = true;
     setPicked(new Set(data.agents.filter(usable).map((a) => a.kind)));
     if (data.mode) setMode(modeOf(data.mode));
+    if (data.jev_url) {
+      setSource("local");
+      setUrl(data.jev_url);
+    }
   }, [data]);
   // A folder just picked for an agent picks that agent.
   const folders = useRef(new Map<string, string | null>());
@@ -83,7 +91,21 @@ export function Onboard({ data }: { data: OnboardData | null | undefined }) {
   const busy = d.run.state === "busy" || d.agents.some((a) => a.state === "busy") || d.jev.state === "busy";
   const chosen = d.agents.filter((a) => usable(a) && picked.has(a.kind));
   const going = d.agents.filter((a) => chosen.includes(a) || a.state !== "idle");
-  const jevReady = d.jev.state === "ok" || (d.kept_key && key.trim() === "");
+  const jevReady =
+    source === "local"
+      ? d.jev.state === "ok" && checked === `local ${url.trim()}`
+      : (d.jev.state === "ok" && checked === "api") || (d.kept_key && key.trim() === "");
+  const check = () => {
+    if (busy) return;
+    if (source === "local") {
+      if (!localJevOk(url)) return;
+      setChecked(`local ${url.trim()}`);
+      send({ do: "check_jev", url: url.trim() });
+    } else if (key.trim()) {
+      setChecked("api");
+      send({ do: "check_jev", key: key.trim() });
+    }
+  };
   const needPython = !d.python && chosen.length > 0;
 
   const steps = useMemo(
@@ -96,7 +118,8 @@ export function Onboard({ data }: { data: OnboardData | null | undefined }) {
 
   const start = () => {
     setStarted(true);
-    send({ do: "start", jev: true, key: key.trim(), model: d.model, mode, agents: chosen.map((a) => a.kind) });
+    const local = source === "local";
+    send({ do: "start", jev: true, key: local ? "" : key.trim(), url: local ? url.trim() : "", model: d.model, mode, agents: chosen.map((a) => a.kind) });
   };
   const open = (tryIt: boolean) => {
     wantTour();
@@ -122,10 +145,11 @@ export function Onboard({ data }: { data: OnboardData | null | undefined }) {
   }, []);
 
   let content: React.ReactNode;
-  if (step === "jev") content = <StepJev d={d} keyText={key} onKey={setKey} busy={busy} />;
+  if (step === "jev")
+    content = <StepJev d={d} source={source} onSource={setSource} keyText={key} onKey={setKey} url={url} onUrl={setUrl} onCheck={check} busy={busy} fresh={jevReady} />;
   else if (step === "agents") content = <StepAgents d={d} picked={picked} onToggle={toggle} needPython={needPython} busy={busy || started} />;
   else if (step === "mode") content = <StepMode mode={mode} onMode={setMode} />;
-  else content = <StepReady d={d} mode={mode} agents={going} needPython={needPython} />;
+  else content = <StepReady d={d} mode={mode} agents={going} needPython={needPython} jevUrl={source === "local" ? url.trim() : null} />;
 
   // Something that failed once everything stopped: 시작 can be pressed again.
   const failed = !busy && (d.agents.some((a) => a.state === "err") || d.run.state === "err");

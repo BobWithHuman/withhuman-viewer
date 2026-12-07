@@ -29,6 +29,8 @@ export type OnboardData = {
   model: string;
   /** What the engine does with its verdicts: `enforce`, `shadow` or `record`. */
   mode?: string;
+  /** A local Jev's address kept before; none: Jev's own service, with the key. */
+  jev_url?: string | null;
   parts: { name: string; up: boolean }[];
   agents: OnboardAgent[];
   run: Status;
@@ -36,6 +38,22 @@ export type OnboardData = {
   /** Everything is up: the app can open. */
   done: boolean;
 };
+
+/** Where Calls are judged: Jev's own service with a key, or a Jev the person runs. */
+export type JevSource = "api" | "local";
+
+/** A local Jev's address as the engine takes it (src/engine.rs `local_jev_url`): https anywhere,
+ * http only to this machine. */
+export function localJevOk(text: string): boolean {
+  try {
+    const u = new URL(text.trim());
+    const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    if (u.protocol === "https:") return !!host;
+    return u.protocol === "http:" && (host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host));
+  } catch {
+    return false;
+  }
+}
 
 /** Where the app's own engine listens. */
 export const ENGINE = "127.0.0.1:47380";

@@ -15,9 +15,48 @@ fn jev_url() -> String {
     std::env::var("JEV_URL").unwrap_or_else(|_| "https://api.typesafe.ai".into())
 }
 
+/// The address of a Jev the person runs themselves (`로컬 Jev`), as the engine takes it: any
+/// `https://` address, or `http://` only to this machine (127.x, `::1`, `localhost`), which is
+/// all withhuman-core accepts unencrypted. Given without its trailing `/`.
+pub fn local_jev_url(text: &str) -> Result<String, String> {
+    let text = text.trim().trim_end_matches('/');
+    if text.is_empty() {
+        return Err("로컬 Jev 주소를 넣어 주세요.".into());
+    }
+    let url = reqwest::Url::parse(text).map_err(|_| format!("주소 형식이 아닙니다: {text}"))?;
+    let host = url.host_str().unwrap_or_default();
+    let loopback = host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    match url.scheme() {
+        _ if host.is_empty() => Err(format!("주소 형식이 아닙니다: {text}")),
+        "https" => Ok(text.to_owned()),
+        "http" if loopback => Ok(text.to_owned()),
+        "http" => Err(
+            "http 주소는 이 기기(127.0.0.1, localhost)만 됩니다. 다른 곳은 https로 넣어 주세요."
+                .into(),
+        ),
+        _ => Err(format!("주소 형식이 아닙니다: {text}")),
+    }
+}
+
 /// Whether Jev takes the key. A request with no questions costs nothing: Jev answers 401 for a
 /// key it does not know and 422 (no questions) for one it does, the key being checked first.
-pub async fn check_jev(client: &reqwest::Client, key: &str) -> Result<(), String> {
+///
+/// With `local`, the address of a Jev the person runs, the same request goes there with the
+/// placeholder key the engine sends it (`own::LOCAL_KEY`): it answers is enough, unless it
+/// refuses that key or has no `/v1/systemone`.
+pub async fn check_jev(
+    client: &reqwest::Client,
+    key: &str,
+    local: Option<&str>,
+) -> Result<(), String> {
+    if let Some(local) = local {
+        return check_local_jev(client, local).await;
+    }
     let key = key.trim();
     if key.is_empty() {
         return Err("Jev API 키를 넣어 주세요.".into());
@@ -39,6 +78,39 @@ pub async fn check_jev(client: &reqwest::Client, key: &str) -> Result<(), String
         )),
     }
 }
+
+/// A Jev the person runs: its address checked, then asked as the engine will ask it.
+async fn check_local_jev(client: &reqwest::Client, address: &str) -> Result<(), String> {
+    let base = local_jev_url(address)?;
+    let url = format!("{base}/v1/systemone");
+    let response = client
+        .post(&url)
+        .bearer_auth(LOCAL_KEY)
+        .json(&json!({"model": "jev-1.14.0", "state": {}, "questions": {}}))
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .map_err(|e| format!("로컬 Jev({base})에 닿지 못했습니다. ({e})"))?;
+    local_answer(response.status().as_u16())
+}
+
+/// What a local Jev's answer to the empty request says.
+fn local_answer(status: u16) -> Result<(), String> {
+    match status {
+        200..=299 | 400 | 422 => Ok(()),
+        401 | 403 => Err(format!("로컬 Jev가 키를 요구합니다 (HTTP {status}).")),
+        404 | 405 => Err(format!(
+            "이 주소에 /v1/systemone이 없습니다 (HTTP {status})."
+        )),
+        status => Err(format!(
+            "로컬 Jev가 예상하지 못한 응답을 보냈습니다 (HTTP {status})."
+        )),
+    }
+}
+
+/// The key the engine sends a local Jev that asks for none: withhuman-core asks Jev only with a
+/// key, and a local Jev is given this one.
+pub const LOCAL_KEY: &str = "local";
 
 /// The models Jev serves the key (`GET /v1/models`), by name.
 #[cfg_attr(feature = "admin", allow(dead_code))]
@@ -302,5 +374,81 @@ mod tests {
         assert_eq!(published_port(&dir), Some(7476));
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(published_port(&dir), None);
+    }
+
+    #[test]
+    fn a_local_jev_is_https_anywhere_or_http_on_this_machine() {
+        for ok in [
+            "http://127.0.0.1:8000",
+            "http://127.0.0.1:8000/",
+            "http://localhost:8000",
+            "http://[::1]:8000",
+            "http://127.1.2.3",
+            "https://jev.example.com",
+        ] {
+            assert!(local_jev_url(ok).is_ok(), "{ok}");
+        }
+        assert_eq!(
+            local_jev_url(" http://127.0.0.1:8000/ ").unwrap(),
+            "http://127.0.0.1:8000"
+        );
+        for bad in [
+            "",
+            "127.0.0.1:8000",
+            "http://192.168.0.5:8000",
+            "http://jev.example.com",
+            "ftp://127.0.0.1",
+            "http://localhost.evil.com",
+        ] {
+            assert!(local_jev_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_local_jev_answers_unless_it_refuses_or_is_not_there() {
+        for ok in [200, 400, 422] {
+            assert!(local_answer(ok).is_ok());
+        }
+        for bad in [401, 403, 404, 405, 500] {
+            assert!(local_answer(bad).is_err());
+        }
+    }
+
+    /// A server on this machine answering every request with `status`, once per request.
+    fn answering(status: &'static str) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                );
+            }
+        });
+        at
+    }
+
+    #[tokio::test]
+    async fn a_local_jev_is_checked_by_asking_it() {
+        let client = reqwest::Client::new();
+        let up = answering("422 Unprocessable Entity");
+        assert!(check_jev(&client, "", Some(&up)).await.is_ok());
+        let wrong = answering("404 Not Found");
+        assert!(check_jev(&client, "", Some(&wrong)).await.is_err());
+        // Nothing listening there.
+        let closed = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}", l.local_addr().unwrap())
+        };
+        assert!(check_jev(&client, "", Some(&closed)).await.is_err());
+        assert!(
+            check_jev(&client, "", Some("http://10.0.0.1:8000"))
+                .await
+                .is_err()
+        );
     }
 }

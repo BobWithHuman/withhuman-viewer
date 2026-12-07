@@ -13,11 +13,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs-button";
 import { SummaryItem } from "@/modals/knowledgeBaseUploadModal/components/SummaryItem";
 import { cn } from "@/utils/utils";
 import { AgentIcon } from "../chrome/agent-icon";
 import { type Mode, MODES } from "../chrome/mode";
-import { ENGINE, type OnboardAgent, type OnboardData, scope, send } from "./data";
+import { ENGINE, type JevSource, localJevOk, type OnboardAgent, type OnboardData, scope, send } from "./data";
 import { StateIcon } from "./StatusPanel";
 
 const MODE_ICON: Record<Mode, string> = { enforce: "ShieldBan", shadow: "Eye", record: "NotebookPen" };
@@ -40,67 +41,115 @@ function Option({ value, icon, name, sub, badge, testid }: { value: string; icon
 
 const tile = (name: string) => <ForwardedIconComponent name={name} className="h-4 w-4" />;
 
-/** 1. Jev: its key, checked, and the model once Jev answers. Required: nothing is judged without it. */
-export function StepJev({ d, keyText, onKey, busy }: { d: OnboardData; keyText: string; onKey: (k: string) => void; busy: boolean }) {
-  const check = () => {
-    if (keyText.trim() && !busy) send({ do: "check_jev", key: keyText.trim() });
-  };
+/** The check's answer under its field: checked, failed, or the key kept before. */
+function JevBadges({ d, shown, kept }: { d: OnboardData; shown: boolean; kept: boolean }) {
+  return (
+    <div className="flex min-h-[18px] items-center gap-1.5">
+      {shown && d.jev.state === "ok" && <Badge variant="successStatic" size="tag">{d.jev.text ?? L("확인됨", "Checked")}</Badge>}
+      {shown && d.jev.state === "err" && (
+        <Badge variant="errorStatic" size="tag" className="max-w-full truncate font-mono" title={d.jev.text ?? undefined}>
+          {d.jev.text ?? L("실패", "Failed")}
+        </Badge>
+      )}
+      {kept && d.jev.state === "idle" && (
+        <Badge variant="secondaryStatic" size="tag" className="gap-1">
+          <ForwardedIconComponent name="KeyRound" className="h-3 w-3" />{L("키 저장됨", "Key saved")}
+        </Badge>
+      )}
+    </div>
+  );
+}
+
+/** 1. Jev: Jev's own service with its key, checked, and the model once Jev answers; or a Jev the
+ * person runs, by its address, checked by asking it. Required: nothing is judged without it. */
+export function StepJev({
+  d, source, onSource, keyText, onKey, url, onUrl, onCheck, busy, fresh,
+}: {
+  d: OnboardData; source: JevSource; onSource: (s: JevSource) => void; keyText: string; onKey: (k: string) => void;
+  url: string; onUrl: (u: string) => void; onCheck: () => void; busy: boolean; fresh: boolean;
+}) {
+  const urlOk = localJevOk(url);
+  // The answer shown is the last check's, for what is in the field now.
+  const shown = fresh || d.jev.state !== "ok";
   return (
     <div className="flex flex-col gap-4" data-testid="onboard-jev">
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="onboard-jev-key" className="text-sm font-medium">
-            {L("API 키", "API key")}
+      <Tabs value={source} onValueChange={(v) => onSource(v as JevSource)}>
+        <TabsList className="grid w-full grid-cols-2">
+          <TabsTrigger value="api" disabled={busy} data-testid="onboard-jev-api">Jev API</TabsTrigger>
+          <TabsTrigger value="local" disabled={busy} data-testid="onboard-jev-local">{L("로컬 Jev", "Local Jev")}</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {source === "local" ? (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="onboard-jev-url" className="text-sm font-medium">
+            {L("주소", "Address")}
           </Label>
-          <span className="font-mono text-xs text-muted-foreground">api.typesafe.ai</span>
+          <div className="flex items-center gap-2">
+            <Input
+              id="onboard-jev-url"
+              value={url}
+              onChange={(e) => onUrl(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && onCheck()}
+              placeholder="http://127.0.0.1:8000"
+              disabled={busy}
+              autoFocus
+              aria-invalid={url.trim() !== "" && !urlOk}
+              className={cn("font-mono", url.trim() !== "" && !urlOk && "border-destructive")}
+              data-testid="onboard-jev-url"
+            />
+            <Button variant="outline" disabled={busy || !urlOk} onClick={onCheck} data-testid="onboard-jev-check">
+              {d.jev.state === "busy" && <ForwardedIconComponent name="Loader2" className="h-4 w-4 animate-spin" />}
+              {L("확인", "Check")}
+            </Button>
+          </div>
+          <JevBadges d={d} shown={shown} kept={false} />
         </div>
-        <div className="flex items-center gap-2">
-          <Input
-            id="onboard-jev-key"
-            type="password"
-            value={keyText}
-            onChange={(e) => onKey(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && check()}
-            placeholder={d.kept_key ? L("저장된 키", "Saved key") : "jev_…"}
-            disabled={busy}
-            autoFocus
-            className="font-mono"
-            data-testid="onboard-jev-key"
-          />
-          <Button variant="outline" disabled={busy || !keyText.trim()} onClick={check} data-testid="onboard-jev-check">
-            {d.jev.state === "busy" && <ForwardedIconComponent name="Loader2" className="h-4 w-4 animate-spin" />}
-            {L("확인", "Check")}
-          </Button>
-        </div>
-        <div className="flex min-h-[18px] items-center gap-1.5">
-          {d.jev.state === "ok" && <Badge variant="successStatic" size="tag">{d.jev.text ?? L("확인됨", "Checked")}</Badge>}
-          {d.jev.state === "err" && (
-            <Badge variant="errorStatic" size="tag" className="max-w-full truncate font-mono">
-              {d.jev.text ?? L("실패", "Failed")}
-            </Badge>
-          )}
-          {d.kept_key && d.jev.state === "idle" && (
-            <Badge variant="secondaryStatic" size="tag" className="gap-1">
-              <ForwardedIconComponent name="KeyRound" className="h-3 w-3" />{L("키 저장됨", "Key saved")}
-            </Badge>
-          )}
-        </div>
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label className="text-sm font-medium">{L("모델", "Model")}</Label>
-        <Select value={d.model} disabled={d.jev.models.length === 0} onValueChange={(m) => send({ do: "model", model: m })}>
-          <SelectTrigger className="font-mono" data-testid="onboard-jev-model">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(d.jev.models.length ? d.jev.models : [d.model]).map((m) => (
-              <SelectItem key={m} value={m} className="font-mono">
-                {m}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      ) : (
+        <>
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="onboard-jev-key" className="text-sm font-medium">
+                {L("API 키", "API key")}
+              </Label>
+              <span className="font-mono text-xs text-muted-foreground">api.typesafe.ai</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Input
+                id="onboard-jev-key"
+                type="password"
+                value={keyText}
+                onChange={(e) => onKey(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && onCheck()}
+                placeholder={d.kept_key ? L("저장된 키", "Saved key") : "jev_…"}
+                disabled={busy}
+                autoFocus
+                className="font-mono"
+                data-testid="onboard-jev-key"
+              />
+              <Button variant="outline" disabled={busy || !keyText.trim()} onClick={onCheck} data-testid="onboard-jev-check">
+                {d.jev.state === "busy" && <ForwardedIconComponent name="Loader2" className="h-4 w-4 animate-spin" />}
+                {L("확인", "Check")}
+              </Button>
+            </div>
+            <JevBadges d={d} shown={shown} kept={d.kept_key} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label className="text-sm font-medium">{L("모델", "Model")}</Label>
+            <Select value={d.model} disabled={d.jev.models.length === 0} onValueChange={(m) => send({ do: "model", model: m })}>
+              <SelectTrigger className="font-mono" data-testid="onboard-jev-model">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(d.jev.models.length ? d.jev.models : [d.model]).map((m) => (
+                  <SelectItem key={m} value={m} className="font-mono">
+                    {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -190,7 +239,7 @@ export function StepMode({ mode, onMode }: { mode: Mode; onMode: (m: Mode) => vo
 }
 
 /** 4. The summary before 시작 (StepReview's): engine, mode, Jev's model, agents, Python. */
-export function StepReady({ d, mode, agents, needPython }: { d: OnboardData; mode: Mode; agents: OnboardAgent[]; needPython: boolean }) {
+export function StepReady({ d, mode, agents, needPython, jevUrl }: { d: OnboardData; mode: Mode; agents: OnboardAgent[]; needPython: boolean; jevUrl: string | null }) {
   return (
     <div className="flex flex-col gap-3" data-testid="onboard-ready">
       <div className="flex items-center gap-2">
@@ -201,7 +250,8 @@ export function StepReady({ d, mode, agents, needPython }: { d: OnboardData; mod
         <SummaryItem icon="Server" label={L("엔진", "Engine")} value={L("이 기기", "This device")} />
         <SummaryItem icon="Network" label={L("주소", "Address")} value={ENGINE} />
         <SummaryItem icon={MODE_ICON[mode]} label={L("동작", "Mode")} value={MODES.find((m) => m.value === mode)!.label} />
-        <SummaryItem icon="Sparkles" label="Jev" value={d.model} />
+        <SummaryItem icon="Sparkles" label="Jev" value={jevUrl ? L("로컬 Jev", "Local Jev") : d.model} />
+        {jevUrl && <SummaryItem icon="Link" label={L("Jev 주소", "Jev address")} value={jevUrl} />}
         <div className="flex items-center justify-between py-1.5">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <ForwardedIconComponent name="Bot" className="h-4 w-4" />

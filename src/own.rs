@@ -75,6 +75,10 @@ pub struct Config {
     pub jev: bool,
     /// What the engine does with its verdicts (`WITHHUMAN_MODE`).
     pub mode: Mode,
+    /// A Jev the person runs (`로컬 Jev`, `JEV_URL`), checked by `engine::local_jev_url`; none
+    /// asks Jev's own service with the keychain's key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jev_url: Option<String>,
 }
 
 /// What the engine does with its verdicts (withhuman-core's `EnforcementMode`): deny what it
@@ -114,6 +118,7 @@ impl Default for Config {
             model: DEFAULT_MODEL.into(),
             jev: true,
             mode: Mode::default(),
+            jev_url: None,
         }
     }
 }
@@ -302,10 +307,12 @@ fn exe_name(name: &str) -> String {
 }
 
 /// What `withhuman-local` is handed: its folder and secrets, what it does with its verdicts, and
-/// the Jev key and model when Calls go to Jev. Without a key the engine judges by its rules alone.
-/// The rest is its `personal` profile's.
+/// the Jev key and model when Calls go to Jev, and the address of a local Jev. Without a key the
+/// engine judges by its rules alone. The rest is its `personal` profile's. launchd starts the
+/// engine with none of a terminal's environment: the address comes from `config`.
 fn environment(
     jev_key: Option<&str>,
+    config: &Config,
     pg_password: &str,
     viewer: &str,
 ) -> Vec<(&'static str, String)> {
@@ -314,12 +321,16 @@ fn environment(
         ("WITHHUMAN_HOME", dir().display().to_string()),
         ("WITHHUMAN_PG_PASSWORD", pg_password.to_owned()),
         ("WITHHUMAN_VIEWER_PASSWORD", viewer.to_owned()),
-        ("WITHHUMAN_MODE", Config::load().mode.as_str().to_owned()),
+        ("WITHHUMAN_MODE", config.mode.as_str().to_owned()),
     ];
     if let Some(key) = jev_key {
         env.push(("JEV_API_KEY", key.to_owned()));
-        env.push(("JEV_MODEL", Config::load().model));
-        if let Ok(jev) = std::env::var("JEV_URL") {
+        env.push(("JEV_MODEL", config.model.clone()));
+        if let Some(jev) = config
+            .jev_url
+            .clone()
+            .or_else(|| std::env::var("JEV_URL").ok())
+        {
             env.push(("JEV_URL", jev));
         }
     }
@@ -327,15 +338,20 @@ fn environment(
 }
 
 /// The Jev key Calls are sent with: `JEV_API_KEY` (a run from a terminal), else the keychain's,
-/// and none while sending is off.
+/// and none while sending is off. A local Jev is never sent the keychain's key (it is Jev's own
+/// service's), only `engine::LOCAL_KEY`, which makes the engine ask it.
 pub fn jev_in_use() -> Option<String> {
-    if !Config::load().jev {
+    let config = Config::load();
+    if !config.jev {
         return None;
     }
-    std::env::var("JEV_API_KEY")
+    let from_terminal = std::env::var("JEV_API_KEY")
         .ok()
-        .filter(|k| !k.trim().is_empty())
-        .or_else(crate::settings::jev_key)
+        .filter(|k| !k.trim().is_empty());
+    if config.jev_url.is_some() {
+        return Some(from_terminal.unwrap_or_else(|| crate::engine::LOCAL_KEY.to_owned()));
+    }
+    from_terminal.or_else(crate::settings::jev_key)
 }
 
 /// `withhuman-viewer --engine`: becomes `withhuman-local` with the keychain's secrets, so
@@ -355,7 +371,12 @@ pub fn serve() -> i32 {
         let mut command = crate::hooks::command(program);
         command
             .env_remove("JEV_API_KEY")
-            .envs(environment(jev.as_deref(), &pg_password, &viewer))
+            .envs(environment(
+                jev.as_deref(),
+                &Config::load(),
+                &pg_password,
+                &viewer,
+            ))
             .stdin(Stdio::null());
         run(command)
     });
@@ -1238,7 +1259,7 @@ mod tests {
 
     #[test]
     fn the_engine_is_handed_its_secrets_and_nothing_of_its_profile() {
-        let env = environment(Some("key"), "pg", "v");
+        let env = environment(Some("key"), &Config::default(), "pg", "v");
         let get = |name: &str| {
             env.iter()
                 .find(|(k, _)| *k == name)
@@ -1263,8 +1284,38 @@ mod tests {
         assert_eq!(collector_url(), "http://127.0.0.1:47380");
         assert_eq!(store_url(), "postgres://127.0.0.1:47432/withhuman");
         // Without a key nothing of Jev's is handed: the engine judges by its rules.
-        let local = environment(None, "pg", "v");
+        let local = environment(None, &Config::default(), "pg", "v");
         assert!(!local.iter().any(|(k, _)| k.starts_with("JEV_")));
+    }
+
+    #[test]
+    fn a_local_jev_is_handed_its_address_from_the_config() {
+        let config = Config {
+            model: "jev-local-1".into(),
+            jev_url: Some("http://127.0.0.1:8000".into()),
+            ..Config::default()
+        };
+        let env = environment(Some(crate::engine::LOCAL_KEY), &config, "pg", "v");
+        let get = |name: &str| {
+            env.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("JEV_URL"), Some("http://127.0.0.1:8000"));
+        assert_eq!(get("JEV_API_KEY"), Some("local"));
+        assert_eq!(get("JEV_MODEL"), Some("jev-local-1"));
+        // Sending off: no key, so nothing of Jev's, the address included.
+        let off = environment(None, &config, "pg", "v");
+        assert!(!off.iter().any(|(k, _)| k.starts_with("JEV_")));
+    }
+
+    #[test]
+    fn an_old_config_reads_as_jevs_own_service() {
+        let config: Config =
+            serde_json::from_str(r#"{"model":"jev-1.14.0","jev":true,"mode":"shadow"}"#).unwrap();
+        assert_eq!(config.jev_url, None);
+        let text = serde_json::to_string(&config).unwrap();
+        assert!(!text.contains("jev_url"));
     }
 
     #[cfg(target_os = "macos")]

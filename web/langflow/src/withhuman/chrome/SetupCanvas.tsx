@@ -17,8 +17,10 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs-button";
 import { useCustomNavigate } from "@/customization/hooks/use-custom-navigate";
 import { type EngineData, type HookAgent, type HooksData, send, useWithHuman } from "../bridge";
+import { type JevSource, localJevOk } from "../onboard/data";
 import { AGENT_ICON } from "./agent-icon";
 import { stalled, TrustButton, TrustChip, waiting } from "./codex-trust";
 import { type Mode, MODES, modeOf } from "./mode";
@@ -60,7 +62,7 @@ function picture(h: HooksData, g: EngineData) {
       );
     }),
     node("engine", L("이 기기 엔진", "This Mac's engine"), "ShieldCheck", 2 * X, mid, [{ k: L("동작", "Mode"), v: mode.label }, { k: L("판정", "Verdict"), v: g.jev ? "Jev" : L("이 기기 규칙", "This device's rules") }], L("이벤트", "Events"), L("질문", "Asks"), all ? undefined : { label: `${g.parts.length - up}곳 멈춤`, tone: "deny" }),
-    node("jev", "Jev", "Sparkles", 3 * X, mid, [{ k: L("모델", "Model"), v: g.model }, { k: L("키", "Key"), v: g.has_key ? L("저장됨", "Saved") : L("없음", "None") }], L("질문", "Asks"), null, !g.jev ? { label: L("꺼짐", "Off"), tone: "caution" } : !g.has_key ? { label: L("키 없음", "No key"), tone: "review" } : undefined),
+    node("jev", "Jev", "Sparkles", 3 * X, mid, [{ k: L("모델", "Model"), v: g.model }, g.jev_url ? { k: L("주소", "Address"), v: g.jev_url.replace(/^https?:\/\//, "") } : { k: L("키", "Key"), v: g.has_key ? L("저장됨", "Saved") : L("없음", "None") }], L("질문", "Asks"), null, !g.jev ? { label: L("꺼짐", "Off"), tone: "caution" } : !g.has_key ? { label: L("키 없음", "No key"), tone: "review" } : undefined),
   ];
   const edges: Edge[] = [
     ...agents.flatMap((a) => [wire("mac", `agent:${a.kind}`, count(a.kind) > 0), wire(`agent:${a.kind}`, "engine", runs(a.kind) && all)]),
@@ -211,26 +213,55 @@ function JevPanel({ g }: { g: EngineData }) {
   const [jev, setJev] = useState(g.jev);
   const [key, setKey] = useState("");
   const [model, setModel] = useState(g.model);
+  const [source, setSource] = useState<JevSource>(g.jev_url ? "local" : "api");
+  const [url, setUrl] = useState(g.jev_url ?? "");
   useEffect(() => setJev(g.jev), [g.jev]);
   useEffect(() => setModel(g.model), [g.model]);
+  useEffect(() => {
+    setSource(g.jev_url ? "local" : "api");
+    setUrl(g.jev_url ?? "");
+  }, [g.jev_url]);
   const busy = g.status.state === "busy";
-  const changed = jev !== g.jev || key.trim() !== "" || model !== g.model;
+  const local = source === "local";
+  const urlBad = url.trim() !== "" && !localJevOk(url);
+  const changed = jev !== g.jev || key.trim() !== "" || model !== g.model || (local ? url.trim() : "") !== (g.jev_url ?? "");
+  const blocked = jev && (local ? !localJevOk(url) : !(g.has_key && !g.jev_url) && !key.trim());
   const models = g.models.includes(model) ? g.models : [...g.models, model];
   return (
     <>
       <Head icon="Sparkles" name="Jev" chip={<Switch checked={jev} onCheckedChange={setJev} disabled={busy} aria-label="Jev" />} />
       <Separator />
-      <Part label={L("API 키", "API key")} right={g.has_key && <Badge variant="successStatic" size="tag">{L("저장됨", "Saved")}</Badge>}>
-        <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={g.has_key ? "••••••••" : "jev_…"} disabled={busy || !jev} />
+      <Part label={L("연결", "Connection")}>
+        <Tabs value={source} onValueChange={(v) => setSource(v as JevSource)}>
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="api" disabled={busy || !jev} className="text-xs">Jev API</TabsTrigger>
+            <TabsTrigger value="local" disabled={busy || !jev} className="text-xs" data-testid="settings-jev-local">{L("로컬 Jev", "Local Jev")}</TabsTrigger>
+          </TabsList>
+        </Tabs>
       </Part>
       <Separator />
-      <Part label={L("모델", "Model")}>
-        <Select value={model} onValueChange={setModel} disabled={busy || !jev}>
-          <SelectTrigger aria-label={L("모델", "Model")}><SelectValue /></SelectTrigger>
-          <SelectContent>{models.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
-        </Select>
-      </Part>
-      <Separator />
+      {local ? (
+        <>
+          <Part label={L("주소", "Address")}>
+            <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://127.0.0.1:8000" disabled={busy || !jev} aria-invalid={urlBad} className={urlBad ? "border-destructive font-mono" : "font-mono"} data-testid="settings-jev-url" />
+          </Part>
+          <Separator />
+        </>
+      ) : (
+        <>
+          <Part label={L("API 키", "API key")} right={g.has_key && !g.jev_url && <Badge variant="successStatic" size="tag">{L("저장됨", "Saved")}</Badge>}>
+            <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={g.has_key && !g.jev_url ? "••••••••" : "jev_…"} disabled={busy || !jev} />
+          </Part>
+          <Separator />
+          <Part label={L("모델", "Model")}>
+            <Select value={model} onValueChange={setModel} disabled={busy || !jev}>
+              <SelectTrigger aria-label={L("모델", "Model")}><SelectValue /></SelectTrigger>
+              <SelectContent>{models.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+            </Select>
+          </Part>
+          <Separator />
+        </>
+      )}
       <Part label={L("보내는 것", "What is sent")} right={<span className="text-xs text-muted-foreground">{L("비밀값 가림", "Secrets masked")}</span>}>
         <div className="flex flex-wrap gap-1.5">
           {[L("요청 프롬프트", "Request prompt"), L("의도", "Intent"), L("호출 내용", "Call contents"), L("도구 결과 문단", "Tool result paragraphs"), L("파일 변경 줄", "Changed file lines"), L("실행할 코드", "Code to run")].map((x) => <Badge key={x} variant="secondaryStatic" size="tag">{x}</Badge>)}
@@ -238,7 +269,8 @@ function JevPanel({ g }: { g: EngineData }) {
       </Part>
       {changed && (
         <div className="mt-auto border-t p-3">
-          <Button className="w-full" loading={busy} disabled={jev && !g.has_key && !key.trim()} onClick={() => engine({ do: "apply", jev, key: key.trim(), model, mode: g.mode })}>{L("적용 · 다시 시작", "Apply · restart")}</Button>
+          {g.status.state === "err" && g.status.text && <div className="mb-2 truncate text-xs text-destructive" title={g.status.text}>{g.status.text}</div>}
+          <Button className="w-full" loading={busy} disabled={blocked} onClick={() => engine({ do: "apply", jev, key: local ? "" : key.trim(), url: local ? url.trim() : "", model, mode: g.mode })}>{L("적용 · 다시 시작", "Apply · restart")}</Button>
         </div>
       )}
     </>
