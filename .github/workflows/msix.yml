@@ -1,0 +1,135 @@
+name: MSIX
+
+# The personal app as an MSIX package for the Microsoft Store (scripts/package-msix.ps1), built as
+# the release builds the Windows app (the viewer, and the engine from withhuman-core at engine.ref
+# with PostgreSQL inside), left unsigned as a workflow artifact: the Store signs what it is sent.
+# Then installed on a fresh Windows machine, signed there for a test publisher, and checked to
+# work: the engine and its PostgreSQL start, Claude Code's hooks are written to the real home,
+# and a hook from outside the package gets the engine's decision.
+#
+# The package's identity is Partner Center's: the run's inputs, else the repository variables
+# MSIX_IDENTITY_NAME, MSIX_PUBLISHER and MSIX_PUBLISHER_DISPLAY_NAME, else test values.
+on:
+  workflow_dispatch:
+    inputs:
+      identity_name:
+        description: "Package/Identity/Name (Partner Center, Product identity)"
+        required: false
+      publisher:
+        description: "Package/Identity/Publisher, CN=... (Partner Center, Product identity)"
+        required: false
+      publisher_display_name:
+        description: "Package/Properties/PublisherDisplayName (Partner Center, Product identity)"
+        required: false
+  push:
+    branches:
+      - feat/msix
+
+permissions:
+  contents: read
+
+concurrency:
+  group: msix-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MSIX_IDENTITY_NAME: ${{ inputs.identity_name || vars.MSIX_IDENTITY_NAME || 'BobWithHuman.WithHumanTest' }}
+  MSIX_PUBLISHER: ${{ inputs.publisher || vars.MSIX_PUBLISHER || 'CN=WithHuman Test' }}
+  MSIX_PUBLISHER_DISPLAY_NAME: ${{ inputs.publisher_display_name || vars.MSIX_PUBLISHER_DISPLAY_NAME || 'BobWithHuman' }}
+
+jobs:
+  package:
+    name: Build the MSIX
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: msix
+          cache-on-failure: true
+          workspaces: |
+            .
+            target/withhuman-core
+
+      # As scripts/package-windows.sh builds them for the installer.
+      - name: Build the engine
+        run: |
+          core=$(scripts/engine-checkout.sh)
+          POSTGRESQL_VERSION="=16.16.0" cargo build --release --locked --manifest-path "$core/Cargo.toml" \
+            -p withhuman-local --features bundled
+          mkdir -p target/release
+          cp "$core/target/release/withhuman-local.exe" target/release/
+
+      - name: Build the app
+        run: cargo build --release --locked
+
+      - name: Package the MSIX
+        shell: pwsh
+        run: |
+          $out = ./scripts/package-msix.ps1
+          $msix = ($out | Select-String '^MSIX=(.*)$').Matches[0].Groups[1].Value
+          "MSIX=$msix" >> $env:GITHUB_ENV
+
+      - name: Upload the MSIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: withhuman-msix-unsigned
+          path: dist/*.msix
+          retention-days: 14
+
+  install-test:
+    name: Install and run the MSIX
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Its own WebSocket, for the test's DevTools client.
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download the MSIX
+        uses: actions/download-artifact@v4
+        with:
+          name: withhuman-msix-unsigned
+          path: dist
+
+      - name: Install, run and remove it
+        shell: pwsh
+        run: |
+          $msix = (Get-ChildItem dist/*.msix | Select-Object -First 1).FullName
+          ./packaging/msix/test/install-test.ps1 -Msix $msix -IdentityName $env:MSIX_IDENTITY_NAME `
+            -Publisher $env:MSIX_PUBLISHER -Out msix-test
+
+      - name: Gather what the app left
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force msix-test | Out-Null
+          Get-ChildItem "$env:LOCALAPPDATA\Packages" -Directory -Filter "$env:MSIX_IDENTITY_NAME*" -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ChildItem $_.FullName -Recurse -Include *.log -ErrorAction SilentlyContinue } |
+            ForEach-Object { Copy-Item $_.FullName (Join-Path msix-test ("left-" + $_.Name)) -ErrorAction SilentlyContinue }
+          Get-AppxPackage -Name $env:MSIX_IDENTITY_NAME | Format-List | Out-String | Set-Content msix-test/package-left.txt
+          Get-ChildItem msix-test | Format-Table Name, Length
+
+      - name: Upload the test's screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: withhuman-msix-test
+          path: msix-test
+          retention-days: 14

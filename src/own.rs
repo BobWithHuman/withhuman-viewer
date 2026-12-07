@@ -46,8 +46,14 @@ pub fn store_url() -> String {
     format!("postgres://127.0.0.1:{PG_PORT}/{DATABASE}")
 }
 
-/// The engine's folder: PostgreSQL, its data, the logs and `engine.json`.
+/// The engine's folder: PostgreSQL, its data, the logs and `engine.json`. In the Store's package
+/// the AppData its processes see is a view, which Windows' loader does not take: PostgreSQL's
+/// programs unpacked there would not find the libraries beside them. There it is named by the
+/// real path that view keeps it at (the same files), which Explorer opens too.
 pub fn dir() -> PathBuf {
+    if let Some(store) = crate::updater::store_data() {
+        return store.join("Roaming").join("WithHuman").join("engine");
+    }
     dirs::data_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("WithHuman")

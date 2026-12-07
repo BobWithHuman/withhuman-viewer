@@ -146,7 +146,12 @@ pub fn menus() -> Vec<Group> {
     } else {
         Group {
             title: t("파일", "File"),
-            entries: vec![settings, updates, Separator, b(Quit, t("종료", "Exit"))],
+            // The Microsoft Store's package has no 업데이트 확인: the Store updates it.
+            entries: [settings]
+                .into_iter()
+                .chain((!crate::updater::from_store()).then_some(updates))
+                .chain([Separator, b(Quit, t("종료", "Exit"))])
+                .collect(),
         }
     };
     let search = Item(
@@ -422,5 +427,17 @@ mod tests {
             assert!(edit);
             assert!(holders[0] == "편집" || holders[0] == "Edit");
         }
+    }
+
+    #[test]
+    fn updates_are_checked_from_the_menu_outside_the_store() {
+        // A test is no Store package: the line is there, in the first menu.
+        assert!(!crate::updater::from_store());
+        assert!(
+            menus()[0]
+                .entries
+                .iter()
+                .any(|e| matches!(e, Entry::Item(id, _, None) if *id == CHECK_UPDATES))
+        );
     }
 }
