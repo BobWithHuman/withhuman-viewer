@@ -58,6 +58,10 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--engine") {
         std::process::exit(own::serve());
     }
+    #[cfg(not(feature = "admin"))]
+    if std::env::args().nth(1).as_deref() == Some(own::WARM_JEV) {
+        std::process::exit(own::warm_jev());
+    }
     api::set_launch(std::env::args().skip(1));
     // The language picked, else the system's. The security team's app is in Korean alone.
     let picked = prefs::Prefs::load().lang;

@@ -208,6 +208,48 @@ fn local_answer(status: u16) -> Result<(), String> {
 /// key, and a local Jev is given this one.
 pub const LOCAL_KEY: &str = "local";
 
+/// Has a local Jev load `model` by asking it one question, so the engine's first Call does not
+/// wait for the load (seconds to half a minute for a model of a few GB, past the engine's 10 s).
+/// A server not up yet (a login, a restart) is asked again until `patience` has gone by.
+#[cfg_attr(feature = "admin", allow(dead_code))]
+pub async fn warm_local_jev(
+    client: &reqwest::Client,
+    address: &str,
+    model: &str,
+    patience: std::time::Duration,
+) -> Result<std::time::Duration, String> {
+    let base = local_jev_url(address)?;
+    let url = format!("{base}/v1/systemone");
+    let body = json!({
+        "model": model,
+        "state": {"action": "ls"},
+        "questions": {"warm": {
+            "type": "noul",
+            "instructions": "Does `action` only read?",
+            "criteria": {"true": "It only reads.", "false": "It changes something."},
+        }},
+    });
+    let began = std::time::Instant::now();
+    loop {
+        let asked = std::time::Instant::now();
+        let response = client
+            .post(&url)
+            .bearer_auth(LOCAL_KEY)
+            .json(&body)
+            .timeout(std::time::Duration::from_secs(180))
+            .send()
+            .await;
+        match response {
+            Ok(r) if r.status().is_success() => return Ok(asked.elapsed()),
+            Ok(r) => return Err(format!("로컬 Jev({base}) HTTP {}", r.status().as_u16())),
+            Err(e) if began.elapsed() >= patience => {
+                return Err(format!("로컬 Jev({base})에 닿지 못했습니다. ({e})"));
+            }
+            Err(_) => tokio::time::sleep(std::time::Duration::from_secs(5)).await,
+        }
+    }
+}
+
 /// The models Jev serves the key (`GET /v1/models`), by name.
 #[cfg_attr(feature = "admin", allow(dead_code))]
 pub async fn jev_models(client: &reqwest::Client, key: &str) -> Result<Vec<String>, String> {
