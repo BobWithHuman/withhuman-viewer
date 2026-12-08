@@ -398,6 +398,17 @@ pub fn serve() -> i32 {
         eprintln!("withhuman engine: {why}");
     }
     let jev = jev_in_use();
+    // A local Jev loads its model on the first question: a process of its own asks it one now,
+    // as this one becomes the engine, so the first Call after a login or a restart is decided.
+    if jev.is_some()
+        && Config::load().jev_url.is_some()
+        && let Ok(exe) = std::env::current_exe()
+    {
+        let _ = crate::hooks::command(exe)
+            .arg(WARM_JEV)
+            .stdin(Stdio::null())
+            .spawn();
+    }
     // The engine's own `withhuman-local` reads JEV_API_KEY: one left in this environment while
     // sending is off must not reach it.
     let started = passwords().and_then(|(pg_password, viewer)| {
@@ -421,6 +432,45 @@ pub fn serve() -> i32 {
         Ok(code) => code,
         Err(why) => {
             eprintln!("withhuman engine: {why}");
+            1
+        }
+    }
+}
+
+/// The argument `serve` starts the app's binary with to have a local Jev load its model.
+pub const WARM_JEV: &str = "--warm-jev";
+
+/// `withhuman-viewer --warm-jev`: asks the local Jev of `engine.json` one question with its
+/// model, waiting up to two minutes for the server to come up. Exits 0 once it answered.
+pub fn warm_jev() -> i32 {
+    let config = Config::load();
+    let Some(address) = config.jev_url.clone().filter(|_| config.jev) else {
+        return 0;
+    };
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return 1;
+    };
+    let client = reqwest::Client::new();
+    let warmed = runtime.block_on(crate::engine::warm_local_jev(
+        &client,
+        &address,
+        &config.model,
+        std::time::Duration::from_secs(120),
+    ));
+    match warmed {
+        Ok(took) => {
+            eprintln!(
+                "withhuman engine: local Jev loaded {} in {} ms",
+                config.model,
+                took.as_millis()
+            );
+            0
+        }
+        Err(why) => {
+            eprintln!("withhuman engine: local Jev not loaded: {why}");
             1
         }
     }
