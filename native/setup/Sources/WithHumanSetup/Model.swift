@@ -73,8 +73,6 @@ final class Setup {
     var jevText: String?
     var models: [String] = []
     var model = "jev-1.14.0"
-    /// The service the key was found to be for (src/engine.rs `Service`): "jev" or "jevstyle".
-    var service = "jev"
 
     var agents: [Agent] = []
     var picked: Set<String> = []
@@ -232,7 +230,6 @@ final class Setup {
         jev = j
         jevText = jt
         models = (v["jev"] as? [String: Any])?["models"] as? [String] ?? []
-        service = (v["jev"] as? [String: Any])?["service"] as? String ?? "jev"
         if let m = v["model"] as? String { model = m }
         if let p = v["parts"] as? [[String: Any]] { parts = p.map { ($0["name"] as? String ?? "", $0["up"] as? Bool ?? false) } }
         (run, runText) = status(v["run"])

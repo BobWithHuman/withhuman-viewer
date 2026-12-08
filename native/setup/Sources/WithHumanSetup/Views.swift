@@ -156,11 +156,7 @@ struct JevStep: View {
                 if s.source == .api {
                     HStack(spacing: 4) {
                         Text(T("키 발급:", "Get a key:"))
-                        if s.service == "jevstyle" {
-                            Link("api.jevstyle.com", destination: URL(string: "https://api.jevstyle.com")!)
-                        } else {
-                            Link("api.typesafe.ai", destination: URL(string: "https://api.typesafe.ai")!)
-                        }
+                        Link("api.typesafe.ai", destination: URL(string: "https://api.typesafe.ai")!)
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)

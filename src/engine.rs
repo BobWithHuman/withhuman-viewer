@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 /// Where the engine asks Jev, as withhuman-core's decision service does (`JEV_URL`).
@@ -44,37 +43,11 @@ pub fn local_jev_url(text: &str) -> Result<String, String> {
     }
 }
 
-/// Where JevStyle answers (withhuman-core's `JevPreset::JEVSTYLE`).
-const JEVSTYLE_URL: &str = "https://api.jevstyle.com";
-/// The model JevStyle answers with (the same preset's): shown, never sent to the engine.
-pub const JEVSTYLE_MODEL: &str = "jev-style-2b-decision-v4";
 /// The model the key is checked with at Jev (the engine's default, `own::DEFAULT_MODEL`).
 const JEV_MODEL: &str = "jev-1.14.0";
 
-/// The service a Jev API key belongs to: Jev's own (`api.typesafe.ai`), or JevStyle
-/// (`api.jevstyle.com`), whose preset withhuman-core applies (`DECISION_PROVIDER=jevstyle`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Service {
-    #[default]
-    Jev,
-    JevStyle,
-}
-
-#[cfg_attr(feature = "admin", allow(dead_code))]
-impl Service {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Service::Jev => "jev",
-            Service::JevStyle => "jevstyle",
-        }
-    }
-}
-
-/// Whether Jev takes the key, and whose it is. A request with no questions costs nothing: Jev
-/// answers 401 for a key it does not know and 422 (no questions) for one it does, the key being
-/// checked first. A key Jev refuses is asked of JevStyle the same way: the one that takes it is
-/// the key's service.
+/// Whether Jev takes the key. A request with no questions costs nothing: Jev answers 401 for a
+/// key it does not know and 422 (no questions) for one it does, the key being checked first.
 ///
 /// With `local`, the address of a Jev the person runs, the same request goes there with the
 /// placeholder key the engine sends it (`own::LOCAL_KEY`): it answers is enough, unless it
@@ -83,29 +56,20 @@ pub async fn check_jev(
     client: &reqwest::Client,
     key: &str,
     local: Option<&str>,
-) -> Result<Service, String> {
+) -> Result<(), String> {
     if let Some(local) = local {
-        return check_local_jev(client, local).await.map(|()| Service::Jev);
+        return check_local_jev(client, local).await;
     }
-    check_key(client, key, &jev_url(), JEVSTYLE_URL).await
+    check_key(client, key, &jev_url()).await
 }
 
-/// `check_jev` for a key, Jev at `jev` and JevStyle at `jevstyle`.
-async fn check_key(
-    client: &reqwest::Client,
-    key: &str,
-    jev: &str,
-    jevstyle: &str,
-) -> Result<Service, String> {
+/// `check_jev` for a key, Jev at `jev`.
+async fn check_key(client: &reqwest::Client, key: &str, jev: &str) -> Result<(), String> {
     let key = key.trim();
     if key.is_empty() {
         return Err("Jev API 키를 넣어 주세요.".into());
     }
-    match ask_key(client, key, jev, JEV_MODEL).await? {
-        401 | 403 => {}
-        status => return key_answer(status).map(|()| Service::Jev),
-    }
-    key_answer(ask_key(client, key, jevstyle, JEVSTYLE_MODEL).await?).map(|()| Service::JevStyle)
+    key_answer(ask_key(client, key, jev, JEV_MODEL).await?)
 }
 
 /// The empty request to the service at `base`, answered with its status.
@@ -544,22 +508,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_key_jev_refuses_is_asked_of_jevstyle() {
+    async fn a_key_is_asked_of_jev() {
         let client = reqwest::Client::new();
-        let refuses = answering("401 Unauthorized");
         let takes = answering("422 Unprocessable Entity");
-        assert_eq!(
-            check_key(&client, "k", &takes, &refuses).await,
-            Ok(Service::Jev)
+        assert_eq!(check_key(&client, "k", &takes).await, Ok(()));
+        assert!(
+            check_key(&client, "k", &answering("401 Unauthorized"))
+                .await
+                .is_err()
         );
-        assert_eq!(
-            check_key(&client, "k", &refuses, &takes).await,
-            Ok(Service::JevStyle)
+        assert!(
+            check_key(&client, "k", &answering("500 Internal Server Error"))
+                .await
+                .is_err()
         );
-        assert!(check_key(&client, "k", &refuses, &refuses).await.is_err());
-        // Jev down is not a refusal: JevStyle is not asked.
-        let broken = answering("500 Internal Server Error");
-        assert!(check_key(&client, "k", &broken, &takes).await.is_err());
-        assert!(check_key(&client, " ", &takes, &takes).await.is_err());
+        assert!(check_key(&client, " ", &takes).await.is_err());
     }
 }
