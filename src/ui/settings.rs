@@ -68,7 +68,7 @@ pub(super) fn OwnSheet(#[props(default)] inline: bool) -> Element {
                     }
                     models.set(found);
                 } else if crate::settings::jev_key().is_some() {
-                    let mut found = backend.jev_models(crate::own::Service::Jev).await;
+                    let mut found = backend.jev_models().await;
                     let model = config.model;
                     if !found.contains(&model) {
                         found.push(model);
@@ -96,14 +96,8 @@ pub(super) fn OwnSheet(#[props(default)] inline: bool) -> Element {
             "jev": config.jev && (has_key || local),
             // A local Jev's address; none: Jev's own service, with the key.
             "jev_url": config.jev_url,
-            // JevStyle's key: its model alone, no Jev model to pick.
-            "models": if config.jevstyle() {
-                vec![crate::own::JEVSTYLE_MODEL.to_owned()]
-            } else {
-                models()
-            },
-            "model": config.shown_model(),
-            "service": config.service.as_str(),
+            "models": models(),
+            "model": config.model,
             "mode": config.mode.as_str(),
             "status": {"state": state_name, "text": text},
         })
@@ -162,20 +156,15 @@ pub(super) fn OwnSheet(#[props(default)] inline: bool) -> Element {
                             status.set(Status::Err("Jev API 키".into()));
                             return;
                         }
-                        let mut service = None;
-                        if on && !k.is_empty() && url.is_empty() {
-                            match backend.check_jev(&k, None).await {
-                                Ok(found) => service = Some(found),
-                                Err(e) => {
-                                    status.set(Status::Err(e));
-                                    return;
-                                }
-                            }
-                        }
-                        match backend
-                            .start_own(&k, &model, on, mode, Some(&url), service)
-                            .await
+                        if on
+                            && !k.is_empty()
+                            && url.is_empty()
+                            && let Err(e) = backend.check_jev(&k, None).await
                         {
+                            status.set(Status::Err(e));
+                            return;
+                        }
+                        match backend.start_own(&k, &model, on, mode, Some(&url)).await {
                             Ok(change) => match backend.finish_own(change) {
                                 Ok(next) => {
                                     state.public.set(next);

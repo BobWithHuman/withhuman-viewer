@@ -773,23 +773,16 @@ impl Backend {
         !self.settings.lock().expect("settings lock").jev_saved
     }
 
-    /// Asks Jev, then JevStyle, whether it takes the key, and gives the one that does; or, given
-    /// `local`, whether the Jev at that address answers.
-    pub async fn check_jev(
-        &self,
-        key: &str,
-        local: Option<&str>,
-    ) -> Result<crate::engine::Service, String> {
+    /// Asks Jev whether it takes the key; or, given `local`, whether the Jev at that address
+    /// answers.
+    pub async fn check_jev(&self, key: &str, local: Option<&str>) -> Result<(), String> {
         crate::engine::check_jev(&self.client, key, local).await
     }
 
     /// The Jev models the app offers: only the engine's own default for now (more are added
-    /// here when the app supports them), whatever else Jev serves the key. JevStyle has its own.
+    /// here when the app supports them), whatever else Jev serves the key.
     #[cfg(not(feature = "admin"))]
-    pub async fn jev_models(&self, service: crate::own::Service) -> Vec<String> {
-        if service == crate::own::Service::JevStyle {
-            return vec![crate::own::JEVSTYLE_MODEL.to_owned()];
-        }
+    pub async fn jev_models(&self) -> Vec<String> {
         crate::own::OFFERED_MODELS
             .iter()
             .map(|m| (*m).to_owned())
@@ -826,8 +819,7 @@ impl Backend {
     }
 
     /// Starts the personal app's own engine, with the Jev key (kept when given; none keeps the
-    /// one kept before, or none at all) and model, the key's `service` (none: the one kept
-    /// before), sending Calls to Jev or not (`jev`), to a
+    /// one kept before, or none at all) and model, sending Calls to Jev or not (`jev`), to a
     /// Jev the person runs at `jev_url` (checked here) or Jev's own service, then waits for
     /// every part to answer. Gives the connection the record is read with: the
     /// engine's store, with the viewer's read-only login.
@@ -839,7 +831,6 @@ impl Backend {
         jev: bool,
         mode: crate::own::Mode,
         jev_url: Option<&str>,
-        service: Option<crate::own::Service>,
     ) -> Result<Change, String> {
         let jev_url = jev_url
             .filter(|u| !u.trim().is_empty())
@@ -848,19 +839,11 @@ impl Backend {
         if jev_url.is_none() && !key.trim().is_empty() {
             crate::settings::save_jev_key(key)?;
         }
-        let kept = crate::own::Config::load();
-        // JevStyle's model is only shown: the Jev model asked stays a Jev one.
-        let model = if model == crate::own::JEVSTYLE_MODEL {
-            kept.model.clone()
-        } else {
-            model.to_owned()
-        };
         crate::own::Config {
-            model,
+            model: model.to_owned(),
             jev,
             mode,
             jev_url,
-            service: service.unwrap_or(kept.service),
         }
         .save()?;
         let (_, viewer) = crate::own::passwords()?;
