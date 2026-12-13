@@ -505,6 +505,14 @@ export function RecordPanel() {
     else if (st.picked && !byId.has(st.picked)) st.start(data);
     else if (st.node && !conv?.stepsOf.has(st.node)) st.back();
   }, [data, byId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The page around the record names a new Call to show (the site's demo, as a call is refused): opened.
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    const f = data?.focus ?? null;
+    if (f === followed.current) return;
+    followed.current = f;
+    if (f && byId.has(f) && st.session === data?.session.id && st.picked !== f) st.pickStep(f);
+  }, [data, byId, st.session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const picked = data && st.view === "step" && st.picked ? byId.get(st.picked) : undefined;
   const way = useMemo(() => (data && picked ? wayBack(data, picked.id) : { ids: [], hops: [] }), [data, picked]);
