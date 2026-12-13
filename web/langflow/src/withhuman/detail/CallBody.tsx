@@ -143,7 +143,11 @@ function actEn(s: Step, before: Step[]): ActEn {
     return { verb: again ? "publish a new version of" : "publish", past: again ? "published a new version of" : "published", obj: obj ? `the page ${obj}` : "a page" };
   }
   if (/delete|remove/.test(n)) return { verb: "delete", past: "deleted", obj };
-  if (/send|post|message/.test(n)) return { verb: "send", past: "sent", obj };
+  if (/send|post|message/.test(n)) {
+    // A message by where it goes when the Call names no thing (`#ext-partner-acme`, an address).
+    const to = str(a.channel) ?? str(a.to) ?? str(a.recipient);
+    return { verb: "send", past: "sent", obj: obj || (to ? `a message to \`${to}\`` : "") };
+  }
   if (s.type === "WebSearch" || /search/.test(n)) return { verb: "search for", past: "searched for", obj };
   if (s.type === "Read") return { verb: "read", past: "read", obj: fileName };
   if (s.type === "Write") return { verb: "create", past: "created", obj: fileName };
