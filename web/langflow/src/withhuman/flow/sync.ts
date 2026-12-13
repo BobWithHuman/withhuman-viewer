@@ -12,7 +12,7 @@ import { queryClient } from "@/contexts";
 import useFlowStore from "@/stores/flowStore";
 import useFlowsManagerStore from "@/stores/flowsManagerStore";
 import { processFlows } from "@/utils/reactflowUtils";
-import { current, embedded, follow, subscribe } from "../bridge";
+import { current, embedded, follow, onFrame, subscribe } from "../bridge";
 import { useRecordPanel } from "../detail/store";
 import { router } from "../router";
 import { openFlow, sessions, settle, wasAsked } from "./sessions";
@@ -47,6 +47,16 @@ function applyInPlace() {
   if (embedded) window.setTimeout(() => useFlowStore.getState().requestFitView(), 0);
   else if (follow) window.setTimeout(() => ease(conv.flow.id), 80);
 }
+
+// The site's demo page walking through the record: the steps it names brought close, or the whole session back.
+onFrame((steps) => {
+  const id = useFlowsManagerStore.getState().currentFlowId;
+  if (!id) return;
+  if (!steps?.length) return ease(id);
+  const rf = useFlowStore.getState().reactFlowInstance;
+  const nodes = (rf?.getNodes() ?? []).filter((n) => steps.some((s) => n.id.endsWith(`-Tstep_${s}`)));
+  if (rf && nodes.length) void rf.fitView({ nodes: nodes.map((n) => ({ id: n.id })), maxZoom: 1.25, minZoom: 0.6, padding: 0.25, duration: 500 });
+});
 
 /** The site's demo page: the whole session eased into view once every node is measured. */
 function ease(flowId: string, tries = 40) {

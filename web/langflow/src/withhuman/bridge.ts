@@ -65,7 +65,7 @@ type State = { record: RecordData | null; views: Views };
 
 declare global {
   interface Window {
-    WHRecord: { render: (d: RecordData) => void; view: (page: string, d: unknown) => void };
+    WHRecord: { render: (d: RecordData) => void; view: (page: string, d: unknown) => void; frame?: (steps: string[] | null) => void };
   }
 }
 
@@ -136,9 +136,13 @@ const set = (next: State) => {
 // The tour ended or was skipped: the trial session goes from the lists at once.
 useTour.subscribe(() => set(raw));
 
+/** The canvas brought to some steps, or back to the whole session (the site's demo page walks through it). */
+let framer: ((steps: string[] | null) => void) | null = null;
+export const onFrame = (f: (steps: string[] | null) => void) => { framer = f; };
 window.WHRecord = {
   render: (d) => set({ ...raw, record: d }),
   view: (page, d) => set({ ...raw, views: { ...raw.views, [page]: d } }),
+  frame: (steps) => framer?.(steps),
 };
 
 /** The latest of what the app handed, outside React (the mock backend reads it). */
