@@ -609,6 +609,53 @@ jobs:
           path: dist/latest-personal.json
           retention-days: 14
 
+      # The software bill of materials: the app's own Rust and web dependencies and the engine's,
+      # from the withhuman-core version engine.ref names, which the packages were built from.
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          path: source
+
+      - name: Check out the engine the app was built from
+        working-directory: source
+        run: scripts/engine-checkout.sh
+
+      - name: Write the SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: source
+          format: spdx-json
+          output-file: dist/WithHuman-Personal-SBOM.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Attest the SBOM
+        uses: actions/attest-sbom@v2
+        with:
+          subject-path: |
+            dist/WithHuman-Personal-AppleSilicon.dmg
+            dist/WithHuman-Personal-Windows.exe
+            dist/WithHuman-Personal-Linux-x86_64.AppImage
+            dist/WithHuman-Personal-Linux-aarch64.AppImage
+          sbom-path: dist/WithHuman-Personal-SBOM.spdx.json
+
+      # Each package's build provenance is attested where it was built; a copy beside it in the
+      # release lets anyone check it without GitHub's API (gh attestation verify --bundle).
+      - name: Put each package's provenance beside it
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          for file in WithHuman-Personal-AppleSilicon.dmg WithHuman-Personal-Windows.exe \
+                      WithHuman-Personal-Linux-x86_64.AppImage WithHuman-Personal-Linux-aarch64.AppImage; do
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            gh attestation download "$file" --repo "$REPOSITORY" \
+              --predicate-type https://slsa.dev/provenance/v1
+            mv ./*"$digest".jsonl "$file.intoto.jsonl"
+          done
+          ls -la ./*.intoto.jsonl
+
       - name: Put it and the Windows and Linux packages in the draft release
         if: startsWith(github.ref, 'refs/tags/')
         working-directory: dist
@@ -617,4 +664,5 @@ jobs:
         run: |
           gh release upload "$GITHUB_REF_NAME" --clobber --repo "${{ github.repository }}" \
             latest-personal.json WithHuman-Personal-Windows.exe \
-            WithHuman-Personal-Linux-x86_64.AppImage WithHuman-Personal-Linux-aarch64.AppImage
+            WithHuman-Personal-Linux-x86_64.AppImage WithHuman-Personal-Linux-aarch64.AppImage \
+            WithHuman-Personal-SBOM.spdx.json ./*.intoto.jsonl
