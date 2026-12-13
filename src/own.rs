@@ -306,15 +306,17 @@ fn exe_name(name: &str) -> String {
     }
 }
 
-/// What `withhuman-local` is handed: its folder and secrets, what it does with its verdicts, and
-/// the Jev key and model when Calls go to Jev, and the address of a local Jev. Without a key the
-/// engine judges by its rules alone. The rest is its `personal` profile's. launchd starts the
-/// engine with none of a terminal's environment: the address comes from `config`.
+/// What `withhuman-local` is handed: its folder and secrets, what it does with its verdicts, the
+/// language it writes to people in (the app's), and the Jev key and model when Calls go to Jev,
+/// and the address of a local Jev. Without a key the engine judges by its rules alone. The rest
+/// is its `personal` profile's. launchd starts the engine with none of a terminal's environment:
+/// the address comes from `config`.
 fn environment(
     jev_key: Option<&str>,
     config: &Config,
     pg_password: &str,
     viewer: &str,
+    language: &str,
 ) -> Vec<(&'static str, String)> {
     let mut env = vec![
         ("RUST_LOG", "info".to_owned()),
@@ -322,6 +324,7 @@ fn environment(
         ("WITHHUMAN_PG_PASSWORD", pg_password.to_owned()),
         ("WITHHUMAN_VIEWER_PASSWORD", viewer.to_owned()),
         ("WITHHUMAN_MODE", config.mode.as_str().to_owned()),
+        ("WITHHUMAN_LANGUAGE", language.to_owned()),
     ];
     if let Some(key) = jev_key {
         env.push(("JEV_API_KEY", key.to_owned()));
@@ -399,6 +402,7 @@ pub fn serve() -> i32 {
                 &Config::load(),
                 &pg_password,
                 &viewer,
+                crate::lang::chosen(&crate::prefs::Prefs::load().lang),
             ))
             .stdin(Stdio::null());
         run(command)
@@ -1062,7 +1066,7 @@ fn started_by() -> String {
         .unwrap_or_default()
 }
 
-/// Starts the engine again, so a new Jev key or model applies.
+/// Starts the engine again, so a new Jev key, model or language applies.
 pub fn restart() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -1321,7 +1325,7 @@ mod tests {
 
     #[test]
     fn the_engine_is_handed_its_secrets_and_nothing_of_its_profile() {
-        let env = environment(Some("key"), &Config::default(), "pg", "v");
+        let env = environment(Some("key"), &Config::default(), "pg", "v", "en");
         let get = |name: &str| {
             env.iter()
                 .find(|(k, _)| *k == name)
@@ -1339,6 +1343,8 @@ mod tests {
             get("WITHHUMAN_MODE"),
             Some("enforce" | "shadow" | "record")
         ));
+        // What the engine writes to people is in the app's language.
+        assert_eq!(get("WITHHUMAN_LANGUAGE"), Some("en"));
         // The engine's profile decides these, not the app.
         for decided in ["WITHHUMAN_PROFILE", "REDIS_URL", "COLLECTOR_ADDR"] {
             assert_eq!(get(decided), None, "{decided}");
@@ -1346,8 +1352,9 @@ mod tests {
         assert_eq!(collector_url(), "http://127.0.0.1:47380");
         assert_eq!(store_url(), "postgres://127.0.0.1:47432/withhuman");
         // Without a key nothing of Jev's is handed: the engine judges by its rules.
-        let local = environment(None, &Config::default(), "pg", "v");
+        let local = environment(None, &Config::default(), "pg", "v", "ko");
         assert!(!local.iter().any(|(k, _)| k.starts_with("JEV_")));
+        assert!(local.contains(&("WITHHUMAN_LANGUAGE", "ko".to_owned())));
     }
 
     #[test]
@@ -1357,7 +1364,7 @@ mod tests {
             jev_url: Some("http://127.0.0.1:8000".into()),
             ..Config::default()
         };
-        let env = environment(Some(crate::engine::LOCAL_KEY), &config, "pg", "v");
+        let env = environment(Some(crate::engine::LOCAL_KEY), &config, "pg", "v", "ko");
         let get = |name: &str| {
             env.iter()
                 .find(|(k, _)| *k == name)
@@ -1368,7 +1375,7 @@ mod tests {
         assert_eq!(get("JEV_MODEL"), Some("jev-local-1"));
         assert!(get("JEV_TIMEOUT_MS").is_some());
         // Sending off: no key, so nothing of Jev's, the address included.
-        let off = environment(None, &config, "pg", "v");
+        let off = environment(None, &config, "pg", "v", "ko");
         assert!(!off.iter().any(|(k, _)| k.starts_with("JEV_")));
     }
 

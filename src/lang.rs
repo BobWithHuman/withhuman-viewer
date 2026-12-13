@@ -37,9 +37,35 @@ pub fn from_system() -> &'static str {
             };
         }
     }
+    // Windows sets no LANG: its display language.
+    #[cfg(windows)]
+    if let Some(tag) = sys_locale::get_locale() {
+        return of_tag(&tag);
+    }
     match std::env::var("LANG") {
         Ok(v) if !v.starts_with("ko") && !v.is_empty() => "en",
         _ => "ko",
+    }
+}
+
+/// The language picked as the prefs keep it, else the system's: what the app starts in, and what
+/// the engine, a process of its own, is started with.
+#[cfg_attr(feature = "admin", allow(dead_code))]
+pub fn chosen(picked: &str) -> &'static str {
+    match picked {
+        "" => from_system(),
+        "en" => "en",
+        _ => "ko",
+    }
+}
+
+/// The app's language for a Windows display language's name (`ko-KR`).
+#[cfg(any(windows, test))]
+fn of_tag(tag: &str) -> &'static str {
+    if tag.split('-').next() == Some("ko") {
+        "ko"
+    } else {
+        "en"
     }
 }
 
@@ -52,4 +78,28 @@ pub fn code() -> &'static str {
 /// `ko` or `en`, by the language picked.
 pub fn t<'a>(ko: &'a str, en: &'a str) -> &'a str {
     if self::en() { en } else { ko }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_language_picked_comes_before_the_systems() {
+        assert_eq!(chosen("en"), "en");
+        assert_eq!(chosen("ko"), "ko");
+        assert_eq!(chosen(""), from_system());
+        // Never handed on as it is: the engine does not start with a language it does not know.
+        assert_eq!(chosen("fr"), "ko");
+    }
+
+    #[test]
+    fn a_display_language_is_korean_or_else_english() {
+        assert_eq!(of_tag("ko-KR"), "ko");
+        assert_eq!(of_tag("ko"), "ko");
+        assert_eq!(of_tag("en-US"), "en");
+        assert_eq!(of_tag("ja-JP"), "en");
+        // Konkani, not Korean.
+        assert_eq!(of_tag("kok-IN"), "en");
+    }
 }
