@@ -160,10 +160,10 @@ export function DetailBody({ s, find, go }: { s: Step; find: (id: string) => Ste
       )}
       {s.text &&
         (isLong(s.text.body) ? (
-          <LongText label={s.text.label} text={s.text.body} mark={s.text.mark} />
+          <LongText label={term(s.text.label)} text={s.text.body} mark={s.text.mark} />
         ) : (
           <section>
-            <FieldLabel label={s.text.label} />
+            <FieldLabel label={term(s.text.label)} />
             <Code text={s.text.body} mark={s.text.mark} tool={tool} />
           </section>
         ))}

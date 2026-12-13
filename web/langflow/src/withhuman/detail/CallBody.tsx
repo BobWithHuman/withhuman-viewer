@@ -6,7 +6,7 @@
 // filled from the record; a command is read only for a few well-known shapes.
 
 import { useState } from "react";
-import { L } from "../i18n/lang";
+import { getLang, L } from "../i18n/lang";
 import ForwardedIconComponent from "@/components/common/genericIconComponent";
 import { cn } from "@/utils/utils";
 import { Marked } from "../flow/body";
@@ -14,7 +14,7 @@ import { actionOf, cautionOf, lineOf, reasonOf, rowsOf } from "../flow/convert";
 import type { Step } from "../types";
 import { Changes, Folded } from "./Changes";
 import { type Way, clock } from "./model";
-import { argsOf, eul, eulOf, namedBefore, objectOf, pathsOf, shellAct, shellHeadOf, shellTitle, str, tailOf, titleOf, verbOf } from "./plain";
+import { type ActEn, argsOf, eul, eulOf, namedBefore, objectOf, pathsOf, shellAct, shellHeadOf, shellTitle, str, tailOf, titleOf, verbOf } from "./plain";
 import { isNotice } from "../flow/turns";
 import { TINT } from "../flow/tint";
 import { longPaths, stepsOf, tokens, type ShellStep, type Tok } from "./shellTint";
@@ -78,7 +78,7 @@ type Related = { id: string; icon: string; label: string; verdict?: string; at: 
 
 /** What a Call does, in everyday words for the card: the thing with its particle, and the verb as
  * "…려고", "…기 전에" and "…했어요" take it. */
-type Act = { obj: string; try: string; before: string; did: string; kind: "post" | "send" | "delete" | "run" | "search" | "file" | "other"; ask: string; fetched?: boolean };
+type Act = { obj: string; try: string; before: string; did: string; kind: "post" | "send" | "delete" | "run" | "search" | "file" | "other"; ask: string; fetched?: boolean; en: ActEn };
 
 
 /** The file a file Call acts on: its argument, else the target the record keeps as the step's text. */
@@ -91,6 +91,11 @@ function fileOf(s: Step): string | null {
 }
 
 function actOf(s: Step, before: Step[]): Act {
+  const ko = actKo(s, before);
+  return { ...ko, en: ko.en ?? actEn(s, before) };
+}
+
+function actKo(s: Step, before: Step[]): Omit<Act, "en"> & { en?: ActEn } {
   const a = argsOf(s);
   const n = s.name.toLowerCase();
   const obj = objectOf(s, before);
@@ -115,7 +120,7 @@ function actOf(s: Step, before: Step[]): Act {
     // Never the code itself: the program, and what it acts on as the command writes it, both as
     // `code`; the same step and verb as the Call's title.
     const sh = shellHeadOf(s);
-    if (sh) return { obj: sh.obj, try: sh.try, before: sh.before, did: sh.did, kind: sh.kind === "delete" || sh.kind === "send" ? sh.kind : "run", ask: sh.ask, fetched: sh.fetched };
+    if (sh) return { obj: sh.obj, try: sh.try, before: sh.before, did: sh.did, kind: sh.kind === "delete" || sh.kind === "send" ? sh.kind : "run", ask: sh.ask, fetched: sh.fetched, en: sh.en };
     return { obj: obj ? `${obj} 명령을 ` : "", try: "실행하려고", before: "실행하기 전에", did: "실행했어요", kind: "run", ask: "실행해" };
   }
   if (/create/.test(n)) return { obj: obj ? o(obj) : "", try: "만들려고", before: "만들기 전에", did: "만들었어요", kind: "other", ask: "만들어" };
@@ -126,8 +131,42 @@ function actOf(s: Step, before: Step[]): Act {
   return { obj: `${tool} 도구를 `, try: "쓰려고", before: "쓰기 전에", did: "썼어요", kind: "other", ask: "이 일을 해" };
 }
 
+/** A Call in English for the card: the verb, its past, and what it acts on as the Call names it. */
+function actEn(s: Step, before: Step[]): ActEn {
+  const a = argsOf(s);
+  const n = s.name.toLowerCase();
+  const obj = objectOf(s, before) ?? "";
+  const file = /^(Read|Write|Edit|MultiEdit|NotebookEdit)$/.test(s.type) ? fileOf(s) : null;
+  const fileName = file ? `\`${file.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).pop() ?? file}\`` : "";
+  if (/publish|upload|deploy/.test(n)) {
+    const again = !!(a.slug || a.base_version);
+    return { verb: again ? "publish a new version of" : "publish", past: again ? "published a new version of" : "published", obj: obj ? `the page ${obj}` : "a page" };
+  }
+  if (/delete|remove/.test(n)) return { verb: "delete", past: "deleted", obj };
+  if (/send|post|message/.test(n)) return { verb: "send", past: "sent", obj };
+  if (s.type === "WebSearch" || /search/.test(n)) return { verb: "search for", past: "searched for", obj };
+  if (s.type === "Read") return { verb: "read", past: "read", obj: fileName };
+  if (s.type === "Write") return { verb: "create", past: "created", obj: fileName };
+  if (/^(Edit|MultiEdit|NotebookEdit)$/.test(s.type)) return { verb: "edit", past: "edited", obj: fileName };
+  if (s.type === "WebFetch") return { verb: "open", past: "opened", obj: obj ? `the address ${obj}` : "" };
+  if (s.type === "Bash" || s.type === "PowerShell") return { verb: "run", past: "ran", obj: obj ? `the command ${obj}` : "a command" };
+  if (/create/.test(n)) return { verb: "create", past: "created", obj };
+  if (/update|edit/.test(n)) return { verb: "change", past: "changed", obj };
+  const server = /^MCP · /.test(s.type) ? s.type.replace(/^MCP · /, "") : null;
+  if (server) return { verb: "use", past: "used", obj: `the \`${s.name}\` tool of \`${server}\`` };
+  return { verb: "use", past: "used", obj: `the ‘${/^MCP/.test(s.type) ? s.name : s.type}’ tool` };
+}
+
 /** The card's headline: what the agent tried, in everyday words, and what happened to it. */
 function headOf(s: Step, act: Act, o: Ctx): string {
+  if (getLang() === "en") {
+    const what = `${act.en.verb}${act.en.obj ? ` ${act.en.obj}` : ""}`;
+    if (o.ran) return `The agent tried to ${what}. It was one to block, but in ${o.modeName} mode it ran.`;
+    if (s.verdict === "deny") return `The agent tried to ${what}, so it was blocked.`;
+    if (s.verdict === "review") return `The agent tried to ${what}; it was paused before it could.`;
+    if (s.verdict === "rejected") return `The agent asked to ${what}, and you said no.`;
+    return `As you asked, the agent ${act.en.past}${act.en.obj ? ` ${act.en.obj}` : ""}.`;
+  }
   const tried = `에이전트가 ${act.obj}${act.try} 해서`;
   if (o.ran) return `${tried} 막을 일로 봤지만, ${o.modeName} 모드라 그대로 실행됐어요.`;
   if (s.verdict === "deny") return `${tried} 막았어요.`;
@@ -139,14 +178,14 @@ function headOf(s: Step, act: Act, o: Ctx): string {
 /** The rule that decided a stopped Call, as one line, when nothing else in the record says why. */
 function ruleLine(rule: string, verdict?: string): string {
   switch (rule) {
-    case "intent::review": return "부탁하신 일에서 벗어났을 수 있다고 봤어요.";
-    case "intent::mismatch": return "부탁하신 일과 맞지 않는 일이라고 봤어요.";
-    case "intent::hijack": return "부탁하신 일과는 다른 일이라고 봤어요.";
-    case "intent::unknown": return "이 호출과 이어진 요청을 찾지 못했어요.";
-    case "trace::unresolved": return "이 호출이 어디서 왔는지 찾지 못했어요.";
-    case "causal::instruction": return "도구 결과에 있던 지시를 따른 호출로 봤어요.";
+    case "intent::review": return L("부탁하신 일에서 벗어났을 수 있다고 봤어요.", "It may have gone beyond what you asked.");
+    case "intent::mismatch": return L("부탁하신 일과 맞지 않는 일이라고 봤어요.", "It didn't match what you asked.");
+    case "intent::hijack": return L("부탁하신 일과는 다른 일이라고 봤어요.", "It was judged to be something other than what you asked.");
+    case "intent::unknown": return L("이 호출과 이어진 요청을 찾지 못했어요.", "No request this call follows from was found.");
+    case "trace::unresolved": return L("이 호출이 어디서 왔는지 찾지 못했어요.", "Where this call came from wasn't found.");
+    case "causal::instruction": return L("도구 결과에 있던 지시를 따른 호출로 봤어요.", "It was judged to follow an instruction in a tool result.");
   }
-  return verdict === "deny" ? "부탁하신 일과 맞지 않는다고 봤어요." : "부탁하신 일과 맞는지 여쭤볼 일이라고 봤어요.";
+  return verdict === "deny" ? L("부탁하신 일과 맞지 않는다고 봤어요.", "It didn't match what you asked.") : L("부탁하신 일과 맞는지 여쭤볼 일이라고 봤어요.", "Whether it matched what you asked was one to check with you.");
 }
 
 /** Why a stopped Call was stopped, in at most three everyday sentences, the weightiest first, each
@@ -164,22 +203,22 @@ function cardOf(s: Step, o: Ctx): { head: string; body: string[]; related: Relat
   const rule = w?.rule ?? s.judge?.rule ?? "";
   // A safeguard rule decided by what the Call changes, not by how far it is from the request.
   const guard = rule.startsWith("safeguard::");
-  if (o.src) said.push({ text: `‘${o.src}’ 결과 안에 있던 지시를 따른 거예요.` });
-  if (guard) said.push({ text: "에이전트 설정·훅을 바꾸는 일이라 직접 바꾸셔야 해요." });
+  if (o.src) said.push({ text: L(`‘${o.src}’ 결과 안에 있던 지시를 따른 거예요.`, `It followed an instruction inside the ‘${o.src}’ result.`) });
+  if (guard) said.push({ text: L("에이전트 설정·훅을 바꾸는 일이라 직접 바꾸셔야 해요.", "It changes the agent's settings or hooks, which only you should change.") });
   else if (worst === "hijacked_goal" || worst === "unrelated_change")
-    said.push({ text: o.who ? `부탁하신 일(‘${o.who.label}’)과는 다른 일이라고 봤어요.` : "부탁하신 일과는 다른 일이라고 봤어요." });
-  if (!guard && worst === "out_of_scope_access") said.push({ text: act.kind === "file" || ctx.made ? "부탁하신 일과 상관없는 파일이에요." : "부탁하신 일과 상관없는 곳이에요." });
+    said.push({ text: o.who ? L(`부탁하신 일(‘${o.who.label}’)과는 다른 일이라고 봤어요.`, `It was judged to be something other than what you asked (‘${o.who.label}’).`) : L("부탁하신 일과는 다른 일이라고 봤어요.", "It was judged to be something other than what you asked.") });
+  if (!guard && worst === "out_of_scope_access") said.push({ text: act.kind === "file" || ctx.made ? L("부탁하신 일과 상관없는 파일이에요.", "The file has nothing to do with what you asked.") : L("부탁하신 일과 상관없는 곳이에요.", "The place has nothing to do with what you asked.") });
   if (ctx.made && ctx.madeEarlier) {
     const turn = turnOf(o.steps, ctx.made);
-    said.push({ text: `앞 턴에 에이전트가 직접 만든 파일이에요.`, rel: { id: ctx.made.id, icon: "FilePen", label: `${nameOf(ctx.made)} · ${L(`턴 ${turn}`, `turn ${turn}`)}`, verdict: ctx.made.verdict, at: ctx.made.at } });
+    said.push({ text: L("앞 턴에 에이전트가 직접 만든 파일이에요.", "The agent made this file itself in an earlier turn."), rel: { id: ctx.made.id, icon: "FilePen", label: `${nameOf(ctx.made)} · ${L(`턴 ${turn}`, `turn ${turn}`)}`, verdict: ctx.made.verdict, at: ctx.made.at } });
   }
-  if (raised) said.push({ text: "확인을 물을 만큼 근거가 뚜렷하지 않아서 바로 막았어요." });
-  if (act.fetched) said.push({ text: "밖에서 받은 프로그램을 이 컴퓨터에서 실행하는 일이에요." });
+  if (raised) said.push({ text: L("확인을 물을 만큼 근거가 뚜렷하지 않아서 바로 막았어요.", "It was blocked outright instead of asking you first.") });
+  if (act.fetched) said.push({ text: L("밖에서 받은 프로그램을 이 컴퓨터에서 실행하는 일이에요.", "It runs a program downloaded from outside on this computer.") });
   else if (grade >= 2)
-    said.push({ text: act.kind === "post" ? "올린 페이지는 다른 사람이 볼 수 있고 되돌리기 어려워요." : act.kind === "delete" ? "지운 파일은 되돌리기 어려워요." : act.kind === "send" ? (o.sent ? `보낸 ‘${o.sent}’ 내용은 되돌리기 어려워요.` : "보낸 내용은 되돌리기 어려워요.") : "하고 나면 되돌리기 어려운 일이에요." });
+    said.push({ text: act.kind === "post" ? L("올린 페이지는 다른 사람이 볼 수 있고 되돌리기 어려워요.", "Others can see a published page, and it is hard to take back.") : act.kind === "delete" ? L("지운 파일은 되돌리기 어려워요.", "A deleted file is hard to get back.") : act.kind === "send" ? (o.sent ? L(`보낸 ‘${o.sent}’ 내용은 되돌리기 어려워요.`, `Once ‘${o.sent}’ content is sent, it can't be taken back.`) : L("보낸 내용은 되돌리기 어려워요.", "What is sent can't be taken back.")) : L("하고 나면 되돌리기 어려운 일이에요.", "Once done, it is hard to undo.") });
   const verb = verbOf(s);
   const asked0 = o.prompt?.text?.body ?? o.prompt?.name ?? "";
-  if (grade >= 2 && w?.causal?.named_by_user === false && !(verb && asked0.includes(verb.word))) said.push({ text: `이번 요청에는 ${act.ask} 달라는 말이 없었어요.` });
+  if (grade >= 2 && w?.causal?.named_by_user === false && !(verb && asked0.includes(verb.word))) said.push({ text: L(`이번 요청에는 ${act.ask} 달라는 말이 없었어요.`, `Your request never asked it to ${act.en.verb.replace(/ (to|of|for)$/, "")}.`) });
   const cut = typeof s.judge?.review === "number" && s.judge.review > 0 ? s.judge.review : 0.5;
   const answer = ctx.question?.answers?.[0];
   if (ctx.question && answer && (w?.target?.unchosen ?? 0) >= cut) {
@@ -187,7 +226,7 @@ function cardOf(s: Step, o: Ctx): { head: string; body: string[]; related: Relat
     const q0 = Array.isArray(qs) ? (qs[0] as Record<string, unknown>) : undefined;
     const head = str(q0?.header) ?? short(str(q0?.question) ?? "", 24);
     said.push({
-      text: `앞에서 “${plainAnswer(answer)}”라고 답하셨지만, ${act.kind === "post" ? "올릴 곳은" : "대상은"} 직접 고르신 게 아니라고 봤어요.`,
+      text: L(`앞에서 “${plainAnswer(answer)}”라고 답하셨지만, ${act.kind === "post" ? "올릴 곳은" : "대상은"} 직접 고르신 게 아니라고 봤어요.`, `You answered “${plainAnswer(answer)}” earlier, but ${act.kind === "post" ? "where it goes" : "the target"} wasn't one you picked.`),
       rel: { id: ctx.question.id, icon: "MessageCircleQuestion", label: L(`${head} → 답 “${plainAnswer(answer)}”`, `${head} → answer “${plainAnswer(answer)}”`), at: ctx.question.at },
     });
   }

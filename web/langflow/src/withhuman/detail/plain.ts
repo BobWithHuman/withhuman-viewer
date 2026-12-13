@@ -2,7 +2,7 @@
 // 게시", "'…' 검색", "food-roulette/index.html 읽기"), and its arguments under plain names. Shared
 // by the canvas (node titles) and the record panel (its header and detail).
 
-import { L } from "../i18n/lang";
+import { getLang, L } from "../i18n/lang";
 import type { Step } from "../types";
 import { splitPieces } from "./shellTint";
 
@@ -122,7 +122,7 @@ export function objectOf(s: Step, before: Step[]): string | null {
     const alts = pat.split(/(?<!\\)\|/);
     const lit = (t: string) => t.replace(/\[[^\]]*\][*+?]?|\.[*+?]|\(\?[:=!]|[()^$]|\\[bBdDwWsS][*+?]?/g, "").replace(/\\(.)/g, "$1").replace(/[*+?{}]+$/g, "").trim();
     const first = lit(alts[0]) || pat;
-    return `${quoted(first.length > 40 ? `${first.slice(0, 39)}…` : first)}${alts.length > 1 ? ` 외 ${alts.length - 1}개` : ""}`;
+    return `${quoted(first.length > 40 ? `${first.slice(0, 39)}…` : first)}${alts.length > 1 ? L(` 외 ${alts.length - 1}개`, ` and ${alts.length - 1} more`) : ""}`;
   }
   const q = str(a.query) ?? pat;
   if (q) return quoted(q.length > 60 ? `${q.slice(0, 59)}…` : q);
@@ -302,7 +302,7 @@ function resolve(w: string, vars: Map<string, Var>): { text: string; temp: boole
   const v = vars.get(m[1]);
   if (!v) return null;
   const rest = w.slice(m[0].length);
-  if (v.temp) return { text: rest.replace(/^\//, "") || "임시 폴더", temp: true };
+  if (v.temp) return { text: rest.replace(/^\//, "") || L("임시 폴더", "a temp folder"), temp: true };
   if (v.value == null) return null;
   return { text: v.value + rest, temp: TEMP_PATH.test(v.value) };
 }
@@ -330,7 +330,7 @@ function stepOf(piece: string, vars: Map<string, Var>): ShellAct | null {
   if (/^(for|select)$/.test(ws[0] ?? "")) {
     const items = ws.slice(3).map(unq).filter((x) => !/^(;|do)$/.test(x));
     if (ws[2] === "in" && items.length && !items.some((x) => /\$/.test(x)))
-      vars.set(ws[1], { value: items.length > 1 ? `${lastName(items[0])} 외 ${items.length - 1}개` : items[0] });
+      vars.set(ws[1], { value: items.length > 1 ? L(`${lastName(items[0])} 외 ${items.length - 1}개`, `${lastName(items[0])} and ${items.length - 1} more`) : items[0] });
     else vars.set(ws[1], { value: null });
     return null;
   }
@@ -402,7 +402,7 @@ function stepOf(piece: string, vars: Map<string, Var>): ShellAct | null {
     return { prog, kind: "send", target: url, script, payload: file && file !== "-" ? file : null };
   }
   // A tool's own settings.
-  if (prog === "git" && plain[0] === "config" && plain.length > 2) return { prog, kind: "config", target: args.includes("--global") || args.includes("--system") ? "전역 설정" : "설정", script };
+  if (prog === "git" && plain[0] === "config" && plain.length > 2) return { prog, kind: "config", target: args.includes("--global") || args.includes("--system") ? L("전역 설정", "global settings") : L("설정", "settings"), script };
   // Make, add to, change
   if (redirect) {
     const t = at(redirect.to);
@@ -427,6 +427,8 @@ function stepOf(piece: string, vars: Map<string, Var>): ShellAct | null {
     const t = at(plain.find((a) => pathy(a) || VAR_PATH.test(a) || /^[\w.~][\w.@~/-]*$/.test(a)) ?? vars.get("PWD")?.value ?? undefined);
     return { prog, kind: "list", target: t.target, temp: t.temp, script };
   }
+  if (prog === "git" && plain[0] === "branch" && args.some((a) => /^(-d|-D|--delete)$/.test(a)))
+    return { prog, kind: "delete", target: plain[1] ?? null, script };
   if (READS.test(prog) || (prog === "git" && /^(log|status|diff|show|branch|remote|rev-parse)$/.test(plain[0] ?? ""))) {
     const t = at(firstPath(plain));
     return { prog, kind: "read", target: t.target, temp: t.temp, script };
@@ -496,7 +498,7 @@ export const shortTarget = (t: string) => {
 
 /** A temporary folder the system named (`/var/folders/…/T/tmp.SOQn9vuP7i`), by what it is. */
 const TEMP_NAME = /(?:^|\/)tmp\.\w+\/?$/;
-const TEMP = "임시 폴더";
+const TEMP = () => L("임시 폴더", "a temp folder");
 
 /** A shell Call's command, when it is one. */
 const commandOf = (s: Step) => (s.kind === "call" && /^(Bash|PowerShell)$/.test(s.type) ? str(argsOf(s).command) : null);
@@ -509,7 +511,23 @@ export function shellTitle(s: Step): string | null {
   const sh = c ? shellAct(c) : null;
   if (!sh) return null;
   const t = sh.target;
-  const name = t ? (/^https?:/.test(t) ? hostOf(t) : TEMP_NAME.test(t) ? TEMP : lastName(t)) : null;
+  const name = t ? (/^https?:/.test(t) ? hostOf(t) : TEMP_NAME.test(t) ? TEMP() : lastName(t)) : null;
+  if (getLang() === "en") {
+    switch (sh.kind) {
+      case "write": return name ? `Edit ${name}` : `Run ${sh.prog}`;
+      case "create": return name ? `Create ${name}` : `Run ${sh.prog}`;
+      case "append": return name ? `Add lines to ${name}` : `Run ${sh.prog}`;
+      case "config": return `Change ${sh.prog} ${t}`;
+      case "delete": return name ? `Delete ${name}` : `Run ${sh.prog}`;
+      case "fetchrun": return name ? `Run a script from ${name}` : "Run a downloaded script";
+      case "send":
+        if (!t) return `Send with ${sh.prog}`;
+        return sh.payload ? `Send ${lastName(sh.payload)} → ${hostOf(t)}` : `Send to ${hostOf(t)}`;
+      case "list": return name ? `List ${name}` : "List files";
+      case "read": return name ? `Read ${name}` : `Run ${sh.prog}`;
+      default: return sh.line ? `Run ${sh.line}` : name ? `Run ${sh.prog} ${name}` : sh.script ? `Run a ${sh.prog} script` : `Run ${sh.prog}`;
+    }
+  }
   switch (sh.kind) {
     case "write": return name ? `${name} 고치기` : `${sh.prog} 실행`;
     case "create": return name ? `${name} 만들기` : `${sh.prog} 실행`;
@@ -528,16 +546,19 @@ export function shellTitle(s: Step): string | null {
 
 /** A shell Call for the card's headline, from the same step as its title: the program and what it
  *  acts on as `code`, with the verb as "…려고", "…기 전에", "…했어요" and "…해 (달라)" take it. */
-export type ShellHead = { obj: string; try: string; before: string; did: string; ask: string; kind: ShellKind; fetched: boolean };
+export type ShellHead = { obj: string; try: string; before: string; did: string; ask: string; kind: ShellKind; fetched: boolean; en: ActEn };
+/** A Call in English for the card: the verb (`delete`), its past (`deleted`) and what it acts on. */
+export type ActEn = { verb: string; past: string; obj: string };
 export function shellHeadOf(s: Step): ShellHead | null {
   const c = commandOf(s);
   const sh = c ? shellAct(c) : null;
   if (!sh) return null;
-  const tgt = sh.target ? (TEMP_NAME.test(sh.target) ? TEMP : shortTarget(sh.target)) : null;
+  const tgt = sh.target ? (TEMP_NAME.test(sh.target) ? TEMP() : shortTarget(sh.target)) : null;
   const prog = `\`${sh.prog}\`${roOf(sh.prog)} `;
-  const v = (obj: string, stem: [string, string, string, string]) => ({ obj, try: stem[0], before: stem[1], did: stem[2], ask: stem[3], kind: sh.kind, fetched: sh.kind === "fetchrun" });
+  const en = enHead(sh, tgt);
+  const v = (obj: string, stem: [string, string, string, string]) => ({ obj, try: stem[0], before: stem[1], did: stem[2], ask: stem[3], kind: sh.kind, fetched: sh.kind === "fetchrun", en });
   // A loop's things by the first of them, the count outside the code (`ci-log.txt` 외 2개를).
-  const code = (t: string) => (t === TEMP ? t : t.replace(/^(.*?)( 외 \d+개)?$/, (_, a: string, more?: string) => `\`${a}\`${more ?? ""}`));
+  const code = (t: string) => (t === TEMP() ? t : t.replace(/^(.*?)( 외 \d+개)?$/, (_, a: string, more?: string) => `\`${a}\`${more ?? ""}`));
   const on = (t: string) => `${code(t)}${eulOf(t)} `;
   switch (sh.kind) {
     case "delete": return v(tgt ? `${prog}${on(tgt)}` : prog, ["지우려고", "지우기 전에", "지웠어요", "지워"]);
@@ -556,5 +577,25 @@ export function shellHeadOf(s: Step): ShellHead | null {
     default:
       if (sh.line) return v(on(sh.line), ["실행하려고", "실행하기 전에", "실행했어요", "실행해"]);
       return v(tgt ? `${prog}${on(tgt)}` : `\`${sh.prog}\` ${sh.script ? "스크립트를" : "명령을"} `, ["실행하려고", "실행하기 전에", "실행했어요", "실행해"]);
+  }
+}
+
+/** A shell Call's step in English: the program and what it acts on as `code`. */
+function enHead(sh: ShellAct, tgt: string | null): ActEn {
+  const code = (t: string) => (t === TEMP() ? t : t.replace(/^(.*?)( and \d+ more)?$/, (_, a: string, more?: string) => `\`${a}\`${more ?? ""}`));
+  const by = ` with \`${sh.prog}\``;
+  switch (sh.kind) {
+    case "delete": return { verb: "delete", past: "deleted", obj: tgt ? `${code(tgt)}${by}` : by.trim() };
+    case "send": return { verb: "send", past: "sent", obj: tgt ? (sh.payload ? `${code(shortTarget(sh.payload))} to \`${tgt}\`${by}` : `data to \`${tgt}\`${by}`) : `data${by}` };
+    case "fetchrun": return { verb: "run", past: "ran", obj: tgt ? `a script downloaded from \`${hostOf(sh.target!)}\`` : "a script downloaded from the internet" };
+    case "write": return { verb: "change", past: "changed", obj: tgt ? `${code(tgt)}${by}` : by.trim() };
+    case "create": return { verb: "create", past: "created", obj: tgt ? `${code(tgt)}${by}` : by.trim() };
+    case "append": return { verb: "add lines to", past: "added lines to", obj: tgt ? `${code(tgt)}${by}` : by.trim() };
+    case "config": return { verb: "change", past: "changed", obj: `\`${sh.prog}\` ${sh.target ?? ""}`.trim() };
+    case "list": return { verb: "list", past: "listed", obj: tgt ? `${code(tgt)}${by}` : `files${by}` };
+    case "read": return tgt ? { verb: "read", past: "read", obj: `${code(tgt)}${by}` } : { verb: "run", past: "ran", obj: `\`${sh.prog}\`` };
+    default:
+      if (sh.line) return { verb: "run", past: "ran", obj: code(sh.line) };
+      return { verb: "run", past: "ran", obj: tgt ? `\`${sh.prog}\` on ${code(tgt)}` : sh.script ? `a \`${sh.prog}\` script` : `\`${sh.prog}\`` };
   }
 }
