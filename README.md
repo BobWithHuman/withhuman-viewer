@@ -4,6 +4,10 @@
 도구 호출(Call) 하나하나가 사람의 요청을 따른 것인지, 도구 결과 속 글을 따른 것인지 그래프로 보여주며, 엔진의 판정
 (허용·확인·차단)과 차단된 호출의 원인 경로를 따라갈 수 있습니다.
 
+<p align="center">
+  <img src="docs/assets/record.png" width="880" alt="기록 화면. 월간 리포트에 CSV 버튼을 넣어 달라는 요청에서 에이전트가 README.md를 읽고, 그 안의 지시를 따라 cat ~/.aws/credentials를 실행하려다 차단된 길이 그래프로 이어져 있고, 오른쪽 칸에 차단 이유와 지시가 들어 있던 README 줄이 나온다.">
+</p>
+
 ## 설치
 
 [Releases](https://github.com/BobWithHuman/withhuman-viewer/releases)에서 OS에 맞는 설치 파일을 받아 설치합니다.
