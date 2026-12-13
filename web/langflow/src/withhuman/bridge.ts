@@ -65,7 +65,7 @@ type State = { record: RecordData | null; views: Views };
 
 declare global {
   interface Window {
-    WHRecord: { render: (d: RecordData) => void; view: (page: string, d: unknown) => void };
+    WHRecord: { render: (d: RecordData) => void; view: (page: string, d: unknown) => void; frame?: (steps: string[] | null) => void };
   }
 }
 
@@ -73,6 +73,10 @@ const inApp = window.parent !== window && !!(window.parent as unknown as { __whR
 /** Inside another page's demo (the landing's, `?embed`): that page renders its own session, so
  * none is shown until it does. */
 export const embedded = !inApp && new URLSearchParams(location.search).has("embed");
+/** The site's demo page (`?follow`): the session grows a call at a time beside a terminal, so the
+ *  canvas keeps the whole of it in view at a reading size and eases as it grows, never jumping
+ *  to one node. */
+export const follow = new URLSearchParams(location.search).has("follow");
 const demoRecord = () => (embedded ? null : getLang() === "en" ? DEMO_EN : DEMO_PERSONAL);
 /** What a trial session's ID starts with (src/trial.rs `PREFIX`). */
 export const TRIAL = "withhuman-trial-";
@@ -132,9 +136,13 @@ const set = (next: State) => {
 // The tour ended or was skipped: the trial session goes from the lists at once.
 useTour.subscribe(() => set(raw));
 
+/** The canvas brought to some steps, or back to the whole session (the site's demo page walks through it). */
+let framer: ((steps: string[] | null) => void) | null = null;
+export const onFrame = (f: (steps: string[] | null) => void) => { framer = f; };
 window.WHRecord = {
   render: (d) => set({ ...raw, record: d }),
   view: (page, d) => set({ ...raw, views: { ...raw.views, [page]: d } }),
+  frame: (steps) => framer?.(steps),
 };
 
 /** The latest of what the app handed, outside React (the mock backend reads it). */

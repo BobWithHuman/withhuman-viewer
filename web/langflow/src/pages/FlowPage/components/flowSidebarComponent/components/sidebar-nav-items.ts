@@ -24,8 +24,8 @@ export const NAV_ITEMS: SidebarNavItem[] = [
   {
     id: "components",
     icon: "ListTree",
-    label: "기록",
-    tooltip: "기록",
+    label: "mainPage.tabFlows",
+    tooltip: "mainPage.tabFlows",
   },
 ];
 

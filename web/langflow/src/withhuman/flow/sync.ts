@@ -12,7 +12,7 @@ import { queryClient } from "@/contexts";
 import useFlowStore from "@/stores/flowStore";
 import useFlowsManagerStore from "@/stores/flowsManagerStore";
 import { processFlows } from "@/utils/reactflowUtils";
-import { current, embedded, subscribe } from "../bridge";
+import { current, embedded, follow, onFrame, subscribe } from "../bridge";
 import { useRecordPanel } from "../detail/store";
 import { router } from "../router";
 import { openFlow, sessions, settle, wasAsked } from "./sessions";
@@ -45,6 +45,29 @@ function applyInPlace() {
   useFlowsManagerStore.getState().setCurrentFlow(flow);
   // Inside the landing's demo the session grows a step at a time in a small pane: keep it all in view.
   if (embedded) window.setTimeout(() => useFlowStore.getState().requestFitView(), 0);
+  else if (follow) window.setTimeout(() => ease(conv.flow.id), 80);
+}
+
+// The site's demo page walking through the record: the steps it names brought close, or the whole session back.
+onFrame((steps) => {
+  const id = useFlowsManagerStore.getState().currentFlowId;
+  if (!id) return;
+  if (!steps?.length) return ease(id);
+  const rf = useFlowStore.getState().reactFlowInstance;
+  const nodes = (rf?.getNodes() ?? []).filter((n) => steps.some((s) => n.id.endsWith(`-Tstep_${s}`)));
+  if (rf && nodes.length) void rf.fitView({ nodes: nodes.map((n) => ({ id: n.id })), maxZoom: 1.25, minZoom: 0.6, padding: 0.25, duration: 500 });
+});
+
+/** The site's demo page: the whole session eased into view once every node is measured. */
+function ease(flowId: string, tries = 40) {
+  if (useFlowsManagerStore.getState().currentFlowId !== flowId) return;
+  const rf = useFlowStore.getState().reactFlowInstance;
+  const nodes = rf?.getNodes() ?? [];
+  if (rf && nodes.length && nodes.every((n) => n.measured?.width)) {
+    void rf.fitView({ maxZoom: 0.8, minZoom: 0.3, padding: 0.12, duration: 450 });
+    return;
+  }
+  if (tries > 0) window.setTimeout(() => ease(flowId, tries - 1), 50);
 }
 
 subscribe(() => {
@@ -171,7 +194,7 @@ useFlowsManagerStore.subscribe((state) => {
   const panel = useRecordPanel.getState();
   panel.start(rec);
   const picked = useRecordPanel.getState().picked;
-  if (embedded) {
+  if (embedded || follow) {
     window.setTimeout(() => useFlowStore.getState().requestFitView(), 0);
     return;
   }
