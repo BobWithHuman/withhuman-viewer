@@ -1527,12 +1527,29 @@ fn asked(mut state: AppState, m: &Value) {
             }
         }
         // The app's language: `{do: "lang", lang: "ko" | "en"}`. Kept, and the record made again
-        // in it (the Calls' names and the labels the app writes).
+        // in it (the Calls' names and the labels the app writes). The app's own engine is started
+        // again for a new one, unless the person turned it off: it writes its reasons in it.
         Some("lang") => {
             let code = if m["lang"] == "en" { "en" } else { "ko" };
+            let changed = crate::lang::code() != code;
             crate::lang::set(code);
             state.prefs.write().lang = code.to_owned();
             state.reload += 1;
+            let own = state.public.peek().engine == crate::settings::Engine::Own;
+            if !changed || !own || crate::own::paused() {
+                return;
+            }
+            // Saved now, not with the next effect: the engine's process reads it as it starts.
+            state.prefs.peek().save();
+            spawn(async move {
+                let done = tokio::task::spawn_blocking(crate::own::restart).await;
+                if let Ok(Err(e)) | Err(e) = done.map_err(|e| e.to_string()) {
+                    eprintln!("engine language: {e}");
+                }
+                // Read again once it has had a moment to answer.
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                state.reload += 1;
+            });
         }
         // Notifications on or off: `{do: "notify", on}`.
         Some("notify") => {

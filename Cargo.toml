@@ -81,6 +81,10 @@ icons = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/
 [package.metadata.packager.macos]
 minimumSystemVersion = "11.0"
 
+# Windows's display language, the first launch's (src/lang.rs); LANG is not set there.
+[target.'cfg(windows)'.dependencies]
+sys-locale = "0.3.2"
+
 # The system keychain on a Mac and on Windows; on Linux the secrets are a file (src/settings.rs).
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native"] }

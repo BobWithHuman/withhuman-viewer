@@ -68,11 +68,7 @@ fn main() {
     if cfg!(feature = "admin") {
         lang::set("ko");
     } else {
-        lang::set(if picked.is_empty() {
-            lang::from_system()
-        } else {
-            &picked
-        });
+        lang::set(lang::chosen(&picked));
     }
     // One personal app at a time (the security team's may be opened beside it).
     #[cfg(all(unix, not(feature = "admin")))]
