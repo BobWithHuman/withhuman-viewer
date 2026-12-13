@@ -18,7 +18,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import useFlowStore from "@/stores/flowStore";
 import useFlowsManagerStore from "@/stores/flowsManagerStore";
 import { cn } from "@/utils/utils";
-import { useWithHuman } from "../bridge";
+import { follow, useWithHuman } from "../bridge";
 import type { RecordData, Step } from "../types";
 import { CanvasLight, type Converted, frame, useCanvasPicking, useConverted } from "./canvas";
 import { CallBody } from "./CallBody";
@@ -511,7 +511,7 @@ export function RecordPanel() {
     const f = data?.focus ?? null;
     if (f === followed.current) return;
     followed.current = f;
-    if (f && byId.has(f) && st.session === data?.session.id && st.picked !== f) st.pickStep(f);
+    if (f && byId.has(f) && st.session === data?.session.id && st.picked !== f) st.pickStep(f, follow ? "canvas" : "panel");
   }, [data, byId, st.session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const picked = data && st.view === "step" && st.picked ? byId.get(st.picked) : undefined;

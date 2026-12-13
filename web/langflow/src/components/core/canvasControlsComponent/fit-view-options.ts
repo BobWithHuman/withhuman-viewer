@@ -27,6 +27,7 @@ export const FIT_VIEW_PADDING_WITH_INSPECTION_PANEL = {
  */
 export const FIT_VIEW_OPTIONS: FitViewOptions = {
   minZoom: MIN_ZOOM,
-  maxZoom: MAX_ZOOM,
+  // The site's demo page (`?follow`) opens on one node: not blown up to fill the pane.
+  maxZoom: new URLSearchParams(location.search).has("follow") ? 0.8 : MAX_ZOOM,
   padding: FIT_VIEW_PADDING,
 };

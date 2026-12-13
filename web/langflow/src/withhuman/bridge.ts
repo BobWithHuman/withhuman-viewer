@@ -73,6 +73,10 @@ const inApp = window.parent !== window && !!(window.parent as unknown as { __whR
 /** Inside another page's demo (the landing's, `?embed`): that page renders its own session, so
  * none is shown until it does. */
 export const embedded = !inApp && new URLSearchParams(location.search).has("embed");
+/** The site's demo page (`?follow`): the session grows a call at a time beside a terminal, so the
+ *  canvas keeps the whole of it in view at a reading size and eases as it grows, never jumping
+ *  to one node. */
+export const follow = new URLSearchParams(location.search).has("follow");
 const demoRecord = () => (embedded ? null : getLang() === "en" ? DEMO_EN : DEMO_PERSONAL);
 /** What a trial session's ID starts with (src/trial.rs `PREFIX`). */
 export const TRIAL = "withhuman-trial-";
